@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
@@ -29,7 +30,29 @@ namespace BelowZeroMultiplayer
         private const string ServerHost = "127.0.0.1";
         private const int ServerPort = 7888;
         private const int PlayerId = 1;                  // 先固定，M4 按连接分配
-        private const int SendIntervalMs = 100;          // 20 Hz
+        private const int SendIntervalMs = 100;          // 10 Hz（每 100ms 发一次）
+
+        // ---------------- 插值参数 ----------------
+        /// <summary>
+        /// 显示延迟：屏幕上的球画的是"这么久以前"的对方位置。
+        /// 取 2 个广播周期 —— 要有余量才有多于一个的点可供插值；
+        /// 缓冲太浅就吸收不了抖动，太深又白白增加延迟。
+        /// （Nitrox 用 4 个周期：他们 30Hz，所以是 133ms）
+        /// </summary>
+        private const double InterpDelay = 2.0 * SendIntervalMs / 1000.0;
+
+        /// <summary>缓冲里最多留多久的数据（秒）。留久了没用，只占内存。</summary>
+        private const double SnapshotLifetime = 2.0;
+
+        /// <summary>目标一下子跑这么远 → 当作传送，清掉旧缓冲别慢慢滑</summary>
+        private const float TeleportDistance = 20f;
+
+        /// <summary>
+        /// 全局时钟（秒）。主线程和网络线程都读它。
+        /// 用 Stopwatch 而不是 DateTime.Now：它是单调递增的，
+        /// 系统时间被改（校时/夏令时）也不会倒退。
+        /// </summary>
+        private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
         private TcpClient _client;
         private Thread _netThread;
@@ -42,27 +65,115 @@ namespace BelowZeroMultiplayer
 
         private float _logTimer;
 
-        // 别人的位置：网络线程写、主线程读 → ConcurrentDictionary 自己线程安全
-        private readonly ConcurrentDictionary<int, Vector3> _remotePositions =
-            new ConcurrentDictionary<int, Vector3>();
+        // 别人发来的样本：网络线程收到就排队，主线程每帧取走。
+        // ConcurrentQueue 自己线程安全，不用额外加锁。
+        private readonly ConcurrentQueue<IncomingSample> _incoming =
+            new ConcurrentQueue<IncomingSample>();
 
-        // 别人对应的“球”：只在主线程（Update）里用
-        // 别人对应的球 + 插值状态：只在主线程（Update）里用
+        // 别人对应的球 + 快照缓冲：只在主线程（Update）里碰
         private readonly Dictionary<int, RemotePlayer> _remotePlayers = new Dictionary<int, RemotePlayer>();
 
-        /// <summary>两次收到坐标之间的过渡时长（= 发送间隔 100ms）</summary>
-        private const float InterpSeconds = 0.1f;
+        /// <summary>一个快照 = 某一时刻对方在哪。</summary>
+        private struct Snapshot
+        {
+            public Vector3 Pos;
+            public double Time;      // 距 Clock 启动的秒数
+        }
 
-        /// <summary>目标一下子跑这么远 → 当作传送，直接跳过去别慢慢滑</summary>
-        private const float TeleportDistance = 20f;
+        /// <summary>网络线程塞进队列的东西。</summary>
+        private struct IncomingSample
+        {
+            public int Id;
+            public Vector3 Pos;
+            public double Time;
+        }
 
-        /// <summary>一个远程玩家的显示状态（插值用）。</summary>
+        /// <summary>一个远程玩家的显示状态：球 + 它自己的快照缓冲。</summary>
         private class RemotePlayer
         {
-            public GameObject Go;     // 游戏里那个球
-            public Vector3 From;      // 过渡起点（上一帧显示的位置）
-            public Vector3 To;        // 过渡终点（刚收到的新坐标）
-            public float T = 1f;      // 0 → 1 的进度
+            public GameObject Go;                                        // 游戏里那个球
+            public readonly List<Snapshot> Snapshots = new List<Snapshot>();   // 按时间递增
+
+            /// <summary>新到一个样本：放进缓冲，必要时清掉太老的。</summary>
+            public void Add(IncomingSample s)
+            {
+                // 一下子跑出去太远 → 当作传送（重生/读档/瞬移）。
+                // 不清理的话，球会从旧位置拉一条直线飞过去，很丑。
+                if (Snapshots.Count > 0)
+                {
+                    Vector3 last = Snapshots[Snapshots.Count - 1].Pos;
+                    if ((s.Pos - last).sqrMagnitude > TeleportDistance * TeleportDistance)
+                    {
+                        Snapshots.Clear();
+                    }
+                }
+
+                Snapshots.Add(new Snapshot { Pos = s.Pos, Time = s.Time });
+
+                // 这个玩家第一次出现：直接摆到位，别从原点滑过来
+                if (Snapshots.Count == 1 && Go != null)
+                {
+                    Go.transform.position = s.Pos;
+                }
+            }
+
+            /// <summary>丢掉已经用不到的旧快照（但至少留最新的一个）。</summary>
+            public void Prune(double now)
+            {
+                double cutoff = now - SnapshotLifetime;
+                int drop = 0;
+                while (drop < Snapshots.Count - 1 && Snapshots[drop].Time < cutoff)
+                {
+                    drop++;
+                }
+                if (drop > 0)
+                {
+                    Snapshots.RemoveRange(0, drop);
+                }
+            }
+
+            /// <summary>
+            /// 取"时间轴在 renderTime 这一刻"的位置。
+            /// 返回 false = 还没有数据（缓冲是空的）。
+            /// </summary>
+            public bool Sample(double renderTime, out Vector3 pos)
+            {
+                int n = Snapshots.Count;
+                if (n == 0)
+                {
+                    pos = default(Vector3);
+                    return false;
+                }
+
+                // 渲染点跑到缓冲范围之外 → 用最近的那个（数据断了就原地停住）
+                if (renderTime <= Snapshots[0].Time)
+                {
+                    pos = Snapshots[0].Pos;
+                    return true;
+                }
+                if (renderTime >= Snapshots[n - 1].Time)
+                {
+                    pos = Snapshots[n - 1].Pos;
+                    return true;
+                }
+
+                // 找到把 renderTime 夹在中间的那一对快照，在它们之间插值
+                for (int i = 0; i + 1 < n; i++)
+                {
+                    Snapshot a = Snapshots[i];
+                    Snapshot b = Snapshots[i + 1];
+                    if (renderTime < b.Time)
+                    {
+                        double span = b.Time - a.Time;
+                        float t = span > 1e-6 ? (float)((renderTime - a.Time) / span) : 1f;
+                        pos = Vector3.Lerp(a.Pos, b.Pos, t);
+                        return true;
+                    }
+                }
+
+                pos = Snapshots[n - 1].Pos;
+                return true;
+            }
         }
 
         private void Awake()
@@ -89,7 +200,7 @@ namespace BelowZeroMultiplayer
                 if (_logTimer >= 1f)
                 {
                     _logTimer = 0f;
-                    Log.LogInfo($"BZM: pos = ({pos.x:F1}, {pos.y:F1}, {pos.z:F1})");
+                    Log.LogInfo($"BZM: pos = ({pos.x:F1}, {pos.y:F1}, {pos.z:F1})  fps={1f / Mathf.Max(Time.smoothDeltaTime, 1e-4f):F0}");
                 }
             }
 
@@ -97,56 +208,30 @@ namespace BelowZeroMultiplayer
             UpdateRemotePlayers();
         }
 
-        // ---------------- M3：在游戏里显示别人（带插值） ----------------
+        // ---------------- 在游戏里显示别人（快照缓冲 + 时间轴插值） ----------------
         private void UpdateRemotePlayers()
         {
-            // 1) 收到新目标坐标 → 变成一段"从这里到那里"的过渡
-            foreach (KeyValuePair<int, Vector3> kv in _remotePositions)
-            {
-                int id = kv.Key;
-                Vector3 target = kv.Value;
+            double now = Clock.Elapsed.TotalSeconds;
 
+            // 1) 把网络线程收到的样本搬进各自的缓冲
+            IncomingSample s;
+            while (_incoming.TryDequeue(out s))
+            {
                 RemotePlayer rp;
-                if (!_remotePlayers.TryGetValue(id, out rp))
+                if (!_remotePlayers.TryGetValue(s.Id, out rp))
                 {
                     rp = new RemotePlayer();
-                    rp.Go = CreateMarker(id);
-                    rp.From = target;
-                    rp.To = target;
-                    rp.T = 1f;
-                    rp.Go.transform.position = target;
-                    _remotePlayers[id] = rp;
-                    Log.LogInfo($"BZM: 生成对方 id={id} 的球 @ ({target.x:F1}, {target.y:F1}, {target.z:F1})");
-                    continue;
+                    rp.Go = CreateMarker(s.Id);
+                    _remotePlayers[s.Id] = rp;
+                    Log.LogInfo($"BZM: 生成对方 id={s.Id} 的球 @ ({s.Pos.x:F1}, {s.Pos.y:F1}, {s.Pos.z:F1})");
                 }
 
-                if (rp.Go == null)
-                {
-                    continue;
-                }
-
-                if ((rp.To - target).sqrMagnitude > 0.0001f)   // 目标变了
-                {
-                    float dist = Vector3.Distance(rp.Go.transform.position, target);
-                    if (dist >= TeleportDistance)
-                    {
-                        // 一下子跑很远（传送）→ 直接跳，别慢慢滑
-                        rp.From = target;
-                        rp.To = target;
-                        rp.T = 1f;
-                    }
-                    else
-                    {
-                        // 从"现在显示的位置"出发，走向新目标
-                        rp.From = rp.Go.transform.position;
-                        rp.To = target;
-                        rp.T = 0f;
-                    }
-                }
+                rp.Add(s);
             }
 
-            // 2) 每帧推进：pos = From + (To - From) * T
-            float step = Time.deltaTime / InterpSeconds;
+            // 2) 每帧画出"InterpDelay 之前"那一刻，每个人在哪
+            double renderTime = now - InterpDelay;
+
             foreach (KeyValuePair<int, RemotePlayer> kv in _remotePlayers)
             {
                 RemotePlayer rp = kv.Value;
@@ -155,12 +240,13 @@ namespace BelowZeroMultiplayer
                     continue;
                 }
 
-                if (rp.T < 1f)
-                {
-                    rp.T = Mathf.Clamp01(rp.T + step);
-                }
+                rp.Prune(now);
 
-                rp.Go.transform.position = Vector3.Lerp(rp.From, rp.To, rp.T);
+                Vector3 pos;
+                if (rp.Sample(renderTime, out pos))
+                {
+                    rp.Go.transform.position = pos;
+                }
             }
         }
 
@@ -314,7 +400,15 @@ namespace BelowZeroMultiplayer
                 return;   // 自己的不用画
             }
 
-            _remotePositions[id] = new Vector3(x, y, z);
+            // 打上到达时刻，扔进队列。
+            // 注意这里是**网络线程**：不能碰任何 Unity 对象（transform 之类），
+            // 所以只入队，画的事留给主线程的 Update。
+            _incoming.Enqueue(new IncomingSample
+            {
+                Id = id,
+                Pos = new Vector3(x, y, z),
+                Time = Clock.Elapsed.TotalSeconds
+            });
         }
     }
 
