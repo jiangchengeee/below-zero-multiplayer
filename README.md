@@ -24,8 +24,8 @@
 ```
 ✅ M0  让 mod 加载起来：BepInEx + HelloWorld 插件能在游戏日志里打字   （2026-12-22 完成）
 ✅ M1  读懂游戏：反编译找到玩家位置，日志里打印自己的坐标            （2026-12-22 完成）
-⬜ M2  两端互通：两个游戏实例经你的服务器互发坐标
-✅ M3  看见对方：在对方坐标生成一个可见物体（球，20Hz 跳动）   （2026-12-22 完成）
+✅ M2  两端互通：两个游戏实例经你的服务器互发坐标（用假玩家代替第二个实例）   （2026-12-22 完成）
+✅ M3  看见对方：在对方坐标生成一个可见物体（球，10Hz 跳动）   （2026-12-22 完成）
 ⬜ M4  房间/大厅：云服务器，创建房间（选存档）+ 加入 + 4 人上限
 ⬜ M5  聊天、名字、外观……
 ```
@@ -38,7 +38,8 @@
 |---|---|---|
 | M0 | ✅ 2026-12-22 | `BepInEx/LogOutput.log` 里出现 `[Info   :Below Zero Multiplayer] BZM: Hello from Below Zero multiplayer!` |
 | M1 | ✅ 2026-12-22 | `BZM: pos = (x, y, z)`，走动时坐标跟着变 |
-| M3 | ✅ 2026-12-22 | 假玩家发 `POS 2 ...` → 游戏里出现橙色球绕圈（20Hz，还没插值）|
+| M2 | ✅ 2026-12-22 | 服务器日志里看到 `POS 1 ...` 随游动变化；位置按 10Hz 广播 |
+| M3 | ✅ 2026-12-22 | 假玩家发 `POS 2 ...` → 游戏里出现橙色球绕圈（10Hz，还没缓冲插值）|
 
 **关键 API（反编译验证）**：
 
@@ -59,7 +60,9 @@ public class Player : Living : MonoBehaviour   // Living : MonoBehaviour
 | 补丁 | **Harmony**（BepInEx 自带） | 拦截/改写游戏方法 |
 | 反编译 | **ILSpy / dnSpy** | 看 `Assembly-CSharp.dll` |
 | 网络 | C# socket / LiteNetLib（UDP） | 玩家间同步 |
-| 服务端 | 阿里云轻量 + .NET 或 C++ 服务器 | 房间目录、中继 |
+| 服务端 | **Go 1.27**（`server-go/`） | 连接管理、广播、以后的房间/大厅 |
+| 服务端部署 | 阿里云轻量 + Go 单文件二进制 | `GOOS=linux go build` → scp 上去就能跑 |
+| 原型 | Python 3（`server/`，M2 时期的第一个版本） | 留在仓库里当对照 |
 | 工具 | git / Rider 或 VS Code | — |
 
 ## 本机环境（2026-12-22 实测）
@@ -74,7 +77,45 @@ Unity:     2019.4.36f1
 可执行:    x86_64（在 Apple Silicon 上走 Rosetta 2）
 BepInEx:   ✅ 5.4.23.5（gib 0.10.3 装好，Steam 启动项已指向 run_bepinex.sh）
 .NET SDK:  11.0.101
+Go:        ✅ 1.27.5（解压到 ~/sdk/go，软链到 /opt/homebrew/bin/go）
+           —— Homebrew 从 ghcr.io 拉太慢，直接下的阿里云镜像 tarball
 ```
+
+## 服务端（Go）
+
+`server-go/` 是现在的服务器。Python 版（`server/bzm_server.py`）留在仓库里当对照。
+
+```
+server-go/
+├── go.mod
+├── cmd/bzm-server/main.go     入口：监听、accept、每连接一个协程
+└── internal/
+    ├── proto/proto.go         协议：POS 行怎么编、怎么解
+    └── hub/hub.go             连接管理 + 广播
+```
+
+**分层是刻意这么划的**：`proto` 和 `hub` 里没有任何"深海迷航"的知识 ——
+以后换个游戏做联机，这两个包能原样搬走，只重写 `cmd/` 里的游戏专属部分。
+
+```bash
+cd server-go
+go run ./cmd/bzm-server              # 监听 :7888
+go run ./cmd/bzm-server -port 9000   # 换端口
+go run ./cmd/bzm-server -verbose     # 打印每一个包（调试用，10Hz 会刷屏）
+
+go test ./...                        # 协议解析的单测
+```
+
+### 和 Python 版的区别
+
+| | Python 版 | Go 版 |
+|---|---|---|
+| 每连接一条执行流 | 一个线程 | 一个 goroutine |
+| 广播写 socket | 直接 `sendall`：某个客户端卡住，会把**发送者**那条线程一起卡住 | 每连接一个发送队列，满了就丢包，**绝不阻塞** |
+| 粘包处理 | 手写 `buf += chunk` 按 `\n` 切 | `bufio.Reader.ReadString('\n')` |
+| Nagle | 要手动设 `TCP_NODELAY` | Go 默认就关了（`TCPConn` 的 NoDelay 默认 true）|
+| 日志 | 每个包都打印 | 默认安静，`-verbose` 才打印 |
+| 部署 | 目标机器要装 Python | 交叉编译成一个二进制文件 |
 
 ## 怎么运行（M0 之后）
 
@@ -101,8 +142,11 @@ grep "BZM" "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZ
 
 ## 下一步
 
-**M1：读懂游戏 —— 反编译 `Assembly-CSharp.dll`，把玩家坐标打到日志里。**
-（见 [docs/04-行动清单.md](docs/04-行动清单.md) 步骤 4–6）
+1. **快照缓冲插值** —— 现在是"收到就跳到新坐标"，所以球一顿一顿。要像 Nitrox 的 `MovementReplicator` 那样攒一小段缓冲（≈133ms）再 Lerp。
+2. **传输层换 UDP** —— TCP 有队头阻塞，而位置包本来就该"丢了就丢了"。要上"KCP 可靠通道 + 裸 UDP 不可靠通道"。
+3. **M4 房间/大厅** —— 房间列表、选存档建房、加入、4 人上限、阿里云部署。
+
+（M0–M3 的具体步骤见 [docs/04-行动清单.md](docs/04-行动清单.md)）
 
 ## 参考资料
 

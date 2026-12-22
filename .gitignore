@@ -16,3 +16,8 @@ obj/
 # 本地构建产物（DLL 不进仓库）
 *.dll
 *.pdb
+
+# Go 构建产物（go build 会在当前目录留下可执行文件）
+server-go/bzm-server
+server-go/bzm-fake
+*.test
