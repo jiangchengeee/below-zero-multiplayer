@@ -23,7 +23,7 @@
 
 ```
 ✅ M0  让 mod 加载起来：BepInEx + HelloWorld 插件能在游戏日志里打字   （2026-12-22 完成）
-⬜ M1  读懂游戏：反编译找到玩家位置，日志里打印自己的坐标
+✅ M1  读懂游戏：反编译找到玩家位置，日志里打印自己的坐标            （2026-12-22 完成）
 ⬜ M2  两端互通：两个游戏实例经你的服务器互发坐标
 ⬜ M3  看见对方：在对方坐标生成一个可见物体
 ⬜ M4  房间/大厅：云服务器，创建房间（选存档）+ 加入 + 4 人上限
@@ -37,6 +37,17 @@
 | 里程碑 | 状态 | 怎么验证的 |
 |---|---|---|
 | M0 | ✅ 2026-12-22 | `BepInEx/LogOutput.log` 里出现 `[Info   :Below Zero Multiplayer] BZM: Hello from Below Zero multiplayer!` |
+| M1 | ✅ 2026-12-22 | `BZM: pos = (x, y, z)`，走动时坐标跟着变 |
+
+**关键 API（反编译验证）**：
+
+```csharp
+public class Player : Living : MonoBehaviour   // Living : MonoBehaviour
+{
+    public static Player main;                 // 当前玩家（主菜单时为 null）
+}
+// 位置： Player.main.transform.position
+```
 
 ## 技术栈
 
