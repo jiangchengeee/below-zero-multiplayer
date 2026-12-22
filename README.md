@@ -1,0 +1,68 @@
+# Below Zero Multiplayer（BZM）
+
+给《深海迷航：零度之下》（Subnautica: Below Zero）做的**联机 mod**：玩家创建房间、选择自己的存档开世界，一个房间最多 4 人。
+
+> 现状：**零度之下还没有成熟的联机 mod**（原版有一堆年的 [Nitrox](https://github.com/SubnauticaNitrox/Nitrox) 可参考）。
+> 所以这个项目是想把「一个还玩不到的东西」做出来。
+
+## 目标
+
+| # | 做成什么 |
+|---|---|
+| 1 | 房间制：创建房间（选自己的存档）、房间列表、加入/退出、4 人上限 |
+| 2 | 能看到对方：玩家位置/朝向同步，能看到别人在海里游 |
+| 3 | 基础体验：名字、聊天 |
+
+**非目标（先不做）**：完整的世界状态同步（地形/物品/生物/建造）、载具同步。那是 Nitrox 的工程量。
+
+## 里程碑
+
+详见 [docs/01-路线图.md](docs/01-路线图.md)
+
+```
+M0  让 mod 加载起来：BepInEx + HelloWorld 插件能在游戏日志里打字
+M1  读懂游戏：反编译找到玩家位置，日志里打印自己的坐标
+M2  两端互通：两个游戏实例经你的服务器互发坐标
+M3  看见对方：在对方坐标生成一个可见物体
+M4  房间/大厅：云服务器，创建房间（选存档）+ 加入 + 4 人上限
+M5  聊天、名字、外观……
+```
+
+**第一个终点：两个人在同一片海里，能看见对方在动。**
+
+## 技术栈
+
+| 层 | 用什么 | 用在哪 |
+|---|---|---|
+| 游戏 | Unity **2019.4.36f1** / **Mono** / C# | 游戏本体（实测）|
+| mod 加载 | **BepInEx 5**（macOS universal） | 把插件注入游戏 |
+| 补丁 | **Harmony**（BepInEx 自带） | 拦截/改写游戏方法 |
+| 反编译 | **ILSpy / dnSpy** | 看 `Assembly-CSharp.dll` |
+| 网络 | C# socket / LiteNetLib（UDP） | 玩家间同步 |
+| 服务端 | 阿里云轻量 + .NET 或 C++ 服务器 | 房间目录、中继 |
+| 工具 | git / Rider 或 VS Code | — |
+
+## 本机环境（2026-12-22 实测）
+
+```
+Steam 安装路径:
+  ~/Library/Application Support/Steam/steamapps/common/SubnauticaZero/SubnauticaZero.app
+
+游戏版本:  1.22.53872
+Unity:     2019.4.36f1
+运行时:    Mono（Managed/Assembly-CSharp.dll 存在）→ 用 BepInEx 5（不是 6）
+可执行:    x86_64（在 Apple Silicon 上走 Rosetta 2）
+BepInEx:   还没装
+```
+
+## 怎么开始
+
+看 **[docs/02-环境搭建.md](docs/02-环境搭建.md)** —— 第一步是装 BepInEx 并跑出你的第一个 HelloWorld 插件。
+
+## 参考资料
+
+- [Nitrox（原版深海迷航多人 mod，源码）](https://github.com/SubnauticaNitrox/Nitrox) ← 架构参考
+- [MidacoYT/Subnautica-Below-Zero-Multiplayer](https://github.com/MidacoYT/Subnautica-Below-Zero-Multiplayer) ← BZ 早期尝试
+- [Tobey's BepInEx Pack for Subnautica: Below Zero](https://github.com/toebeann/bepinex.subnauticazero) ← **BZ 专门的 BepInEx 整合包（含 macOS）**
+- [Nautilus（Subnautica Modding API）](https://github.com/subnauticamodding/nautilus)
+- [BepInEx 官方](https://github.com/BepInEx/BepInEx)

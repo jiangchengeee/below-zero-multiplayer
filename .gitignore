@@ -1,0 +1,18 @@
+# C# / .NET build output
+bin/
+obj/
+*.user
+*.suo
+
+# IDE
+.vs/
+.idea/
+*.swp
+*.swo
+
+# macOS
+.DS_Store
+
+# 本地构建产物（DLL 不进仓库）
+*.dll
+*.pdb
