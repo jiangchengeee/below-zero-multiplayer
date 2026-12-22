@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -12,8 +15,9 @@ namespace BelowZeroMultiplayer
     /// <summary>
     /// Below Zero Multiplayer —— 联机 mod 的入口。
     /// M0：确认插件被 BepInEx 加载。
-    /// M1：每秒打印自己的世界坐标。
+    /// M1：读自己的世界坐标。
     /// M2：把坐标发给服务器（POS id x y z 文本行）。
+    /// M3：收到别人的坐标 → 在游戏里生成一个球跟着动。
     /// </summary>
     [BepInPlugin(PluginInfo.GUID, PluginInfo.Name, PluginInfo.Version)]
     public class Plugin : BaseUnityPlugin
@@ -21,22 +25,29 @@ namespace BelowZeroMultiplayer
         /// <summary>给别的类用的日志器。</summary>
         internal static ManualLogSource Log;
 
-        // ---------------- 网络（M2） ----------------
+        // ---------------- 网络配置 ----------------
         private const string ServerHost = "127.0.0.1";
         private const int ServerPort = 7888;
-        private const int PlayerId = 1;                  // 先固定 id，M4 再按连接分配
-        private const int SendIntervalMs = 100;          // 20 Hz，别每帧发
+        private const int PlayerId = 1;                  // 先固定，M4 按连接分配
+        private const int SendIntervalMs = 100;          // 20 Hz
 
         private TcpClient _client;
         private Thread _netThread;
         private volatile bool _running;
 
-        // 主线程（Update）写，网络线程读 → 用锁保护
+        // 自己的位置：主线程写、网络线程读 → 用锁
         private readonly object _posLock = new object();
         private Vector3 _pos;
         private bool _hasPos;
 
         private float _logTimer;
+
+        // 别人的位置：网络线程写、主线程读 → ConcurrentDictionary 自己线程安全
+        private readonly ConcurrentDictionary<int, Vector3> _remotePositions =
+            new ConcurrentDictionary<int, Vector3>();
+
+        // 别人对应的“球”：只在主线程（Update）里用
+        private readonly Dictionary<int, GameObject> _remoteObjects = new Dictionary<int, GameObject>();
 
         private void Awake()
         {
@@ -47,7 +58,7 @@ namespace BelowZeroMultiplayer
 
         private void Update()
         {
-            // 每帧都读位置（便宜），只是每帧不打印
+            // 1) 读自己的位置
             Player player = Player.main;
             if (player != null)
             {
@@ -58,7 +69,6 @@ namespace BelowZeroMultiplayer
                     _hasPos = true;
                 }
 
-                // 日志每秒一条
                 _logTimer += Time.deltaTime;
                 if (_logTimer >= 1f)
                 {
@@ -66,6 +76,63 @@ namespace BelowZeroMultiplayer
                     Log.LogInfo($"BZM: pos = ({pos.x:F1}, {pos.y:F1}, {pos.z:F1})");
                 }
             }
+
+            // 2) 把别人的位置画出来
+            UpdateRemotePlayers();
+        }
+
+        // ---------------- M3：在游戏里显示别人 ----------------
+        private void UpdateRemotePlayers()
+        {
+            foreach (KeyValuePair<int, Vector3> kv in _remotePositions)
+            {
+                int id = kv.Key;
+                Vector3 pos = kv.Value;
+
+                GameObject go;
+                if (!_remoteObjects.TryGetValue(id, out go) || go == null)
+                {
+                    go = CreateMarker(id);
+                    _remoteObjects[id] = go;
+                    Log.LogInfo($"BZM: 生成对方 id={id} 的球 @ ({pos.x:F1}, {pos.y:F1}, {pos.z:F1})");
+                }
+
+                if (go != null)
+                {
+                    go.transform.position = pos;
+                }
+            }
+        }
+
+        private GameObject CreateMarker(int id)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+
+            // 去掉碰撞体：不然玩家会被球顶着走
+            Collider col = go.GetComponent<Collider>();
+            if (col != null)
+            {
+                Destroy(col);
+            }
+
+            go.name = $"BZM_Remote_{id}";
+            go.transform.localScale = Vector3.one * 0.8f;
+
+            // 尽量给个亮色（拿不到材质就算了，能看到球就行）
+            try
+            {
+                Renderer r = go.GetComponent<Renderer>();
+                if (r != null && r.material != null)
+                {
+                    r.material.color = new Color(1f, 0.5f, 0.1f, 1f);   // 橙色
+                }
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning($"BZM: 设置球颜色失败（不影响功能）: {e.Message}");
+            }
+
+            return go;
         }
 
         private void OnDestroy()
@@ -94,7 +161,17 @@ namespace BelowZeroMultiplayer
                         _client = client;
                         Log.LogInfo($"BZM: 已连接服务器 {ServerHost}:{ServerPort}");
 
-                        var stream = client.GetStream();
+                        NetworkStream stream = client.GetStream();
+
+                        // 接收线程：负责读别人发来的行
+                        var recvThread = new Thread(() => ReceiveLoop(stream))
+                        {
+                            IsBackground = true,
+                            Name = "BZM-Recv"
+                        };
+                        recvThread.Start();
+
+                        // 本线程：负责发送自己的坐标
                         while (_running && client.Connected)
                         {
                             Vector3 pos;
@@ -107,7 +184,6 @@ namespace BelowZeroMultiplayer
 
                             if (hasPos)
                             {
-                                // InvariantCulture：避免某些系统区域设置把小数点写成逗号
                                 string line = string.Format(
                                     CultureInfo.InvariantCulture,
                                     "POS {0} {1:F1} {2:F1} {3:F1}\n",
@@ -134,6 +210,49 @@ namespace BelowZeroMultiplayer
                     Thread.Sleep(2000);   // 2 秒后重连
                 }
             }
+        }
+
+        private void ReceiveLoop(NetworkStream stream)
+        {
+            try
+            {
+                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        HandleLine(line);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning($"BZM: 接收断开: {e.Message}");
+            }
+        }
+
+        /// <summary>解析一行：POS &lt;id&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</summary>
+        private void HandleLine(string line)
+        {
+            string[] p = line.Split(' ');
+            if (p.Length < 5 || p[0] != "POS")
+            {
+                return;
+            }
+
+            int id;
+            float x, y, z;
+            if (!int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out id)) return;
+            if (!float.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
+            if (!float.TryParse(p[3], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
+            if (!float.TryParse(p[4], NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return;
+
+            if (id == PlayerId)
+            {
+                return;   // 自己的不用画
+            }
+
+            _remotePositions[id] = new Vector3(x, y, z);
         }
     }
 
