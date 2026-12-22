@@ -39,7 +39,8 @@
 | M0 | ✅ 2026-12-22 | `BepInEx/LogOutput.log` 里出现 `[Info   :Below Zero Multiplayer] BZM: Hello from Below Zero multiplayer!` |
 | M1 | ✅ 2026-12-22 | `BZM: pos = (x, y, z)`，走动时坐标跟着变 |
 | M2 | ✅ 2026-12-22 | 服务器日志里看到 `POS 1 ...` 随游动变化；位置按 10Hz 广播 |
-| M3 | ✅ 2026-12-22 | 假玩家发 `POS 2 ...` → 游戏里出现橙色球绕圈（10Hz，还没缓冲插值）|
+| M3 | ✅ 2026-12-22 | 假玩家发 `POS 2 ...` → 游戏里出现橙色球绕圈（10Hz）|
+| M3+ | ✅ 2026-12-22 | 快照缓冲插值后球变顺（模拟：速度变异 20%→7%，停滞帧 3%→0）|
 
 **关键 API（反编译验证）**：
 
@@ -88,14 +89,26 @@ Go:        ✅ 1.27.5（解压到 ~/sdk/go，软链到 /opt/homebrew/bin/go）
 ```
 server-go/
 ├── go.mod
-├── cmd/bzm-server/main.go     入口：监听、accept、每连接一个协程
+├── cmd/bzm-server/main.go          入口：监听、accept、每连接一个协程
 └── internal/
-    ├── proto/proto.go         协议：POS 行怎么编、怎么解
-    └── hub/hub.go             连接管理 + 广播
+    ├── transport/                  传输层：怎么收发"一条消息"
+    │   ├── transport.go            Conn / Listener 接口（底下是 TCP 还是 UDP，上层不关心）
+    │   └── tcp.go                  TCP 实现：按 \n 分帧
+    ├── proto/proto.go              协议：POS 这行怎么编、怎么解
+    └── hub/hub.go                  连接管理 + 广播
 ```
 
 **分层是刻意这么划的**：`proto` 和 `hub` 里没有任何"深海迷航"的知识 ——
-以后换个游戏做联机，这两个包能原样搬走，只重写 `cmd/` 里的游戏专属部分。
+以后换个游戏做联机，这些包能原样搬走，只重写 `cmd/` 里的游戏专属部分。
+
+`transport` 是一道**换传输方式的闸门**：上层只调 `ReadMessage` / `WriteMessage`，
+不知道底下是 TCP 还是 UDP。以后要上 UDP/KCP，新增一个实现文件就行，上面一层不用动。
+
+> 为什么接口是"消息"而不是"字节"？
+> TCP 是字节流（一次 Read 可能给半条、也可能给三条，得分帧）；
+> UDP 是数据报（一次 Read 就是一个包，边界天生存在）。
+> 把分帧收进传输层，上层就永远只处理"一条一条的消息"。
+> 接口若只暴露字节，UDP 就只能硬套字节流模型 —— 那是错的。
 
 ```bash
 cd server-go

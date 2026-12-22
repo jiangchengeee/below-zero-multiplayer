@@ -28,12 +28,12 @@ func TestParsePos(t *testing.T) {
 	}
 
 	bad := []string{
-		"",                       // 空行
-		"POS 1 2 3",              // 字段不够
-		"POS 1 2 3 4 5",          // 字段太多
-		"HELLO 1 2 3 4",          // 未知类型
-		"POS abc 1 2 3",          // id 不是整数
-		"POS 1 abc 2 3",          // 坐标不是数字
+		"",              // 空行
+		"POS 1 2 3",     // 字段不够
+		"POS 1 2 3 4 5", // 字段太多
+		"HELLO 1 2 3 4", // 未知类型
+		"POS abc 1 2 3", // id 不是整数
+		"POS 1 abc 2 3", // 坐标不是数字
 	}
 	for _, line := range bad {
 		if _, err := ParsePos(line); err == nil {
@@ -43,10 +43,23 @@ func TestParsePos(t *testing.T) {
 }
 
 // TestPosMarshal 保证我们编出来的东西和 C# 客户端编的一模一样。
+// 注意：消息本身不含结尾换行（分帧是传输层的事）。
 func TestPosMarshal(t *testing.T) {
 	got := string(Pos{PlayerID: 1, X: -176.9, Y: -5.9, Z: -489.1}.Marshal())
-	want := "POS 1 -176.9 -5.9 -489.1\n"
+	want := "POS 1 -176.9 -5.9 -489.1"
 	if got != want {
 		t.Errorf("Marshal() = %q, 想要 %q", got, want)
+	}
+}
+
+// TestParsePosTolerant 确认解析对多余空白/Tab 也宽容（客户端实现细节可能不同）。
+func TestParsePosTolerant(t *testing.T) {
+	got, err := ParsePos("POS\t1\t-176.9\t-5.9\t-489.1\r")
+	if err != nil {
+		t.Fatalf("应该能解析: %v", err)
+	}
+	want := Pos{PlayerID: 1, X: -176.9, Y: -5.9, Z: -489.1}
+	if got != want {
+		t.Errorf("得到 %+v, 想要 %+v", got, want)
 	}
 }

@@ -5,8 +5,9 @@
 package hub
 
 import (
-	"net"
 	"sync"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
 )
 
 // sendQueueSize 是每个连接自己的发送队列长度。
@@ -15,9 +16,9 @@ const sendQueueSize = 64
 
 // Client 表示一个已连接的客户端。
 type Client struct {
-	ID   int          // 服务器内部用的连接编号（跟协议里的玩家 id 不是一回事）
-	Conn net.Conn     // 底层连接
-	Send chan []byte  // 发送队列：别的 goroutine 往里塞，写循环往外出
+	ID   int            // 服务器内部用的连接编号（跟协议里的玩家 id 不是一回事）
+	Conn transport.Conn // 底层连接 —— 是 TCP 还是 UDP？这一层不关心
+	Send chan []byte    // 发送队列：别的 goroutine 往里塞，写循环往外出
 }
 
 // Hub 保存所有在线连接。
@@ -32,7 +33,7 @@ func New() *Hub {
 }
 
 // Add 注册一个新连接，并启动它专属的写循环。
-func (h *Hub) Add(conn net.Conn) *Client {
+func (h *Hub) Add(conn transport.Conn) *Client {
 	c := &Client{
 		Conn: conn,
 		Send: make(chan []byte, sendQueueSize),
@@ -54,8 +55,8 @@ func (h *Hub) Remove(c *Client) {
 	delete(h.clients, c)
 	h.mu.Unlock()
 
-	close(c.Send)    // 让写循环的 range 结束
-	c.Conn.Close()   // 这时再关连接，写循环不会再往上面写
+	close(c.Send)  // 让写循环的 range 结束
+	c.Conn.Close() // 这时再关连接，写循环不会再往上面写
 }
 
 // Broadcast 把 data 发给除 from 以外的所有客户端。
@@ -88,10 +89,10 @@ func (h *Hub) Count() int {
 	return len(h.clients)
 }
 
-// writeLoop 是每个连接专属的写协程：只做一件事，把队列里的东西写进连接。
+// writeLoop 是每个连接专属的写协程：只做一件事，把队列里的消息写进连接。
 func (c *Client) writeLoop() {
-	for data := range c.Send {
-		if _, err := c.Conn.Write(data); err != nil {
+	for msg := range c.Send {
+		if err := c.Conn.WriteMessage(msg); err != nil {
 			return // 对端断了：读循环那边也会跟着退出，由它负责收尾
 		}
 	}

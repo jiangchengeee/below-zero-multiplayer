@@ -4,13 +4,17 @@
 // 两边看到的是同一串字节。以后换成二进制格式、换成 UDP 通道，
 // 改的也只会是这个包，不会污染别处。
 //
-// M2 阶段协议还是最简单的"文本行"，一条消息一行，以 \n 结尾：
+// M2 阶段协议还是最简单的"文本行"，一条消息一行：
 //
 //	POS <玩家id> <x> <y> <z>
 //
 // 例如：
 //
 //	POS 1 -176.9 -5.9 -489.1
+//
+// 注意：这里的"一条消息"**不含**结尾的换行符。
+// 换行只是 TCP 上用来分帧的分隔符，属于传输层的活（见 internal/transport）。
+// 将来换成 UDP，一个数据报就是一条消息，根本没有换行这回事。
 package proto
 
 import (
@@ -30,10 +34,10 @@ type Pos struct {
 	X, Y, Z  float64
 }
 
-// Marshal 把 Pos 编码成协议行（带结尾换行）。
+// Marshal 把 Pos 编码成一条消息（**不含**结尾换行——那归传输层管）。
 // 注意保留 1 位小数，和 C# 客户端的 {x:F1} 保持一致。
 func (p Pos) Marshal() []byte {
-	return []byte(fmt.Sprintf("%s %d %.1f %.1f %.1f\n",
+	return []byte(fmt.Sprintf("%s %d %.1f %.1f %.1f",
 		TypePos, p.PlayerID, p.X, p.Y, p.Z))
 }
 
