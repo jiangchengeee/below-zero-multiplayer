@@ -47,7 +47,23 @@ namespace BelowZeroMultiplayer
             new ConcurrentDictionary<int, Vector3>();
 
         // 别人对应的“球”：只在主线程（Update）里用
-        private readonly Dictionary<int, GameObject> _remoteObjects = new Dictionary<int, GameObject>();
+        // 别人对应的球 + 插值状态：只在主线程（Update）里用
+        private readonly Dictionary<int, RemotePlayer> _remotePlayers = new Dictionary<int, RemotePlayer>();
+
+        /// <summary>两次收到坐标之间的过渡时长（= 发送间隔 100ms）</summary>
+        private const float InterpSeconds = 0.1f;
+
+        /// <summary>目标一下子跑这么远 → 当作传送，直接跳过去别慢慢滑</summary>
+        private const float TeleportDistance = 20f;
+
+        /// <summary>一个远程玩家的显示状态（插值用）。</summary>
+        private class RemotePlayer
+        {
+            public GameObject Go;     // 游戏里那个球
+            public Vector3 From;      // 过渡起点（上一帧显示的位置）
+            public Vector3 To;        // 过渡终点（刚收到的新坐标）
+            public float T = 1f;      // 0 → 1 的进度
+        }
 
         private void Awake()
         {
@@ -81,26 +97,70 @@ namespace BelowZeroMultiplayer
             UpdateRemotePlayers();
         }
 
-        // ---------------- M3：在游戏里显示别人 ----------------
+        // ---------------- M3：在游戏里显示别人（带插值） ----------------
         private void UpdateRemotePlayers()
         {
+            // 1) 收到新目标坐标 → 变成一段"从这里到那里"的过渡
             foreach (KeyValuePair<int, Vector3> kv in _remotePositions)
             {
                 int id = kv.Key;
-                Vector3 pos = kv.Value;
+                Vector3 target = kv.Value;
 
-                GameObject go;
-                if (!_remoteObjects.TryGetValue(id, out go) || go == null)
+                RemotePlayer rp;
+                if (!_remotePlayers.TryGetValue(id, out rp))
                 {
-                    go = CreateMarker(id);
-                    _remoteObjects[id] = go;
-                    Log.LogInfo($"BZM: 生成对方 id={id} 的球 @ ({pos.x:F1}, {pos.y:F1}, {pos.z:F1})");
+                    rp = new RemotePlayer();
+                    rp.Go = CreateMarker(id);
+                    rp.From = target;
+                    rp.To = target;
+                    rp.T = 1f;
+                    rp.Go.transform.position = target;
+                    _remotePlayers[id] = rp;
+                    Log.LogInfo($"BZM: 生成对方 id={id} 的球 @ ({target.x:F1}, {target.y:F1}, {target.z:F1})");
+                    continue;
                 }
 
-                if (go != null)
+                if (rp.Go == null)
                 {
-                    go.transform.position = pos;
+                    continue;
                 }
+
+                if ((rp.To - target).sqrMagnitude > 0.0001f)   // 目标变了
+                {
+                    float dist = Vector3.Distance(rp.Go.transform.position, target);
+                    if (dist >= TeleportDistance)
+                    {
+                        // 一下子跑很远（传送）→ 直接跳，别慢慢滑
+                        rp.From = target;
+                        rp.To = target;
+                        rp.T = 1f;
+                    }
+                    else
+                    {
+                        // 从"现在显示的位置"出发，走向新目标
+                        rp.From = rp.Go.transform.position;
+                        rp.To = target;
+                        rp.T = 0f;
+                    }
+                }
+            }
+
+            // 2) 每帧推进：pos = From + (To - From) * T
+            float step = Time.deltaTime / InterpSeconds;
+            foreach (KeyValuePair<int, RemotePlayer> kv in _remotePlayers)
+            {
+                RemotePlayer rp = kv.Value;
+                if (rp.Go == null)
+                {
+                    continue;
+                }
+
+                if (rp.T < 1f)
+                {
+                    rp.T = Mathf.Clamp01(rp.T + step);
+                }
+
+                rp.Go.transform.position = Vector3.Lerp(rp.From, rp.To, rp.T);
             }
         }
 
