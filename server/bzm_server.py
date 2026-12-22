@@ -88,6 +88,8 @@ def main() -> None:
     print(f"BZM 服务器已启动，监听 {HOST}:{port}", flush=True)
     while True:
         conn, addr = srv.accept()
+        # 关掉 Nagle 算法：小包立刻转发，不攒着
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         threading.Thread(target=handle, args=(conn, addr), daemon=True).start()
 
 

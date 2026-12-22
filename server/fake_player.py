@@ -32,6 +32,7 @@ RADIUS = float(sys.argv[7]) if len(sys.argv) > 7 else 6.0
 print(f"假玩家 id={PLAYER_ID} 连接 {HOST}:{PORT}，绕 ({CX}, {CY}, {CZ}) 半径 {RADIUS} 转圈")
 
 sock = socket.create_connection((HOST, PORT), timeout=5)
+sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)   # 关 Nagle
 print("已连接。开始发坐标（每 100ms 一条）...  Ctrl+C 停止", flush=True)
 
 angle = 0.0

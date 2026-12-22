@@ -217,6 +217,8 @@ namespace BelowZeroMultiplayer
                 {
                     using (var client = new TcpClient())
                     {
+                        // 关掉 Nagle 算法：小包立刻发，不攒着等"凑够一车"
+                        client.NoDelay = true;
                         client.Connect(ServerHost, ServerPort);
                         _client = client;
                         Log.LogInfo($"BZM: 已连接服务器 {ServerHost}:{ServerPort}");
