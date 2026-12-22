@@ -22,15 +22,21 @@
 - **行动清单（16 步，Mac 开发 + Windows 朋友联机）：[docs/04-行动清单.md](docs/04-行动清单.md)**
 
 ```
-M0  让 mod 加载起来：BepInEx + HelloWorld 插件能在游戏日志里打字
-M1  读懂游戏：反编译找到玩家位置，日志里打印自己的坐标
-M2  两端互通：两个游戏实例经你的服务器互发坐标
-M3  看见对方：在对方坐标生成一个可见物体
-M4  房间/大厅：云服务器，创建房间（选存档）+ 加入 + 4 人上限
-M5  聊天、名字、外观……
+✅ M0  让 mod 加载起来：BepInEx + HelloWorld 插件能在游戏日志里打字   （2026-12-22 完成）
+⬜ M1  读懂游戏：反编译找到玩家位置，日志里打印自己的坐标
+⬜ M2  两端互通：两个游戏实例经你的服务器互发坐标
+⬜ M3  看见对方：在对方坐标生成一个可见物体
+⬜ M4  房间/大厅：云服务器，创建房间（选存档）+ 加入 + 4 人上限
+⬜ M5  聊天、名字、外观……
 ```
 
 **第一个终点：两个人在同一片海里，能看见对方在动。**
+
+## 进度
+
+| 里程碑 | 状态 | 怎么验证的 |
+|---|---|---|
+| M0 | ✅ 2026-12-22 | `BepInEx/LogOutput.log` 里出现 `[Info   :Below Zero Multiplayer] BZM: Hello from Below Zero multiplayer!` |
 
 ## 技术栈
 
@@ -54,12 +60,37 @@ Steam 安装路径:
 Unity:     2019.4.36f1
 运行时:    Mono（Managed/Assembly-CSharp.dll 存在）→ 用 BepInEx 5（不是 6）
 可执行:    x86_64（在 Apple Silicon 上走 Rosetta 2）
-BepInEx:   还没装
+BepInEx:   ✅ 5.4.23.5（gib 0.10.3 装好，Steam 启动项已指向 run_bepinex.sh）
+.NET SDK:  11.0.101
 ```
 
-## 怎么开始
+## 怎么运行（M0 之后）
 
-看 **[docs/02-环境搭建.md](docs/02-环境搭建.md)** —— 第一步是装 BepInEx 并跑出你的第一个 HelloWorld 插件。
+```bash
+# 从 Steam 点「开始游戏」即可（启动项已配置为走 run_bepinex.sh）
+
+# 或者命令行（Steam 要先开着）
+"$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero/run_bepinex.sh" > /tmp/bzm.log 2>&1 & disown
+```
+
+编译插件并部署：
+
+```bash
+cd ~/Desktop/below-zero-multiplayer/src/BelowZeroMultiplayer
+dotnet build -c Release
+cp bin/Release/BelowZeroMultiplayer.dll "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero/BepInEx/plugins/"
+```
+
+看日志：
+
+```bash
+grep "BZM" "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero/BepInEx/LogOutput.log"
+```
+
+## 下一步
+
+**M1：读懂游戏 —— 反编译 `Assembly-CSharp.dll`，把玩家坐标打到日志里。**
+（见 [docs/04-行动清单.md](docs/04-行动清单.md) 步骤 4–6）
 
 ## 参考资料
 
