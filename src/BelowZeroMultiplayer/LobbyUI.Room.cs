@@ -172,6 +172,7 @@ namespace BelowZeroMultiplayer
                     // 直接进存档 —— 不然房主在开始界面看不到加入申请
                     if (!string.IsNullOrEmpty(_saveSlot))
                     {
+                        SetOpen(false);              // 先关弹窗（不然进游戏后玩家动不了）
                         SaveLoader.Load(_saveSlot);
                     }
                     break;

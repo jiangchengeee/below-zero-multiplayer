@@ -268,6 +268,7 @@ namespace BelowZeroMultiplayer
             Plugin.Log.LogInfo("BZM: 存档已下载并写入 " + slot);
 
             // 直接进游戏（这是房主存档的副本，你在这里的进度不会同步给房主）
+            SetOpen(false);   // 先关弹窗，不然进游戏后玩家动不了
             SaveLoader.Load(slot);
         }
 

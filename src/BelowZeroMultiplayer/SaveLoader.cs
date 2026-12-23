@@ -73,7 +73,12 @@ namespace BelowZeroMultiplayer
                 }
 
                 Plugin.Log.LogInfo("BZM: 自动载入存档 " + slot + "（session=" + info.session + "）");
-                menu.StartCoroutine(menu.LoadGameAsync(
+
+                // 必须用游戏的 CoroutineHost 来跑（DontDestroyOnLoad 的辅助对象），
+                // 不能用 menu.StartCoroutine：
+                //   menu 是主菜单对象，载入存档的中途场景一切换就被销毁 →
+                //   协程断掉 → 游戏卡在"载入完了但没做完"的状态（黑屏/卡住）。
+                UWE.CoroutineHost.StartCoroutine(menu.LoadGameAsync(
                     slot,
                     info.session,
                     info.changeSet,
