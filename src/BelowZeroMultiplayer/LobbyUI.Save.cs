@@ -248,20 +248,53 @@ namespace BelowZeroMultiplayer
                 d.color = selected ? new Color(0.03f, 0.1f, 0.11f, 0.85f) : UiStyle.TextDim;
             }
 
-            // 黄色小标签（跟游戏存档列表里那排小图标一个意思）
+            // 游戏自己那几个黄色小图标（载具/基地/剧情）
             if (shot != null && !string.IsNullOrEmpty(slot))
             {
-                string[] badges = SaveFiles.Badges(slot);
-                if (badges.Length > 0)
+                string[] icons = SaveFiles.Badges(slot);
+                float x = textLeft;
+                float y = -24f;
+
+                for (int i = 0; i < icons.Length; i++)
                 {
-                    Text bd = MakeText(row.transform, string.Join("  ·  ", badges), 14,
-                        TextAnchor.MiddleLeft, Vector2.zero, new Vector2(420f, 20f));
-                    RectTransform brt = bd.GetComponent<RectTransform>();
-                    brt.anchorMin = brt.anchorMax = new Vector2(0f, 0.5f);
-                    brt.pivot = new Vector2(0f, 0.5f);
-                    brt.anchoredPosition = new Vector2(textLeft, -24f);
-                    brt.sizeDelta = new Vector2(420f, 20f);
-                    bd.color = selected ? new Color(0.03f, 0.1f, 0.11f, 0.9f) : UiStyle.Warn;
+                    Sprite sp = SaveIcons.Get(icons[i]);
+                    if (sp == null)
+                    {
+                        continue;   // 拿不到图标就先跳过（下面还有兜底的文字）
+                    }
+
+                    GameObject ic = new GameObject("Icon_" + icons[i]);
+                    ic.transform.SetParent(row.transform, false);
+
+                    Image im = ic.AddComponent<Image>();
+                    im.sprite = sp;
+                    im.raycastTarget = false;
+                    im.preserveAspect = true;
+
+                    RectTransform irt = ic.GetComponent<RectTransform>();
+                    irt.anchorMin = irt.anchorMax = new Vector2(0f, 0.5f);
+                    irt.pivot = new Vector2(0f, 0.5f);
+                    irt.anchoredPosition = new Vector2(x, y);
+                    irt.sizeDelta = new Vector2(22f, 22f);
+
+                    x += 26f;
+                }
+
+                // 拿不到图标就退回文字
+                if (x <= textLeft)
+                {
+                    string[] names = SaveFiles.BadgeNames(slot);
+                    if (names.Length > 0)
+                    {
+                        Text bd = MakeText(row.transform, string.Join("  ·  ", names), 14,
+                            TextAnchor.MiddleLeft, Vector2.zero, new Vector2(420f, 20f));
+                        RectTransform brt = bd.GetComponent<RectTransform>();
+                        brt.anchorMin = brt.anchorMax = new Vector2(0f, 0.5f);
+                        brt.pivot = new Vector2(0f, 0.5f);
+                        brt.anchoredPosition = new Vector2(textLeft, y);
+                        brt.sizeDelta = new Vector2(420f, 20f);
+                        bd.color = selected ? new Color(0.03f, 0.1f, 0.11f, 0.9f) : UiStyle.Warn;
+                    }
                 }
             }
         }

@@ -284,13 +284,32 @@ namespace BelowZeroMultiplayer
                 }
 
                 string text = File.ReadAllText(path);
-                if (FindBool(text, "\"seatruckPresent\":")) outList.Add("海蛟号");
-                if (FindBool(text, "\"snowfoxPresent\":")) outList.Add("雪狐号");
-                if (FindBool(text, "\"exosuitPresent\":")) outList.Add("海虾号");
-                if (FindBool(text, "\"basePresent\":")) outList.Add("基地");
-                if (FindBool(text, "\"alanInHead\":") || FindBool(text, "\"alanInBody\":")) outList.Add("剧情");
+                if (FindBool(text, "\"alanInHead\":")) outList.Add("SavedAlanInHead");
+                if (FindBool(text, "\"seatruckPresent\":")) outList.Add("SavedSeatruck");
+                if (FindBool(text, "\"snowfoxPresent\":")) outList.Add("SavedSnowfox");
+                if (FindBool(text, "\"exosuitPresent\":")) outList.Add("SavedExo");
+                if (FindBool(text, "\"alanInBody\":")) outList.Add("SavedAlanInBody");
             }
             catch { }
+            return outList.ToArray();
+        }
+
+        /// <summary>把图标 key 换成中文名（拿不到图标时兜底用）。</summary>
+        public static string[] BadgeNames(string slot)
+        {
+            string[] keys = Badges(slot);
+            List<string> outList = new List<string>();
+            for (int i = 0; i < keys.Length; i++)
+            {
+                switch (keys[i])
+                {
+                    case "SavedSeatruck": outList.Add("海蛟号"); break;
+                    case "SavedSnowfox": outList.Add("雪狐号"); break;
+                    case "SavedExo": outList.Add("海虾号"); break;
+                    case "SavedAlanInHead":
+                    case "SavedAlanInBody": outList.Add("剧情"); break;
+                }
+            }
             return outList.ToArray();
         }
 
