@@ -33,6 +33,9 @@ const (
 	// 双向: HAND <playerId> <TechType 名字或空>
 	TypeHand = "HAND"
 
+	// Animator Trigger：双向: ANIMTRIG <playerId> <name 或 #hash>
+	TypeAnimTrig = "ANIMTRIG"
+
 	// 房间
 	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
 	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>

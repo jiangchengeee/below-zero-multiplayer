@@ -253,6 +253,14 @@ namespace BelowZeroMultiplayer
             Log = Logger;
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
 
+            try
+            {
+                new HarmonyLib.Harmony("com.jiangchengeee.bzm.triggers")
+                    .PatchAll(System.Reflection.Assembly.GetExecutingAssembly());
+                Log.LogInfo("BZM: Harmony Trigger 钩子已挂");
+            }
+            catch (Exception e) { Log.LogWarning("BZM: Harmony 挂载失败: " + e.Message); }
+
             // 服务器地址/端口：写进 BepInEx 配置，改的时候不用重新编译
             _serverHost = Config.Bind("网络", "ServerHost", "8.148.11.139",
                 "联机服务器地址（本地测试改成 127.0.0.1）").Value;
@@ -440,6 +448,9 @@ namespace BelowZeroMultiplayer
             new System.Collections.Generic.Dictionary<int, int>();
         private float _posRxTimer;
 
+        public static readonly System.Collections.Concurrent.ConcurrentQueue<string> TriggerQueue =
+            new System.Collections.Concurrent.ConcurrentQueue<string>();
+
         private void Update()
         {
             DiagPosRx();
@@ -452,6 +463,12 @@ namespace BelowZeroMultiplayer
             HandleHotkey();
             PumpNetwork();
             SendAnimState();
+
+            string trig;
+            while (TriggerQueue.TryDequeue(out trig))
+            {
+                if (_net != null) _net.Send("ANIMTRIG", trig);
+            }
 
             // F9：让游戏自己截个屏（写文件到 /tmp/bzm_shot.png）—— 用来检查对方模型长啥样
             if (Input.GetKeyDown(KeyCode.F9))
@@ -766,6 +783,14 @@ namespace BelowZeroMultiplayer
                     if (c is Renderer) continue;      // SkinnedMeshRenderer / MeshRenderer
                     if (c is MeshFilter) continue;
                     if (c is Animator) continue;      // 留个动画器，让它自己播默认动画
+
+                    // 试验 A：留下 IK / 手臂控制，让远端模型也能抬手臂
+                    string tn = c.GetType().Name;
+                    if (tn == "ArmsController" || tn == "AimIK" || tn == "FullBodyBipedIK" || tn == "AimIK2")
+                    {
+                        continue;
+                    }
+
                     Destroy(c);
                 }
             }
@@ -882,6 +907,9 @@ namespace BelowZeroMultiplayer
                         break;
                     case "HAND":
                         OnHand(msg);
+                        break;
+                    case "ANIMTRIG":
+                        OnAnimTrig(msg);
                         break;
                     case "WELCOME":
                         break;   // Net 已经处理过了（分配 playerId）
@@ -1015,6 +1043,22 @@ namespace BelowZeroMultiplayer
                 return CraftData.GetTechType(it.item.gameObject).ToString();
             }
             catch { return ""; }
+        }
+
+        private void OnAnimTrig(NetMessage msg)
+        {
+            if (msg.Args.Length < 2) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            RemotePlayer rp;
+            if (!_remotePlayers.TryGetValue(id, out rp) || rp.Animator == null) return;
+            string nm = msg.Arg(1);
+            if (nm.StartsWith("#"))
+            {
+                int n;
+                if (int.TryParse(nm.Substring(1), out n)) rp.Animator.SetTrigger(n);
+            }
+            else rp.Animator.SetTrigger(nm);
         }
 
         private void OnHand(NetMessage msg)

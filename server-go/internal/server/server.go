@@ -143,6 +143,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleAnim(c, msg)
 	case proto.TypeHand:
 		s.handleHand(c, msg)
+	case proto.TypeAnimTrig:
+		s.handleAnim(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
