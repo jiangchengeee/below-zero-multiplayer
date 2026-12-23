@@ -27,8 +27,10 @@ namespace BelowZeroMultiplayer
         internal static ManualLogSource Log;
 
         // ---------------- 网络配置 ----------------
-        private const string ServerHost = "127.0.0.1";
-        private const int ServerPort = 7888;
+        // 现在放在 BepInEx 配置文件里（BepInEx/config/com.jiangchengeee.bzm.cfg）
+        // 默认连云服务器；想连本机就改成 127.0.0.1
+        private string _serverHost;
+        private int _serverPort;
         private const int SendIntervalMs = 100;          // 10 Hz（每 100ms 发一次）
 
         // ---------------- 玩家身份 ----------------
@@ -235,6 +237,12 @@ namespace BelowZeroMultiplayer
         {
             Log = Logger;
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
+
+            // 服务器地址/端口：写进 BepInEx 配置，改的时候不用重新编译
+            _serverHost = Config.Bind("网络", "ServerHost", "8.148.11.139",
+                "联机服务器地址（本地测试改成 127.0.0.1）").Value;
+            _serverPort = Config.Bind("网络", "ServerPort", 7888, "联机服务器端口").Value;
+            Log.LogInfo("BZM: 服务器地址 = " + _serverHost + ":" + _serverPort);
 
             string steamName = TryGetSteamName();
             _nameFromSteam = steamName != null;
@@ -475,8 +483,8 @@ namespace BelowZeroMultiplayer
         {
             _net = new Net
             {
-                Host = ServerHost,
-                Port = ServerPort,
+                Host = _serverHost,
+                Port = _serverPort,
                 PlayerName = _playerName,
                 SendIntervalMs = SendIntervalMs,
                 GetPosition = ReadMyPosition
