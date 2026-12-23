@@ -47,6 +47,7 @@ namespace BelowZeroMultiplayer
 
         // ---- 界面 ----
         private GameObject _panel;
+        private uGUI_InputGroup _inputGroup;
         private Text _title;
         private Text _status;
         private Text _hint;
@@ -138,6 +139,10 @@ namespace BelowZeroMultiplayer
 
             Image bg = _panel.AddComponent<Image>();
             bg.color = new Color(0f, 0f, 0f, 0.82f);
+
+            // 挂上游戏自己的"界面接管输入"组件：
+            // Select() 会一次性做完三件事 —— 解锁光标、锁住移动、锁住视角（相机）。
+            _inputGroup = _panel.AddComponent<uGUI_InputGroup>();
 
             _title = MakeText(_panel.transform, "大厅", 34, TextAnchor.MiddleLeft,
                 new Vector2(-380f, 288f), new Vector2(400f, 50f));
@@ -325,8 +330,15 @@ namespace BelowZeroMultiplayer
 
             if (open)
             {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
+                if (FPSInputModule.current != null)
+                {
+                    // lockMovement = true：弹窗开着的时候 WASD 不会让玩家游走
+                    _inputGroup.Select(true);
+                }
+                else
+                {
+                    ReleaseCursor();   // 兜底：没有 FPSInputModule 就自己解锁
+                }
 
                 _hint.text = "";
                 if (InRoom)
@@ -342,8 +354,37 @@ namespace BelowZeroMultiplayer
             }
             else if (Player.main != null)
             {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
+                _inputGroup.Deselect();   // 把光标/移动/视角还给游戏
+                GrabCursor();
+            }
+        }
+
+        /// <summary>
+        /// 解锁光标。注意**不能**直接设 Cursor.lockState ——
+        /// 游戏有自己的开关 UWE.Utils.lockCursor，而且 AvatarInputHandler.Update 里
+        /// "按一下鼠标就把 lockCursor 设回 true"，
+        /// 所以你一点按钮，光标立刻又被锁回去（后续点击全打偏）。
+        /// 所以开弹窗期间每帧都要压一次（见 LateUpdate）。
+        /// </summary>
+        public void ReleaseCursor()
+        {
+            UWE.Utils.alwaysLockCursor = false;
+            UWE.Utils.lockCursor = false;
+        }
+
+        /// <summary>把光标交还给游戏（回到游戏视角时才需要）。</summary>
+        public void GrabCursor()
+        {
+            UWE.Utils.lockCursor = true;
+        }
+
+        private void LateUpdate()
+        {
+            // AvatarInputHandler.Update 里：按鼠标 → lockCursor = true。
+            // 我们在 Update 之后、渲染之前再压回 false，光标才不会又被锁住。
+            if (_isOpen && UWE.Utils.lockCursor)
+            {
+                UWE.Utils.lockCursor = false;
             }
         }
 

@@ -49,6 +49,12 @@
       <Private>false</Private>
     </Reference>
 
+    <!-- UWE.Utils：游戏自己的光标开关（lockCursor）在这里 -->
+    <Reference Include="Assembly-CSharp-firstpass">
+      <HintPath>$(ManagedDir)/Assembly-CSharp-firstpass.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
     <!-- Steam 昵称（玩家名字的默认值）—— 游戏自带 Steamworks.NET -->
     <Reference Include="com.rlabrecque.steamworks.net">
       <HintPath>$(ManagedDir)/com.rlabrecque.steamworks.net.dll</HintPath>
