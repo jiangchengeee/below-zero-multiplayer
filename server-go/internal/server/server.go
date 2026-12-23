@@ -1,0 +1,475 @@
+// Package server 把"连接、房间、协议"三样东西接到一起。
+//
+// 一个连接从连上到断开，会依次经过：
+//
+//	连上 → HELLO 报名字（拿 playerId） → 建房/加入 → 房间内收发
+//
+// 每个连接一个 goroutine，串行处理它发来的消息，
+// 所以对"自己这个客户端"的字段（PlayerID/Name/Room）读写不需要加锁。
+package server
+
+import (
+	"io"
+	"log"
+	"strconv"
+	"sync"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
+)
+
+// 房间人数上限的允许范围。
+const (
+	minPlayers = 2
+	maxPlayers = 4
+)
+
+// Server 是整台服务器的状态。
+type Server struct {
+	hub     *hub.Hub
+	reg     *room.Registry
+	verbose bool
+
+	mu           sync.Mutex
+	nextPlayerID int
+	clients      map[int]*hub.Client // playerID → 连接（解散房间时要挨个通知）
+}
+
+func New(verbose bool) *Server {
+	return &Server{
+		hub:     hub.New(),
+		reg:     room.NewRegistry(),
+		verbose: verbose,
+		clients: make(map[int]*hub.Client),
+	}
+}
+
+// HandleConn 处理一个连接的整个生命周期。
+func (s *Server) HandleConn(conn transport.Conn) {
+	c := s.hub.Add(conn)
+	remote := conn.RemoteAddr().String()
+	log.Printf("[连接] %s（连接编号 %d）", remote, c.ID)
+
+	defer func() {
+		s.cleanup(c)
+		log.Printf("[断开] %s（还剩 %d 个连接）", remote, s.hub.Count())
+	}()
+
+	for {
+		raw, err := conn.ReadMessage()
+		if err != nil {
+			if err != io.EOF {
+				log.Printf("[错误] %s: %v", remote, err)
+			}
+			return
+		}
+		s.dispatch(c, string(raw))
+	}
+}
+
+// cleanup 在连接断开时收尾：退房、解散、注销。
+func (s *Server) cleanup(c *hub.Client) {
+	if c.Room != nil {
+		s.leaveRoom(c, "掉线了")
+	}
+
+	if c.PlayerID != 0 {
+		s.mu.Lock()
+		delete(s.clients, c.PlayerID)
+		s.mu.Unlock()
+	}
+
+	s.hub.Remove(c)
+}
+
+// ---------------- 消息分发 ----------------
+
+func (s *Server) dispatch(c *hub.Client, raw string) {
+	msg, err := proto.Parse(raw)
+	if err != nil {
+		log.Printf("[忽略] 连接 %d 发来解析不了的内容: %q", c.ID, raw)
+		return
+	}
+
+	if s.verbose {
+		log.Printf("[收到] %s: %s", c.Name, raw)
+	}
+
+	switch msg.Type {
+	case proto.TypeHello:
+		s.handleHello(c, msg)
+	case proto.TypePos:
+		s.handlePos(c, msg)
+	case proto.TypeRoomCreate:
+		s.handleRoomCreate(c, msg)
+	case proto.TypeRoomList:
+		s.handleRoomList(c, msg)
+	case proto.TypeRoomJoin:
+		s.handleRoomJoin(c, msg)
+	case proto.TypeRoomLeave:
+		s.handleRoomLeave(c)
+	case proto.TypeRoomApprove:
+		s.handleRoomApprove(c, msg)
+	case proto.TypeRoomReject:
+		s.handleRoomReject(c, msg)
+	case proto.TypeRoomInfo:
+		s.handleRoomInfo(c)
+	case proto.TypeRoomDissolve:
+		s.handleRoomDissolve(c)
+	case proto.TypeChat:
+		s.handleChat(c, msg)
+	default:
+		if s.verbose {
+			log.Printf("[未知消息] %q（来自 %s）", msg.Type, c.Name)
+		}
+	}
+}
+
+// ---------------- 身份 ----------------
+
+func (s *Server) handleHello(c *hub.Client, msg proto.Message) {
+	if c.PlayerID != 0 {
+		return // 已经报过名字了
+	}
+
+	name := msg.Arg(0)
+	if name == "" {
+		name = "无名玩家"
+	}
+
+	s.mu.Lock()
+	s.nextPlayerID++
+	id := s.nextPlayerID
+	s.clients[id] = c
+	s.mu.Unlock()
+
+	c.PlayerID = id
+	c.Name = name
+
+	c.SendMessage(proto.Build(proto.TypeWelcome, strconv.Itoa(id)))
+	log.Printf("[上线] %s（playerId=%d）", name, id)
+}
+
+// ---------------- 位置 ----------------
+
+// handlePos：位置只在"同一个房间"里同步。
+//
+// 注意 payload 里的 playerId 一律用服务器记的，不信任客户端发来的 ——
+// 否则谁都能冒充别人发位置。
+func (s *Server) handlePos(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil {
+		return
+	}
+
+	out := proto.Build(proto.TypePos,
+		strconv.Itoa(c.PlayerID), msg.Arg(1), msg.Arg(2), msg.Arg(3))
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// ---------------- 房间 ----------------
+
+func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 {
+		return
+	}
+	if c.Room != nil {
+		c.SendMessage(proto.Build(proto.TypeError, "你已经在房间里了"))
+		return
+	}
+
+	id := msg.Arg(0)
+	name := msg.Arg(1)
+	limit, err := msg.IntArg(2)
+	if err != nil {
+		c.SendMessage(proto.Build(proto.TypeError, "人数上限不是数字"))
+		return
+	}
+	if limit < minPlayers || limit > maxPlayers {
+		c.SendMessage(proto.Build(proto.TypeError, "人数上限只能是 2~4"))
+		return
+	}
+
+	mode := room.JoinMode(msg.Arg(3))
+	if mode != room.JoinOpen && mode != room.JoinApply {
+		mode = room.JoinOpen
+	}
+	public := msg.BoolArg(4)
+	saveName := msg.Arg(5)
+	if name == "" {
+		name = id
+	}
+
+	r, err := s.reg.Create(id, name, c.Name, saveName, c.PlayerID, limit, mode, public, c)
+	if err != nil {
+		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		return
+	}
+	c.Room = r
+
+	c.SendMessage(proto.Build(proto.TypeRoomCreated, r.ID))
+	log.Printf("[建房] %s 建了房间 %q（上限 %d 人，%s，%s）",
+		c.Name, id, limit, mode, publicWord(public))
+}
+
+func (s *Server) handleRoomList(c *hub.Client, msg proto.Message) {
+	search := msg.Arg(0)
+
+	if search != "" {
+		// 按 id 精确搜：公开不公开都能搜到 —— 不公开的房间就是靠这个进的
+		if r, ok := s.reg.Get(search); ok {
+			c.SendMessage(roomItemLine(r.Info()))
+		}
+		c.SendMessage(proto.Build(proto.TypeRoomListEnd))
+		return
+	}
+
+	// 不带搜索词：只列公开的房间
+	for _, info := range s.reg.List() {
+		if !info.Public {
+			continue
+		}
+		c.SendMessage(roomItemLine(info))
+	}
+	c.SendMessage(proto.Build(proto.TypeRoomListEnd))
+}
+
+func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 {
+		return
+	}
+	if c.Room != nil {
+		c.SendMessage(proto.Build(proto.TypeError, "你已经在房间里了"))
+		return
+	}
+
+	id := msg.Arg(0)
+	r, ok := s.reg.Get(id)
+	if !ok {
+		c.SendMessage(proto.Build(proto.TypeError, "没有这个房间: "+id))
+		return
+	}
+
+	// 申请制：进队列，等房主点
+	if r.JoinMode == room.JoinApply {
+		if err := r.AddPending(c.PlayerID, c.Name, c); err != nil {
+			c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+			return
+		}
+		c.SendMessage(proto.Build(proto.TypeRoomPending, id))
+		r.SendTo(r.HostID, proto.Build(proto.TypeRoomApply, strconv.Itoa(c.PlayerID), c.Name))
+		log.Printf("[申请] %s 申请加入 %q", c.Name, id)
+		return
+	}
+
+	// 直接加入
+	if err := r.AddMember(c.PlayerID, c.Name, c, false); err != nil {
+		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		return
+	}
+	c.Room = r
+	c.SendMessage(joinedLine(r, c.PlayerID))
+	r.Broadcast(proto.Build(proto.TypeRoomMember, strconv.Itoa(c.PlayerID), c.Name), c.PlayerID)
+	log.Printf("[加入] %s 进入房间 %q（%d/%d）", c.Name, id, r.Count(), r.MaxPlayers)
+}
+
+func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
+	r := c.Room
+	if r == nil || !r.IsHost(c.PlayerID) {
+		c.SendMessage(proto.Build(proto.TypeError, "只有房主能批准"))
+		return
+	}
+
+	targetID, err := msg.IntArg(0)
+	if err != nil {
+		return
+	}
+
+	p, err := r.TakePending(targetID)
+	if err != nil {
+		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		return
+	}
+
+	if err := r.AddMember(p.PlayerID, p.Name, p.Sender, false); err != nil {
+		p.Sender.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		return
+	}
+
+	// 让被批准的那个人知道自己进去了
+	if cl, ok := s.clientOf(p.PlayerID); ok {
+		cl.Room = r
+	}
+	p.Sender.SendMessage(joinedLine(r, p.PlayerID))
+	r.Broadcast(proto.Build(proto.TypeRoomMember, strconv.Itoa(p.PlayerID), p.Name), p.PlayerID)
+
+	log.Printf("[批准] %s 加入房间 %q（%d/%d）", p.Name, r.ID, r.Count(), r.MaxPlayers)
+}
+
+func (s *Server) handleRoomReject(c *hub.Client, msg proto.Message) {
+	r := c.Room
+	if r == nil || !r.IsHost(c.PlayerID) {
+		c.SendMessage(proto.Build(proto.TypeError, "只有房主能拒绝"))
+		return
+	}
+
+	targetID, err := msg.IntArg(0)
+	if err != nil {
+		return
+	}
+
+	p, err := r.TakePending(targetID)
+	if err != nil {
+		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		return
+	}
+	p.Sender.SendMessage(proto.Build(proto.TypeError, "房主拒绝了你的申请"))
+	log.Printf("[拒绝] %s 的申请", p.Name)
+}
+
+func (s *Server) handleRoomInfo(c *hub.Client) {
+	r := c.Room
+	if r == nil {
+		c.SendMessage(proto.Build(proto.TypeError, "你不在房间里"))
+		return
+	}
+
+	info := r.Info()
+	c.SendMessage(proto.Build(proto.TypeRoomInfoLine,
+		info.ID, info.Name,
+		strconv.Itoa(info.Count), strconv.Itoa(info.MaxPlayers),
+		string(info.JoinMode), boolWord(info.Public), info.SaveName,
+		strconv.Itoa(info.HostID)))
+
+	for _, m := range r.Members() {
+		c.SendMessage(proto.Build(proto.TypeRoomMember, strconv.Itoa(m.PlayerID), m.Name))
+	}
+
+	// 申请队列只有房主看得到
+	if r.IsHost(c.PlayerID) {
+		for _, p := range r.PendingList() {
+			c.SendMessage(proto.Build(proto.TypeRoomApply, strconv.Itoa(p.PlayerID), p.Name))
+		}
+	}
+
+	c.SendMessage(proto.Build(proto.TypeRoomInfoEnd))
+}
+
+func (s *Server) handleRoomLeave(c *hub.Client) {
+	if c.Room == nil {
+		return
+	}
+	s.leaveRoom(c, "离开了房间")
+}
+
+func (s *Server) handleRoomDissolve(c *hub.Client) {
+	r := c.Room
+	if r == nil {
+		return
+	}
+	if !r.IsHost(c.PlayerID) {
+		c.SendMessage(proto.Build(proto.TypeError, "只有房主能解散房间"))
+		return
+	}
+	s.leaveRoom(c, "房主解散了房间")
+}
+
+// leaveRoom 让一个人退出房间；如果他是房主，整个房间解散。
+func (s *Server) leaveRoom(c *hub.Client, why string) {
+	r := c.Room
+	if r == nil {
+		return
+	}
+
+	wasHost, _ := r.RemoveMember(c.PlayerID)
+	c.Room = nil
+
+	if wasHost {
+		// 房主走了 → 房间解散。
+		// 房主自己也发一份：这样客户端不管"是不是我解散的"，统一处理 ROOM_DISSOLVED 就行。
+		msg := proto.Build(proto.TypeRoomDissolved, why)
+		c.SendMessage(msg)
+		r.Broadcast(msg, 0)
+		s.reg.Remove(r.ID)
+		s.clearRoomRefs(r)
+		log.Printf("[解散] 房间 %q（%s）", r.ID, why)
+		return
+	}
+
+	r.Broadcast(proto.Build(proto.TypeRoomLeft, strconv.Itoa(c.PlayerID), c.Name), 0)
+	log.Printf("[离开] %s 退出房间 %q", c.Name, r.ID)
+}
+
+// clearRoomRefs 把所有还指着这个房间的客户端解绑。
+func (s *Server) clearRoomRefs(r *room.Room) {
+	s.mu.Lock()
+	targets := make([]*hub.Client, 0, len(s.clients))
+	for _, cl := range s.clients {
+		targets = append(targets, cl)
+	}
+	s.mu.Unlock()
+
+	for _, cl := range targets {
+		if cl.Room == r {
+			cl.Room = nil
+		}
+	}
+}
+
+// ---------------- 聊天 ----------------
+
+func (s *Server) handleChat(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 {
+		return
+	}
+	if c.Room == nil {
+		c.SendMessage(proto.Build(proto.TypeError, "你不在房间里，没法聊天"))
+		return
+	}
+
+	text := msg.Arg(0)
+	if text == "" {
+		return
+	}
+
+	out := proto.Build(proto.TypeChat, strconv.Itoa(c.PlayerID), c.Name, text)
+	c.Room.Broadcast(out, 0) // 包括自己：客户端直接显示就行
+}
+
+// ---------------- 小工具 ----------------
+
+func (s *Server) clientOf(playerID int) (*hub.Client, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.clients[playerID]
+	return c, ok
+}
+
+func roomItemLine(i room.Info) []byte {
+	return proto.Build(proto.TypeRoomItem,
+		i.ID, i.Name,
+		strconv.Itoa(i.Count), strconv.Itoa(i.MaxPlayers),
+		string(i.JoinMode), boolWord(i.Public), i.SaveName)
+}
+
+func joinedLine(r *room.Room, selfID int) []byte {
+	return proto.Build(proto.TypeRoomJoined,
+		r.ID, strconv.Itoa(selfID),
+		strconv.Itoa(r.HostID), r.HostName,
+		strconv.Itoa(r.Count()), strconv.Itoa(r.MaxPlayers))
+}
+
+func boolWord(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
+func publicWord(b bool) string {
+	if b {
+		return "公开"
+	}
+	return "不公开"
+}

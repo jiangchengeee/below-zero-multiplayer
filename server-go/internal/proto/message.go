@@ -1,0 +1,108 @@
+package proto
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// 消息类型。协议是"一行一条"，第一个词是类型，后面是参数：
+//
+//	<TYPE> <arg1> <arg2> ...
+//
+// 所有参数都会做 URL 编码（见 Build）—— 因为名字、房间名、聊天内容
+// 都可能有空格甚至换行，不编码就会把"空格分隔"的行格式撑破。
+// 两边用同一套：C# 是 Uri.EscapeDataString，Go 是 url.PathEscape。
+const (
+	// 连接与身份
+	TypeHello   = "HELLO"   // C→S: HELLO <名字>
+	TypeWelcome = "WELCOME" // S→C: WELCOME <playerId> <服务器分配>
+	TypeError   = "ERROR"   // S→C: ERROR <原因>（给客户端看的）
+
+	// 位置
+	TypePos = "POS" // 双向: POS <playerId> <x> <y> <z>
+
+	// 房间
+	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
+	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>
+	TypeRoomList      = "ROOM_LIST"      // C→S: （无参数）
+	TypeRoomItem      = "ROOM_ITEM"      // S→C: <id> <房间名> <人数> <上限> <加入方式> <是否公开> <存档名>
+	TypeRoomListEnd   = "ROOM_LIST_END"  // S→C: （无参数）
+	TypeRoomJoin      = "ROOM_JOIN"      // C→S: <id>
+	TypeRoomJoined    = "ROOM_JOINED"    // S→C: <id> <自己的playerId> <房主id> <房主名> <人数> <上限>
+	TypeRoomPending   = "ROOM_PENDING"   // S→C: 你的申请已发给房主，等批准
+	TypeRoomApply     = "ROOM_APPLY"     // S→C: <playerId> <名字>  （只有房主收得到）
+	TypeRoomApprove   = "ROOM_APPROVE"   // C→S: <playerId>
+	TypeRoomReject    = "ROOM_REJECT"    // C→S: <playerId>
+	TypeRoomLeave     = "ROOM_LEAVE"     // C→S: （无参数）
+	TypeRoomLeft      = "ROOM_LEFT"      // S→C: <playerId> <名字>（广播给房间内其他人）
+	TypeRoomInfo      = "ROOM_INFO"      // C→S: （无参数）
+	TypeRoomInfoLine  = "ROOM_INFO_LINE" // S→C: <id> <房间名> <人数> <上限> <加入方式> <是否公开> <存档名> <房主id>
+	TypeRoomMember    = "ROOM_MEMBER"    // S→C: <playerId> <名字>
+	TypeRoomInfoEnd   = "ROOM_INFO_END"  // S→C: （无参数）
+	TypeRoomDissolve  = "ROOM_DISSOLVE"  // C→S: （只有房主能发）
+	TypeRoomDissolved = "ROOM_DISSOLVED" // S→C: <原因>
+
+	// 聊天
+	TypeChat = "CHAT" // C→S: <文本>   /   S→C: <playerId> <名字> <文本>
+)
+
+// Message 是一条解析后的消息。
+type Message struct {
+	Type string   // 类型，比如 "POS"
+	Args []string // 参数（已经 URL 解码过）
+}
+
+// Build 把一条消息编成线上格式："TYPE arg1 arg2 ..."（不含结尾换行）。
+func Build(typ string, args ...string) []byte {
+	var sb strings.Builder
+	sb.WriteString(typ)
+	for _, a := range args {
+		sb.WriteByte(' ')
+		sb.WriteString(url.PathEscape(a))
+	}
+	return []byte(sb.String())
+}
+
+// Parse 把一行（不含结尾换行）解析成 Message。
+func Parse(line string) (Message, error) {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return Message{}, fmt.Errorf("空消息")
+	}
+
+	m := Message{Type: fields[0], Args: make([]string, 0, len(fields)-1)}
+	for _, f := range fields[1:] {
+		a, err := url.PathUnescape(f)
+		if err != nil {
+			a = f // 解不开就原样保留，不因为一个坏字段丢掉整条消息
+		}
+		m.Args = append(m.Args, a)
+	}
+	return m, nil
+}
+
+// Arg 取第 i 个参数（越界返回空串，不会 panic）。
+func (m Message) Arg(i int) string {
+	if i < 0 || i >= len(m.Args) {
+		return ""
+	}
+	return m.Args[i]
+}
+
+// IntArg 取第 i 个参数当整数。
+func (m Message) IntArg(i int) (int, error) {
+	s := m.Arg(i)
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, fmt.Errorf("第 %d 个参数不是整数: %q", i+1, s)
+	}
+	return n, nil
+}
+
+// BoolArg 取第 i 个参数当布尔（"1"/"true" 为真）。
+func (m Message) BoolArg(i int) bool {
+	s := m.Arg(i)
+	return s == "1" || s == "true" || s == "TRUE"
+}

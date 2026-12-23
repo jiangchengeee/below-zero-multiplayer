@@ -7,18 +7,48 @@ package hub
 import (
 	"sync"
 
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
 )
 
 // sendQueueSize 是每个连接自己的发送队列长度。
-// 4 人房间 20Hz 位置包 ≈ 每秒 80 条，64 条 ≈ 0.8 秒的缓冲，够了。
+// 10Hz 位置包 + 聊天，64 条 ≈ 几秒的缓冲，够了。
 const sendQueueSize = 64
 
 // Client 表示一个已连接的客户端。
 type Client struct {
-	ID   int            // 服务器内部用的连接编号（跟协议里的玩家 id 不是一回事）
+	ID   int            // 服务器内部用的连接编号（跟协议里的 playerId 不是一回事）
 	Conn transport.Conn // 底层连接 —— 是 TCP 还是 UDP？这一层不关心
 	Send chan []byte    // 发送队列：别的 goroutine 往里塞，写循环往外出
+	done chan struct{}  // 关掉它 = 告诉写循环"该退出了"
+
+	closeOnce sync.Once
+
+	// ---- 玩家身份（HELLO 之后才填得上）----
+	PlayerID int
+	Name     string
+
+	// ---- 当前所在房间（nil = 不在任何房间）----
+	// 只是记着"你在哪个房间"；房间内部的逻辑归 room 包管。
+	Room *room.Room
+}
+
+// SendMessage 实现 room.Sender：给这个客户端推一条消息。
+//
+// **绝不阻塞**：队列满了就丢掉这一条。因为只要有一个客户端卡住
+// （TCP 发送窗口打满 / 网络断了），在这里等它写完就会把所有人一起拖死。
+// 位置包丢一个没关系——下一个很快就来了。
+func (c *Client) SendMessage(msg []byte) {
+	select {
+	case c.Send <- msg:
+	default:
+	}
+}
+
+// close 让写循环退出。
+// 用 sync.Once 是因为它可能被调多次（读循环结束、主动踢人）。
+func (c *Client) close() {
+	c.closeOnce.Do(func() { close(c.done) })
 }
 
 // Hub 保存所有在线连接。
@@ -37,6 +67,7 @@ func (h *Hub) Add(conn transport.Conn) *Client {
 	c := &Client{
 		Conn: conn,
 		Send: make(chan []byte, sendQueueSize),
+		done: make(chan struct{}),
 	}
 
 	h.mu.Lock()
@@ -55,17 +86,16 @@ func (h *Hub) Remove(c *Client) {
 	delete(h.clients, c)
 	h.mu.Unlock()
 
-	close(c.Send)  // 让写循环的 range 结束
-	c.Conn.Close() // 这时再关连接，写循环不会再往上面写
+	// 注意：**不关 Send 这个 channel**。
+	// 因为别的 goroutine（比如房间广播）可能正同时往它里面塞东西，
+	// 关掉就会 panic（send on closed channel）。
+	// 改成关 done：写循环退出，之后没人读 Send 了，塞进去的消息满了就丢。
+	c.close()
+	c.Conn.Close()
 }
 
-// Broadcast 把 data 发给除 from 以外的所有客户端。
-//
-// 关键：**绝不阻塞**。队列满了就丢掉这一条。
-// 因为只要有一个客户端网络卡住（TCP 发送窗口打满），
-// 在这里同步等它写完，就会把其他所有人一起拖死。
-// 而位置包丢一个没关系——50 毫秒后下一个又来了。
-func (h *Hub) Broadcast(from *Client, data []byte) {
+// Broadcast 把 msg 发给除 from 以外的所有客户端（全局广播，不区分房间）。
+func (h *Hub) Broadcast(from *Client, msg []byte) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
@@ -73,12 +103,7 @@ func (h *Hub) Broadcast(from *Client, data []byte) {
 		if c == from {
 			continue
 		}
-		select {
-		case c.Send <- data:
-		default:
-			// 这个客户的队列满了：丢掉。这里没有任何日志——
-			// 20Hz 的包如果真丢了，打印出来才是灾难。
-		}
+		c.SendMessage(msg)
 	}
 }
 
@@ -91,9 +116,14 @@ func (h *Hub) Count() int {
 
 // writeLoop 是每个连接专属的写协程：只做一件事，把队列里的消息写进连接。
 func (c *Client) writeLoop() {
-	for msg := range c.Send {
-		if err := c.Conn.WriteMessage(msg); err != nil {
-			return // 对端断了：读循环那边也会跟着退出，由它负责收尾
+	for {
+		select {
+		case msg := <-c.Send:
+			if err := c.Conn.WriteMessage(msg); err != nil {
+				return // 对端断了：读循环那边也会跟着退出，由它负责收尾
+			}
+		case <-c.done:
+			return
 		}
 	}
 }

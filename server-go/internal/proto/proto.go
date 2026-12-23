@@ -23,10 +23,8 @@ import (
 	"strings"
 )
 
-// 消息类型。以后加了新包（房间、事件、同步存档状态）就往这儿加。
-const (
-	TypePos = "POS"
-)
+// 消息类型常量定义在 message.go。
+// 这里只剩下 Pos 这个"位置消息"的结构体和它的解析（历史遗留的专用解析路径）。
 
 // Pos 是一条位置消息。
 type Pos struct {
