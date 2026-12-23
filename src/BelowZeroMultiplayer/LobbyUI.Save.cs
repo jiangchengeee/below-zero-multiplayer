@@ -34,7 +34,6 @@ namespace BelowZeroMultiplayer
 
         // ---- 存档选择 ----
         private string _saveSlot;
-        private Text _saveDescText;
 
         // ================= 存档选择 UI =================
 
@@ -62,20 +61,7 @@ namespace BelowZeroMultiplayer
 
         private void UpdateSlotHighlight()
         {
-            if (_saveDescText == null)
-            {
-                return;
-            }
-            // 只写个短的（完整信息在'选择存档…'那个页面里）
-            if (string.IsNullOrEmpty(_saveSlot))
-            {
-                _saveDescText.text = "新游戏";
-            }
-            else
-            {
-                string mode = SaveFiles.ModeName(_saveSlot);
-                _saveDescText.text = mode.Length > 0 ? mode : "存档";
-            }
+            // 创建页不再显示额外文字（完整信息在'选择存档…'列表里）
         }
 
         // ---------------- 选择存档页（带截图，可滚动）----------------
@@ -246,7 +232,7 @@ namespace BelowZeroMultiplayer
             RectTransform trt = t.GetComponent<RectTransform>();
             trt.anchorMin = trt.anchorMax = new Vector2(0f, 0.5f);
             trt.pivot = new Vector2(0f, 0.5f);
-            trt.anchoredPosition = new Vector2(textLeft, 14f);
+            trt.anchoredPosition = new Vector2(textLeft, shot != null ? 24f : 14f);
             trt.sizeDelta = new Vector2(420f, 26f);
             t.color = selected ? UiStyle.OnAccent : UiStyle.Text;
 
@@ -257,9 +243,26 @@ namespace BelowZeroMultiplayer
                 RectTransform drt = d.GetComponent<RectTransform>();
                 drt.anchorMin = drt.anchorMax = new Vector2(0f, 0.5f);
                 drt.pivot = new Vector2(0f, 0.5f);
-                drt.anchoredPosition = new Vector2(textLeft, -14f);
+                drt.anchoredPosition = new Vector2(textLeft, shot != null ? 0f : -14f);
                 drt.sizeDelta = new Vector2(420f, 22f);
                 d.color = selected ? new Color(0.03f, 0.1f, 0.11f, 0.85f) : UiStyle.TextDim;
+            }
+
+            // 黄色小标签（跟游戏存档列表里那排小图标一个意思）
+            if (shot != null && !string.IsNullOrEmpty(slot))
+            {
+                string[] badges = SaveFiles.Badges(slot);
+                if (badges.Length > 0)
+                {
+                    Text bd = MakeText(row.transform, string.Join("  ·  ", badges), 14,
+                        TextAnchor.MiddleLeft, Vector2.zero, new Vector2(420f, 20f));
+                    RectTransform brt = bd.GetComponent<RectTransform>();
+                    brt.anchorMin = brt.anchorMax = new Vector2(0f, 0.5f);
+                    brt.pivot = new Vector2(0f, 0.5f);
+                    brt.anchoredPosition = new Vector2(textLeft, -24f);
+                    brt.sizeDelta = new Vector2(420f, 20f);
+                    bd.color = selected ? new Color(0.03f, 0.1f, 0.11f, 0.9f) : UiStyle.Warn;
+                }
             }
         }
 

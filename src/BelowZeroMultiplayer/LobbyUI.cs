@@ -341,10 +341,6 @@ namespace BelowZeroMultiplayer
             MakeLabel(_createPage.transform, "存档", new Vector2(-260f, y));
             MakeButton(_createPage.transform, "选择存档…", new Vector2(20f, y), new Vector2(140f, 40f),
                 () => ShowPage(_savePickPage));
-            _saveDescText = MakeText(_createPage.transform, "", 16, TextAnchor.MiddleLeft,
-                new Vector2(270f, y), new Vector2(360f, 40f));
-            _saveDescText.color = UiStyle.TextDim;
-
             y -= 66f;
             MakeLabel(_createPage.transform, "人数上限", new Vector2(-260f, y));
             _maxButtons.Clear();

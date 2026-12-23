@@ -252,6 +252,48 @@ namespace BelowZeroMultiplayer
             return DescribeSlotInfo(slot);
         }
 
+        private static bool FindBool(string text, string key)
+        {
+            int i = text.IndexOf(key, StringComparison.Ordinal);
+            if (i < 0)
+            {
+                return false;
+            }
+            int start = i + key.Length;
+            while (start < text.Length && (text[start] == ' ' || text[start] == '\t'))
+            {
+                start++;
+            }
+            return string.CompareOrdinal(text, start, "true", 0, 4) == 0;
+        }
+
+        /// <summary>
+        /// 游戏存档列表里那几个黄色小图标（有没有造出载具/基地/剧情进度）。
+        /// 字段跟游戏自己的一样：seatruckPresent / snowfoxPresent / exosuitPresent /
+        /// basePresent / alanInHead / alanInBody。
+        /// </summary>
+        public static string[] Badges(string slot)
+        {
+            List<string> outList = new List<string>();
+            try
+            {
+                string path = Path.Combine(Root, slot, "gameinfo.json");
+                if (!File.Exists(path))
+                {
+                    return new string[0];
+                }
+
+                string text = File.ReadAllText(path);
+                if (FindBool(text, "\"seatruckPresent\":")) outList.Add("海蛟号");
+                if (FindBool(text, "\"snowfoxPresent\":")) outList.Add("雪狐号");
+                if (FindBool(text, "\"exosuitPresent\":")) outList.Add("海虾号");
+                if (FindBool(text, "\"basePresent\":")) outList.Add("基地");
+                if (FindBool(text, "\"alanInHead\":") || FindBool(text, "\"alanInBody\":")) outList.Add("剧情");
+            }
+            catch { }
+            return outList.ToArray();
+        }
+
         /// <summary>难度名（gameModePresetId 对应的中文）。</summary>
         public static string ModeName(string slot)
         {
