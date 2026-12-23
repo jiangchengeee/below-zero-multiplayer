@@ -501,8 +501,20 @@ namespace BelowZeroMultiplayer
             // 不清的话字典里还留着"Go == null"的僵尸条目，就再也不会重建了。
             if (_remotePlayers.Count > 0)
             {
+                // 注意：这里不光要清字典 —— 还要把球本身销毁掉。
+                // 否则那个球如果没被场景带走（比如建在新场景里），就成了"孤球"：
+                // 重建一个新的之后，屏幕上就变成两个球（一个在正确位置，一个在旧位置）。
+                int n = 0;
+                foreach (KeyValuePair<int, RemotePlayer> kv in _remotePlayers)
+                {
+                    if (kv.Value != null && kv.Value.Go != null)
+                    {
+                        Destroy(kv.Value.Go);
+                        n++;
+                    }
+                }
                 _remotePlayers.Clear();
-                Log.LogInfo("BZM: 切场景，清空远程玩家（等新包重建）");
+                Log.LogInfo("BZM: 切场景，清空远程玩家并销毁 " + n + " 个球（等新包重建）");
             }
 
             Log.LogInfo($"BZM: 场景 = {scene.name}  ui={(_ui != null)}  " +
