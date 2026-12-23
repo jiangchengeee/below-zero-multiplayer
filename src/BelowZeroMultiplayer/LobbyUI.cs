@@ -218,6 +218,7 @@ namespace BelowZeroMultiplayer
 
             BuildLobbyPage();
             BuildCreatePage();
+            BuildSavePickPage();
             BuildRoomPage();
             BuildToast();
             ShowPage(_lobbyPage);
@@ -338,23 +339,10 @@ namespace BelowZeroMultiplayer
 
             y -= 66f;
             MakeLabel(_createPage.transform, "存档", new Vector2(-260f, y));
-            GameObject saveRoot = new GameObject("SaveSlots");
-            saveRoot.transform.SetParent(_createPage.transform, false);
-            RectTransform srt = saveRoot.AddComponent<RectTransform>();
-            srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0.5f, 0.5f);
-            srt.anchoredPosition = new Vector2(120f, y);
-            srt.sizeDelta = new Vector2(480f, 40f);
-            HorizontalLayoutGroup hlg = saveRoot.AddComponent<HorizontalLayoutGroup>();
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = true;
-            hlg.spacing = 8f;
-            _saveSlotRoot = saveRoot.transform;
-
-            // 选中存档的描述（放在这一行下面，小字）
-            _saveDescText = MakeText(_createPage.transform, "", 15, TextAnchor.MiddleLeft,
-                new Vector2(120f, y - 28f), new Vector2(480f, 20f));
+            MakeButton(_createPage.transform, "选择存档…", new Vector2(20f, y), new Vector2(140f, 40f),
+                () => ShowPage(_savePickPage));
+            _saveDescText = MakeText(_createPage.transform, "", 16, TextAnchor.MiddleLeft,
+                new Vector2(270f, y), new Vector2(360f, 40f));
             _saveDescText.color = UiStyle.TextDim;
 
             y -= 66f;
@@ -458,6 +446,10 @@ namespace BelowZeroMultiplayer
             {
                 _roomPage.SetActive(page == _roomPage);
             }
+            if (_savePickPage != null)
+            {
+                _savePickPage.SetActive(page == _savePickPage);
+            }
 
             if (page == _createPage)
             {
@@ -467,14 +459,22 @@ namespace BelowZeroMultiplayer
             {
                 _title.text = "房间";
             }
+            else if (page == _savePickPage)
+            {
+                _title.text = "选择存档";
+            }
             else
             {
                 _title.text = "大厅";
             }
 
-            if (page == _createPage)
+            if (page == _createPage || page == _savePickPage)
             {
-                RefreshSaveSlots();   // 每次都重新列一遍本地存档
+                RefreshSaveSlots();   // 每次都重新扫一遍本地存档
+            }
+            if (page == _savePickPage)
+            {
+                RebuildSavePickList();
             }
             if (page == _roomPage)
             {

@@ -34,76 +34,224 @@ namespace BelowZeroMultiplayer
 
         // ---- 存档选择 ----
         private string _saveSlot;
-        private Transform _saveSlotRoot;
-        private readonly List<Button> _saveSlotButtons = new List<Button>();
         private Text _saveDescText;
-        private readonly List<string> _saveSlotNames = new List<string>();
 
         // ================= 存档选择 UI =================
 
-        /// <summary>把本地存档列成按钮（含"不传存档"）。每次打开创建页都刷新。</summary>
+        private GameObject _savePickPage;
+        private Transform _savePickContent;
+        private readonly List<Texture2D> _savePickTextures = new List<Texture2D>();
+        private bool _saveSlotChosen;
+
+        /// <summary>刷新"当前选了啥"（门口那一小行文字）。</summary>
         private void RefreshSaveSlots()
         {
-            if (_saveSlotRoot == null)
-            {
-                return;
-            }
-
-            for (int i = _saveSlotRoot.childCount - 1; i >= 0; i--)
-            {
-                DestroyImmediate(_saveSlotRoot.GetChild(i).gameObject);
-            }
-            _saveSlotButtons.Clear();
-            _saveSlotNames.Clear();
-
-            AddSlotButton("", "新游戏", 110f);
-
             string[] slots = SaveFiles.ListSlots();
-            for (int i = 0; i < slots.Length; i++)
+
+            if (!_saveSlotChosen)
             {
-                AddSlotButton(slots[i], slots[i], 140f);   // 按钮上只写槽名，别挤
+                _saveSlot = slots.Length > 0 ? slots[0] : "";   // 第一次：默认选第一个存档
+            }
+            else if (!string.IsNullOrEmpty(_saveSlot) && Array.IndexOf(slots, _saveSlot) < 0)
+            {
+                _saveSlot = "";   // 选过的存档没了 → 回落到新游戏
             }
 
-            // 默认选第一个真存档（没有就"不传"）
-            if (string.IsNullOrEmpty(_saveSlot) || !_saveSlotNames.Contains(_saveSlot))
-            {
-                _saveSlot = slots.Length > 0 ? slots[0] : "";
-            }
             UpdateSlotHighlight();
-        }
-
-        private void AddSlotButton(string slot, string label, float width)
-        {
-            string s = slot;
-            Button b = MakeButton(_saveSlotRoot, label, Vector2.zero, new Vector2(width, 40f),
-                () => { _saveSlot = s; UpdateSlotHighlight(); });
-
-            LayoutElement le = b.gameObject.AddComponent<LayoutElement>();
-            le.preferredWidth = width;
-            le.preferredHeight = 40f;
-
-            _saveSlotButtons.Add(b);
-            _saveSlotNames.Add(slot);
         }
 
         private void UpdateSlotHighlight()
         {
-            for (int i = 0; i < _saveSlotButtons.Count; i++)
+            if (_saveDescText == null)
             {
-                SetButtonActive(_saveSlotButtons[i], _saveSlotNames[i] == _saveSlot);
+                return;
+            }
+            _saveDescText.text = string.IsNullOrEmpty(_saveSlot)
+                ? "新游戏 · 从零开始"
+                : SaveFiles.DescribeSlot(_saveSlot);
+        }
+
+        // ---------------- 选择存档页（带截图，可滚动）----------------
+
+        private void BuildSavePickPage()
+        {
+            _savePickPage = new GameObject("SavePickPage");
+            _savePickPage.transform.SetParent(_panel.transform, false);
+            RectTransform rt = _savePickPage.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            MakeButton(_savePickPage.transform, "← 返回", new Vector2(-400f, 210f), new Vector2(130f, 44f),
+                () => ShowPage(_createPage));
+
+            // ---- 滚动区域 ----
+            GameObject scrollGo = new GameObject("Scroll");
+            scrollGo.transform.SetParent(_savePickPage.transform, false);
+            RectTransform srt = scrollGo.AddComponent<RectTransform>();
+            srt.anchorMin = Vector2.zero;
+            srt.anchorMax = Vector2.one;
+            srt.offsetMin = new Vector2(60f, 30f);
+            srt.offsetMax = new Vector2(-60f, -170f);
+
+            ScrollRect scroll = scrollGo.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 45f;
+
+            GameObject viewport = new GameObject("Viewport");
+            viewport.transform.SetParent(scrollGo.transform, false);
+            RectTransform vrt = viewport.AddComponent<RectTransform>();
+            vrt.anchorMin = Vector2.zero;
+            vrt.anchorMax = Vector2.one;
+            vrt.offsetMin = Vector2.zero;
+            vrt.offsetMax = Vector2.zero;
+            Image vimg = viewport.AddComponent<Image>();
+            vimg.color = new Color(0f, 0f, 0f, 0.28f);
+            viewport.AddComponent<RectMask2D>();
+            scroll.viewport = vrt;
+
+            GameObject content = new GameObject("Content");
+            content.transform.SetParent(viewport.transform, false);
+            RectTransform crt = content.AddComponent<RectTransform>();
+            crt.anchorMin = new Vector2(0f, 1f);
+            crt.anchorMax = new Vector2(1f, 1f);
+            crt.pivot = new Vector2(0.5f, 1f);
+            crt.anchoredPosition = Vector2.zero;
+            crt.sizeDelta = new Vector2(0f, 100f);
+
+            VerticalLayoutGroup vlg = content.AddComponent<VerticalLayoutGroup>();
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.spacing = 8f;
+            vlg.padding = new RectOffset(8, 8, 8, 8);
+
+            ContentSizeFitter csf = content.AddComponent<ContentSizeFitter>();
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            scroll.content = crt;
+            _savePickContent = content.transform;
+        }
+
+        /// <summary>重建存档列表（截图 + 时长/日期），带滚动。</summary>
+        private void RebuildSavePickList()
+        {
+            if (_savePickContent == null)
+            {
+                return;
             }
 
-            // 选中项的描述写下面一行（按钮上放不下）
-            if (_saveDescText != null)
+            for (int i = _savePickContent.childCount - 1; i >= 0; i--)
             {
-                if (string.IsNullOrEmpty(_saveSlot))
+                DestroyImmediate(_savePickContent.GetChild(i).gameObject);
+            }
+            for (int i = 0; i < _savePickTextures.Count; i++)
+            {
+                if (_savePickTextures[i] != null)
                 {
-                    _saveDescText.text = "新游戏：从零开始一个全新的世界";
+                    Destroy(_savePickTextures[i]);
                 }
-                else
+            }
+            _savePickTextures.Clear();
+
+            // 新游戏
+            AddPickRow("", "新游戏", "从零开始一个全新的世界", null);
+
+            string[] slots = SaveFiles.ListSlots();
+            for (int i = 0; i < slots.Length; i++)
+            {
+                string slot = slots[i];
+                string info = SaveFiles.DescribeSlotInfo(slot);
+                string mode = SaveFiles.ModeName(slot);
+                string desc = mode.Length > 0 && info.Length > 0 ? mode + "  ·  " + info
+                            : (mode.Length > 0 ? mode : info);
+
+                Texture2D shot = SaveFiles.LoadScreenshot(slot);
+                if (shot != null)
                 {
-                    _saveDescText.text = "存档：" + SaveFiles.DescribeSlot(_saveSlot);
+                    _savePickTextures.Add(shot);
                 }
+                AddPickRow(slot, slot, desc, shot);
+            }
+        }
+
+        private void AddPickRow(string slot, string title, string desc, Texture2D shot)
+        {
+            string s = slot;
+            bool selected = _saveSlot == slot;
+
+            GameObject row = new GameObject("PickRow");
+            row.transform.SetParent(_savePickContent, false);
+
+            Image img = row.AddComponent<Image>();
+            img.sprite = UiStyle.Rounded;
+            img.type = Image.Type.Sliced;
+            img.color = selected ? UiStyle.Accent : UiStyle.Btn;
+
+            Button b = row.AddComponent<Button>();
+            b.targetGraphic = img;
+            ColorBlock cb = b.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = new Color(1.4f, 1.4f, 1.4f, 1f);
+            cb.pressedColor = new Color(0.72f, 0.72f, 0.72f, 1f);
+            cb.selectedColor = Color.white;
+            cb.fadeDuration = 0.08f;
+            b.colors = cb;
+
+            b.onClick.AddListener(() =>
+            {
+                _saveSlot = s;
+                _saveSlotChosen = true;
+                ShowPage(_createPage);     // 选完回创建页
+            });
+
+            LayoutElement le = row.AddComponent<LayoutElement>();
+            le.preferredHeight = shot != null ? 96f : 56f;
+            le.minHeight = le.preferredHeight;
+
+            float textLeft = 20f;
+
+            if (shot != null)
+            {
+                GameObject shotGo = new GameObject("Shot");
+                shotGo.transform.SetParent(row.transform, false);
+
+                RawImage ri = shotGo.AddComponent<RawImage>();
+                ri.texture = shot;
+                ri.raycastTarget = false;
+
+                RectTransform srt2 = shotGo.GetComponent<RectTransform>();
+                srt2.anchorMin = srt2.anchorMax = new Vector2(0f, 0.5f);
+                srt2.pivot = new Vector2(0f, 0.5f);
+                srt2.anchoredPosition = new Vector2(12f, 0f);
+                srt2.sizeDelta = new Vector2(128f, 72f);
+
+                textLeft = 152f;
+            }
+
+            Text t = MakeText(row.transform, title, 20, TextAnchor.MiddleLeft,
+                Vector2.zero, new Vector2(420f, 26f));
+            RectTransform trt = t.GetComponent<RectTransform>();
+            trt.anchorMin = trt.anchorMax = new Vector2(0f, 0.5f);
+            trt.pivot = new Vector2(0f, 0.5f);
+            trt.anchoredPosition = new Vector2(textLeft, shot != null ? 14f : 0f);
+            trt.sizeDelta = new Vector2(420f, 26f);
+            t.color = selected ? UiStyle.OnAccent : UiStyle.Text;
+
+            if (!string.IsNullOrEmpty(desc))
+            {
+                Text d = MakeText(row.transform, desc, 15, TextAnchor.MiddleLeft,
+                    Vector2.zero, new Vector2(420f, 22f));
+                RectTransform drt = d.GetComponent<RectTransform>();
+                drt.anchorMin = drt.anchorMax = new Vector2(0f, 0.5f);
+                drt.pivot = new Vector2(0f, 0.5f);
+                drt.anchoredPosition = new Vector2(textLeft, -14f);
+                drt.sizeDelta = new Vector2(420f, 22f);
+                d.color = selected ? new Color(0.03f, 0.1f, 0.11f, 0.85f) : UiStyle.TextDim;
             }
         }
 

@@ -164,6 +164,65 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        /// <summary>只要"时长 · 日期"这部分（不含槽名）。</summary>
+        public static string DescribeSlotInfo(string slot)
+        {
+            string full = DescribeSlot(slot);
+            if (full.StartsWith(slot, StringComparison.Ordinal))
+            {
+                return full.Substring(slot.Length).TrimStart(' ', '·').Trim();
+            }
+            return full;
+        }
+
+        /// <summary>读存档的截图（screenshot.jpg）当贴图用。读不到返回 null。</summary>
+        public static Texture2D LoadScreenshot(string slot)
+        {
+            try
+            {
+                string path = Path.Combine(Root, slot, "screenshot.jpg");
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+                byte[] bytes = File.ReadAllBytes(path);
+                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                tex.LoadImage(bytes);
+                return tex;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>难度名（gameModePresetId 对应的中文）。</summary>
+        public static string ModeName(string slot)
+        {
+            try
+            {
+                string path = Path.Combine(Root, slot, "gameinfo.json");
+                if (!File.Exists(path))
+                {
+                    return "";
+                }
+                long id = FindLong(File.ReadAllText(path), "\"gameModePresetId\":");
+                switch (id)
+                {
+                    case 0: return "生存";
+                    case 1: return "自由";
+                    case 2: return "硬核";
+                    case 3: return "创造";
+                    case 100: return "自定义";
+                    default: return "";
+                }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
         /// <summary>
         /// 给一个存档起个"人能看懂"的名字：槽名 + 游玩时长 + 最后保存日期。
         /// 数据来自这个槽里的 gameinfo.json（就是游戏自己存的那些字段）。

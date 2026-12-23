@@ -61,6 +61,12 @@
       <Private>false</Private>
     </Reference>
 
+    <!-- 读存档截图用（Texture2D.LoadImage） -->
+    <Reference Include="UnityEngine.ImageConversionModule">
+      <HintPath>$(ManagedDir)/UnityEngine.ImageConversionModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
     <!-- 做界面要用的：UGUI + 文字 + Canvas + 键盘输入 -->
     <Reference Include="UnityEngine.UI">
       <HintPath>$(ManagedDir)/UnityEngine.UI.dll</HintPath>
