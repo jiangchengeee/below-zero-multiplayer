@@ -55,12 +55,12 @@ namespace BelowZeroMultiplayer
             _saveSlotButtons.Clear();
             _saveSlotNames.Clear();
 
-            AddSlotButton("", "不传存档");
+            AddSlotButton("", "不传存档", 120f);
 
             string[] slots = SaveFiles.ListSlots();
             for (int i = 0; i < slots.Length; i++)
             {
-                AddSlotButton(slots[i], slots[i]);
+                AddSlotButton(slots[i], SaveFiles.DescribeSlot(slots[i]), 250f);
             }
 
             // 默认选第一个真存档（没有就"不传"）
@@ -71,14 +71,14 @@ namespace BelowZeroMultiplayer
             UpdateSlotHighlight();
         }
 
-        private void AddSlotButton(string slot, string label)
+        private void AddSlotButton(string slot, string label, float width)
         {
             string s = slot;
-            Button b = MakeButton(_saveSlotRoot, label, Vector2.zero, new Vector2(150f, 40f),
+            Button b = MakeButton(_saveSlotRoot, label, Vector2.zero, new Vector2(width, 40f),
                 () => { _saveSlot = s; UpdateSlotHighlight(); });
 
             LayoutElement le = b.gameObject.AddComponent<LayoutElement>();
-            le.preferredWidth = 150f;
+            le.preferredWidth = width;
             le.preferredHeight = 40f;
 
             _saveSlotButtons.Add(b);

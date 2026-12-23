@@ -165,6 +165,85 @@ namespace BelowZeroMultiplayer
         }
 
         /// <summary>
+        /// 给一个存档起个"人能看懂"的名字：槽名 + 游玩时长 + 最后保存日期。
+        /// 数据来自这个槽里的 gameinfo.json（就是游戏自己存的那些字段）。
+        /// 读不出来就退回去只显示槽名。
+        /// </summary>
+        public static string DescribeSlot(string slot)
+        {
+            try
+            {
+                string path = Path.Combine(Root, slot, "gameinfo.json");
+                if (!File.Exists(path))
+                {
+                    return slot;
+                }
+
+                string text = File.ReadAllText(path);
+
+                string play = "";
+                long gameTime = FindLong(text, "\"gameTime\":");
+                if (gameTime > 0)
+                {
+                    play = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "{0:0.#} 小时", gameTime / 3600.0);
+                }
+
+                string when = "";
+                long ticks = FindLong(text, "\"dateTicks\":");
+                if (ticks > 0)
+                {
+                    try
+                    {
+                        DateTime dt = new DateTime(ticks);
+                        when = dt.ToString("MM-dd");
+                    }
+                    catch { }
+                }
+
+                string extra = "";
+                if (play.Length > 0 && when.Length > 0) extra = play + " · " + when;
+                else if (play.Length > 0) extra = play;
+                else if (when.Length > 0) extra = when;
+
+                return extra.Length > 0 ? slot + "  ·  " + extra : slot;
+            }
+            catch
+            {
+                return slot;
+            }
+        }
+
+        /// <summary>在 json 文本里找 "key":123 这种，把数字拿出来（找不到返回 0）。</summary>
+        private static long FindLong(string text, string key)
+        {
+            int i = text.IndexOf(key, StringComparison.Ordinal);
+            if (i < 0)
+            {
+                return 0;
+            }
+
+            int start = i + key.Length;
+            while (start < text.Length && (text[start] == ' ' || text[start] == '\t'))
+            {
+                start++;
+            }
+
+            int end = start;
+            while (end < text.Length && (char.IsDigit(text[end]) || text[end] == '-'))
+            {
+                end++;
+            }
+
+            long v;
+            if (end > start && long.TryParse(text.Substring(start, end - start), out v))
+            {
+                return v;
+            }
+            return 0;
+        }
+
+        /// <summary>
         /// 启动时清掉"临时房间存档"（bzm_*）。
         /// 玩家自己的 slot* 和另存出来的 saved_* 都不动。
         /// 返回删了几个。
