@@ -229,6 +229,7 @@ namespace BelowZeroMultiplayer
             _ui.Sender = SendFromUi;
             _ui.ConnectedGetter = () => _net != null && _net.Connected;
             _ui.PlayerNameGetter = () => _playerName;
+            _ui.MyIdGetter = () => _net != null ? _net.PlayerId : 0;
         }
 
         /// <summary>界面发一条协议消息。</summary>
@@ -240,14 +241,40 @@ namespace BelowZeroMultiplayer
             }
         }
 
-        /// <summary>Ctrl+R 开关弹窗。R = Room。</summary>
+        /// <summary>
+        /// Ctrl+R 开关弹窗。R = Room。
+        ///
+        /// 按在哪里决定弹什么：
+        ///   弹窗已开      → 关掉
+        ///   在房间里      → 房间页（成员/申请/聊天/解散）
+        ///   主菜单（没房间）→ 大厅页（搜房间、建房）
+        ///   游戏里且没房间 → 什么都不做（这是需求里明确要的）
+        /// </summary>
         private void HandleHotkey()
         {
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-            if (ctrl && Input.GetKeyDown(KeyCode.R))
+            if (!(ctrl && Input.GetKeyDown(KeyCode.R)))
             {
-                _ui.Toggle();
+                return;
             }
+
+            if (_ui.IsOpen)
+            {
+                _ui.SetOpen(false);
+                return;
+            }
+
+            if (_ui.InRoom)
+            {
+                _ui.SetOpen(true);      // 会自己弹房间页
+                return;
+            }
+
+            if (Player.main == null)
+            {
+                _ui.SetOpen(true);      // 主菜单 → 大厅页
+            }
+            // else: 已经在游戏里、又没有房间 → 没反应
         }
 
         private void Update()

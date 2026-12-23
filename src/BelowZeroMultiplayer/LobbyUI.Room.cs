@@ -1,0 +1,474 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BelowZeroMultiplayer
+{
+    /// <summary>
+    /// 游戏内那个"房间页"：房间信息、成员、申请队列、聊天、右下角提示。
+    /// 和 LobbyUI 是同一个 MonoBehaviour（partial class），只是拆文件免得太长。
+    /// </summary>
+    public partial class LobbyUI
+    {
+        // ---- 房间状态（跟着服务器发来的消息更新）----
+        private string _roomId;
+        private string _roomName;
+        private int _roomCount;
+        private int _roomMax;
+        private int _roomHostId = -1;
+        private string _roomJoinMode = "open";
+        private bool _roomPublic = true;
+
+        private readonly Dictionary<int, string> _members = new Dictionary<int, string>();
+        private readonly Dictionary<int, string> _pending = new Dictionary<int, string>();
+        private readonly List<string> _chatLines = new List<string>();
+
+        private bool _infoRefreshing;
+
+        private const int MaxChatLines = 100;
+        private const int ChatShownLines = 12;
+
+        // ---- 房间页控件 ----
+        private GameObject _roomPage;
+        private Text _roomInfoText;
+        private Text _roomMembersText;
+        private Text _pendingLabel;
+        private Transform _pendingRoot;
+        private Text _chatText;
+        private InputField _chatInput;
+
+        // ---- 右下角提示 ----
+        private GameObject _toastGo;
+        private Text _toastText;
+        private float _toastUntil;
+        private readonly Queue<string> _toastQueue = new Queue<string>();
+
+        /// <summary>在不在房间里。</summary>
+        public bool InRoom { get { return !string.IsNullOrEmpty(_roomId); } }
+
+        // ================= 造界面 =================
+
+        private void BuildRoomPage()
+        {
+            _roomPage = new GameObject("RoomPage");
+            _roomPage.transform.SetParent(_panel.transform, false);
+            RectTransform rt = _roomPage.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            // ---- 左边：房间信息 ----
+            _roomInfoText = MakeText(_roomPage.transform, "", 22, TextAnchor.MiddleLeft,
+                new Vector2(-250f, 200f), new Vector2(460f, 40f));
+
+            _roomMembersText = MakeText(_roomPage.transform, "", 20, TextAnchor.UpperLeft,
+                new Vector2(-250f, 110f), new Vector2(460f, 150f));
+            _roomMembersText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _roomMembersText.verticalOverflow = VerticalWrapMode.Overflow;
+
+            _pendingLabel = MakeText(_roomPage.transform, "", 20, TextAnchor.MiddleLeft,
+                new Vector2(-250f, 10f), new Vector2(460f, 30f));
+            _pendingLabel.color = new Color(1f, 0.85f, 0.4f, 1f);
+
+            // 申请队列容器（每行：名字 + 批准 + 拒绝）
+            GameObject pendingRoot = new GameObject("PendingList");
+            pendingRoot.transform.SetParent(_roomPage.transform, false);
+            RectTransform prt = pendingRoot.AddComponent<RectTransform>();
+            prt.anchorMin = new Vector2(0.5f, 0.5f);
+            prt.anchorMax = new Vector2(0.5f, 0.5f);
+            prt.pivot = new Vector2(0.5f, 0.5f);
+            prt.anchoredPosition = new Vector2(-250f, -70f);
+            prt.sizeDelta = new Vector2(460f, 140f);
+
+            VerticalLayoutGroup vlg = pendingRoot.AddComponent<VerticalLayoutGroup>();
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.spacing = 6f;
+
+            _pendingRoot = pendingRoot.transform;
+
+            MakeButton(_roomPage.transform, "离开房间", new Vector2(-380f, -270f), new Vector2(160f, 44f),
+                () => { if (Sender != null) Sender("ROOM_LEAVE", new string[0]); });
+
+            MakeButton(_roomPage.transform, "解散房间", new Vector2(-200f, -270f), new Vector2(160f, 44f),
+                () => { if (Sender != null) Sender("ROOM_DISSOLVE", new string[0]); });
+
+            // ---- 右边：聊天 ----
+            MakeText(_roomPage.transform, "聊天", 22, TextAnchor.MiddleLeft,
+                new Vector2(250f, 200f), new Vector2(400f, 40f));
+
+            _chatText = MakeText(_roomPage.transform, "", 18, TextAnchor.LowerLeft,
+                new Vector2(250f, 100f), new Vector2(420f, 170f));
+            _chatText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _chatText.verticalOverflow = VerticalWrapMode.Truncate;
+
+            _chatInput = MakeInput(_roomPage.transform, "说点什么…",
+                new Vector2(200f, -20f), new Vector2(300f, 44f));
+
+            MakeButton(_roomPage.transform, "发送", new Vector2(420f, -20f), new Vector2(90f, 44f),
+                SendChat);
+        }
+
+        private void BuildToast()
+        {
+            // 右下角的提示：单独挂在 Canvas 下面，不在弹窗里 —— 弹窗关着也要能看见
+            _toastGo = new GameObject("Toast");
+            _toastGo.transform.SetParent(transform, false);
+
+            RectTransform rt = _toastGo.AddComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(1f, 0f);
+            rt.anchoredPosition = new Vector2(-40f, 40f);
+            rt.sizeDelta = new Vector2(460f, 56f);
+
+            Image bg = _toastGo.AddComponent<Image>();
+            bg.color = new Color(0f, 0f, 0f, 0.75f);
+
+            _toastText = MakeText(_toastGo.transform, "", 18, TextAnchor.MiddleLeft,
+                Vector2.zero, new Vector2(440f, 52f));
+
+            RectTransform trt = _toastText.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = new Vector2(12f, 0f);
+            trt.offsetMax = new Vector2(-12f, 0f);
+
+            _toastGo.SetActive(false);
+        }
+
+        // ================= 房间消息 =================
+
+        /// <summary>房间相关的消息（不是列表那些）。</summary>
+        private void OnRoomMessage(NetMessage msg)
+        {
+            switch (msg.Type)
+            {
+                case "ROOM_CREATED":
+                    _roomId = msg.Arg(0);
+                    _roomName = "";
+                    _hint.text = "房间已创建: " + _roomId;
+                    RequestRoomInfo();
+                    break;
+
+                case "ROOM_JOINED":
+                    _roomId = msg.Arg(0);
+                    _roomHostId = msg.IntArg(2);
+                    _roomCount = msg.IntArg(4);
+                    _roomMax = msg.IntArg(5);
+                    _hint.text = "已加入房间: " + _roomId;
+                    // 先把成员表清掉，等 ROOM_INFO 回来填
+                    _members.Clear();
+                    RequestRoomInfo();
+                    break;
+
+                case "ROOM_PENDING":
+                    _hint.text = "申请已发出，等房主批准…";
+                    break;
+
+                case "ROOM_INFO_LINE":
+                    // 服务器的顺序是：INFO_LINE → MEMBER* → APPLY* → INFO_END
+                    // 所以在这里清空，后面的消息会把表重新填满
+                    _members.Clear();
+                    _pending.Clear();
+                    _infoRefreshing = true;
+                    if (msg.Args.Length >= 8)
+                    {
+                        _roomId = msg.Arg(0);
+                        _roomName = msg.Arg(1);
+                        _roomCount = msg.IntArg(2);
+                        _roomMax = msg.IntArg(3);
+                        _roomJoinMode = msg.Arg(4);
+                        _roomPublic = msg.BoolArg(5);
+                        _roomHostId = msg.IntArg(7);
+                    }
+                    break;
+
+                case "ROOM_INFO_END":
+                    _infoRefreshing = false;
+                    RefreshRoomPage();
+                    break;
+
+                case "ROOM_MEMBER":
+                {
+                    int pid = msg.IntArg(0);
+                    string name = msg.Arg(1);
+                    if (pid > 0)
+                    {
+                        bool isNew = !_members.ContainsKey(pid);
+                        _members[pid] = name;
+                        if (isNew && pid != MyId && !_isOpen && !_infoRefreshing)
+                        {
+                            Toast(name + " 加入了房间");
+                        }
+                        RefreshRoomPage();
+                    }
+                    break;
+                }
+
+                case "ROOM_APPLY":
+                {
+                    int pid = msg.IntArg(0);
+                    string name = msg.Arg(1);
+                    if (pid > 0)
+                    {
+                        _pending[pid] = name;
+                        if (!_infoRefreshing)
+                        {
+                            Toast(name + " 申请加入房间");
+                        }
+                        RefreshRoomPage();
+                    }
+                    break;
+                }
+
+                case "ROOM_LEFT":
+                {
+                    int pid = msg.IntArg(0);
+                    string name = msg.Arg(1);
+                    if (_members.ContainsKey(pid))
+                    {
+                        _members.Remove(pid);
+                    }
+                    if (!_isOpen)
+                    {
+                        Toast(name + " 离开房间");
+                    }
+                    RefreshRoomPage();
+                    break;
+                }
+
+                case "ROOM_DISSOLVED":
+                    _roomId = null;
+                    _roomName = null;
+                    _members.Clear();
+                    _pending.Clear();
+                    _chatLines.Clear();
+                    RefreshRoomPage();
+                    Toast("房间已关闭: " + msg.Arg(0));
+                    break;
+
+                case "CHAT":
+                {
+                    string who = msg.Arg(1);
+                    string text = msg.Arg(2);
+                    string line = who + ": " + text;
+                    _chatLines.Add(line);
+                    if (_chatLines.Count > MaxChatLines)
+                    {
+                        _chatLines.RemoveAt(0);
+                    }
+                    RefreshChat();
+                    if (!_isOpen || !_roomPage.activeSelf)
+                    {
+                        Toast(line);
+                    }
+                    break;
+                }
+            }
+        }
+
+        /// <summary>我的 playerId（用来判断是不是自己）。</summary>
+        private int MyId
+        {
+            get { return MyIdGetter != null ? MyIdGetter() : 0; }
+        }
+
+        private void RequestRoomInfo()
+        {
+            if (Sender != null)
+            {
+                Sender("ROOM_INFO", new string[0]);
+            }
+        }
+
+        private void SendChat()
+        {
+            if (_chatInput == null || Sender == null)
+            {
+                return;
+            }
+            string text = _chatInput.text.Trim();
+            if (text.Length == 0)
+            {
+                return;
+            }
+            Sender("CHAT", new[] { text });
+            _chatInput.text = "";
+        }
+
+        private void Approve(int pid)
+        {
+            if (Sender != null)
+            {
+                Sender("ROOM_APPROVE", new[] { pid.ToString() });
+            }
+        }
+
+        private void Reject(int pid)
+        {
+            if (Sender != null)
+            {
+                Sender("ROOM_REJECT", new[] { pid.ToString() });
+            }
+        }
+
+        // ================= 刷新界面 =================
+
+        private void RefreshRoomPage()
+        {
+            if (_roomPage == null)
+            {
+                return;
+            }
+
+            if (!InRoom)
+            {
+                _roomInfoText.text = "（不在房间里）";
+                _roomMembersText.text = "";
+                _pendingLabel.text = "";
+                RebuildPending();
+                return;
+            }
+
+            string name = string.IsNullOrEmpty(_roomName) ? _roomId : _roomName;
+            _roomInfoText.text = string.Format("{0}   ·   房间 ID: {1}   {2}/{3} 人",
+                name, _roomId, _roomCount, _roomMax);
+
+            // 成员列表
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            foreach (KeyValuePair<int, string> kv in _members)
+            {
+                sb.Append(kv.Value);
+                if (kv.Key == _roomHostId)
+                {
+                    sb.Append("  [房主]");
+                }
+                if (kv.Key == MyId)
+                {
+                    sb.Append("  (我)");
+                }
+                sb.Append('\n');
+            }
+            _roomMembersText.text = sb.ToString();
+
+            // 申请队列（只有房主会收到 ROOM_APPLY）
+            if (_pending.Count == 0)
+            {
+                _pendingLabel.text = "";
+            }
+            else
+            {
+                _pendingLabel.text = "有人申请加入：" + _pending.Count + " 个";
+            }
+            RebuildPending();
+        }
+
+        private void RebuildPending()
+        {
+            if (_pendingRoot == null)
+            {
+                return;
+            }
+
+            for (int i = _pendingRoot.childCount - 1; i >= 0; i--)
+            {
+                DestroyImmediate(_pendingRoot.GetChild(i).gameObject);
+            }
+
+            foreach (KeyValuePair<int, string> kv in _pending)
+            {
+                int pid = kv.Key;
+                string name = kv.Value;
+
+                GameObject row = new GameObject("PendingRow");
+                row.transform.SetParent(_pendingRoot, false);
+
+                HorizontalLayoutGroup h = row.AddComponent<HorizontalLayoutGroup>();
+                h.childControlWidth = true;
+                h.childControlHeight = true;
+                h.childForceExpandWidth = false;
+                h.childForceExpandHeight = true;
+                h.spacing = 6f;
+
+                Text t = MakeText(row.transform, name, 18, TextAnchor.MiddleLeft,
+                    Vector2.zero, new Vector2(200f, 36f));
+                LayoutElement le = t.gameObject.AddComponent<LayoutElement>();
+                le.preferredWidth = 200f;
+                le.preferredHeight = 36f;
+
+                Button ok = MakeButton(row.transform, "批准", Vector2.zero, new Vector2(80f, 36f),
+                    () => Approve(pid));
+                LayoutElement le2 = ok.gameObject.AddComponent<LayoutElement>();
+                le2.preferredWidth = 80f;
+                le2.preferredHeight = 36f;
+
+                Button no = MakeButton(row.transform, "拒绝", Vector2.zero, new Vector2(80f, 36f),
+                    () => Reject(pid));
+                LayoutElement le3 = no.gameObject.AddComponent<LayoutElement>();
+                le3.preferredWidth = 80f;
+                le3.preferredHeight = 36f;
+            }
+        }
+
+        private void RefreshChat()
+        {
+            if (_chatText == null)
+            {
+                return;
+            }
+
+            int start = Mathf.Max(0, _chatLines.Count - ChatShownLines);
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = start; i < _chatLines.Count; i++)
+            {
+                sb.Append(_chatLines[i]).Append('\n');
+            }
+            _chatText.text = sb.ToString();
+        }
+
+        // ================= 右下角提示 =================
+
+        private void Toast(string message)
+        {
+            if (string.IsNullOrEmpty(message))
+            {
+                return;
+            }
+            _toastQueue.Enqueue(message);
+        }
+
+        private void UpdateToast()
+        {
+            if (_toastGo == null)
+            {
+                return;
+            }
+
+            float now = Time.unscaledTime;
+
+            if (_toastGo.activeSelf && now < _toastUntil)
+            {
+                return;   // 还在显示中
+            }
+
+            if (_toastQueue.Count == 0)
+            {
+                if (_toastGo.activeSelf && now >= _toastUntil)
+                {
+                    _toastGo.SetActive(false);
+                }
+                return;
+            }
+
+            string msg = _toastQueue.Dequeue();
+            _toastText.text = msg;
+            _toastGo.SetActive(true);
+            _toastUntil = now + 3.5f;   // 显示 3.5 秒
+        }
+    }
+}

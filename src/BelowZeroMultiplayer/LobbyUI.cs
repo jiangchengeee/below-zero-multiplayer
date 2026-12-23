@@ -30,7 +30,7 @@ namespace BelowZeroMultiplayer
     /// 这个 GameObject 由 Plugin 创建并 DontDestroyOnLoad，
     /// 所以"主菜单 → 进入存档"切场景时它不会被销毁。
     /// </summary>
-    public class LobbyUI : MonoBehaviour
+    public partial class LobbyUI : MonoBehaviour
     {
         private const float RefWidth = 1920f;
         private const float RefHeight = 1080f;
@@ -42,6 +42,8 @@ namespace BelowZeroMultiplayer
         public Func<bool> ConnectedGetter;
         /// <summary>我的名字（显示用）。</summary>
         public Func<string> PlayerNameGetter;
+        /// <summary>我的 playerId（判断是不是自己）。</summary>
+        public Func<int> MyIdGetter;
 
         // ---- 界面 ----
         private GameObject _panel;
@@ -60,7 +62,6 @@ namespace BelowZeroMultiplayer
         // ---- 状态 ----
         private bool _isOpen;
         private readonly List<RoomEntry> _rooms = new List<RoomEntry>();
-        private string _myRoomId;       // 已经在房间里的话
         private int _createMax = 4;
         private bool _createApply;
         private bool _createPublic = true;
@@ -151,6 +152,8 @@ namespace BelowZeroMultiplayer
 
             BuildLobbyPage();
             BuildCreatePage();
+            BuildRoomPage();
+            BuildToast();
             ShowPage(_lobbyPage);
         }
 
@@ -284,7 +287,28 @@ namespace BelowZeroMultiplayer
         {
             _lobbyPage.SetActive(page == _lobbyPage);
             _createPage.SetActive(page == _createPage);
-            _title.text = page == _createPage ? "创建房间" : "大厅";
+            if (_roomPage != null)
+            {
+                _roomPage.SetActive(page == _roomPage);
+            }
+
+            if (page == _createPage)
+            {
+                _title.text = "创建房间";
+            }
+            else if (page == _roomPage)
+            {
+                _title.text = "房间";
+            }
+            else
+            {
+                _title.text = "大厅";
+            }
+
+            if (page == _roomPage)
+            {
+                RefreshRoomPage();
+            }
         }
 
         // ================= 开 / 关 =================
@@ -304,9 +328,17 @@ namespace BelowZeroMultiplayer
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
 
-                ShowPage(_lobbyPage);
                 _hint.text = "";
-                RequestRoomList(null);   // 一打开就去要房间列表
+                if (InRoom)
+                {
+                    ShowPage(_roomPage);
+                    RequestRoomInfo();     // 顺便刷新一下成员表
+                }
+                else
+                {
+                    ShowPage(_lobbyPage);
+                    RequestRoomList(null); // 一打开就去要房间列表
+                }
             }
             else if (Player.main != null)
             {
@@ -317,6 +349,8 @@ namespace BelowZeroMultiplayer
 
         private void Update()
         {
+            UpdateToast();
+
             if (_isOpen && _status != null)
             {
                 bool on = ConnectedGetter != null && ConnectedGetter();
@@ -403,23 +437,8 @@ namespace BelowZeroMultiplayer
                     _hint.text = msg.Arg(0);
                     break;
 
-                case "ROOM_CREATED":
-                    _myRoomId = msg.Arg(0);
-                    _hint.text = "房间已创建: " + _myRoomId;
-                    break;
-
-                case "ROOM_JOINED":
-                    _myRoomId = msg.Arg(0);
-                    _hint.text = "已加入房间: " + _myRoomId;
-                    break;
-
-                case "ROOM_PENDING":
-                    _hint.text = "申请已发出，等房主批准…";
-                    break;
-
-                case "ROOM_DISSOLVED":
-                    _myRoomId = null;
-                    _hint.text = "房间没了: " + msg.Arg(0);
+                default:
+                    OnRoomMessage(msg);   // 其余（房间/聊天/成员/申请…)交给 LobbyUI.Room.cs
                     break;
             }
         }
