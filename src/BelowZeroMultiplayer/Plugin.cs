@@ -1078,7 +1078,9 @@ namespace BelowZeroMultiplayer
                 if (socket != null)
                 {
                     if (plug != null) ModelPlug.PlugIntoSocket(plug, socket);
-                    else go.transform.SetParent(socket, false);
+                    if (go.transform.parent != socket) go.transform.SetParent(socket, true);
+                    Log.LogInfo("BZM: 手持模型父节点=" + (go.transform.parent != null ? go.transform.parent.name : "null")
+                        + " 是克隆子物体=" + go.transform.IsChildOf(rp.Go.transform));
                 }
                 rp.HeldModel = go;
             }
