@@ -340,6 +340,14 @@ namespace BelowZeroMultiplayer
                     ReleaseCursor();   // 兜底：没有 FPSInputModule 就自己解锁
                 }
 
+                // 兜底：直接把玩家的操控关掉（游戏自己冻玩家也用它）
+                if (Player.main != null && Player.main.playerController != null)
+                {
+                    Player.main.playerController.inputEnabled = false;
+                }
+
+                LogDiag("打开面板");
+
                 _hint.text = "";
                 if (InRoom)
                 {
@@ -356,7 +364,40 @@ namespace BelowZeroMultiplayer
             {
                 _inputGroup.Deselect();   // 把光标/移动/视角还给游戏
                 GrabCursor();
+                if (Player.main.playerController != null)
+                {
+                    Player.main.playerController.inputEnabled = true;
+                }
             }
+        }
+
+        /// <summary>把"为什么输入没锁住 / 中文打不进来"要看的几个值打到日志里。</summary>
+        private void LogDiag(string tag)
+        {
+            if (Plugin.Log == null)
+            {
+                return;
+            }
+
+            string cursorLock = "null";
+            try { cursorLock = UWE.Utils.lockCursor.ToString(); } catch { }
+
+            string lockMove = "null";
+            if (FPSInputModule.current != null)
+            {
+                lockMove = FPSInputModule.current.lockMovement.ToString();
+            }
+
+            string inputEnabled = "null";
+            if (Player.main != null && Player.main.playerController != null)
+            {
+                inputEnabled = Player.main.playerController.inputEnabled.ToString();
+            }
+
+            Plugin.Log.LogInfo(
+                $"BZM-DIAG[{tag}] lockCursor={cursorLock} lockMovement={lockMove} inputEnabled={inputEnabled}" +
+                $" ime={Input.imeCompositionMode} comp='{Input.compositionString}'" +
+                $" 输入框聚焦={(EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null)}");
         }
 
         /// <summary>
