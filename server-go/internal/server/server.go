@@ -147,6 +147,10 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleAnim(c, msg)
 	case proto.TypeEnt:
 		s.handleEnt(c, msg)
+	case proto.TypeBase:
+		s.handleBase(c, msg)
+	case proto.TypeBaseGone:
+		s.handleBaseGone(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
@@ -277,6 +281,30 @@ func (s *Server) handleEnt(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeEnt, args...)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleBase：基地快照（整个 Base 的 protobuf）。同房间转发。
+func (s *Server) handleBase(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 {
+		return
+	}
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	out := proto.Build(proto.TypeBase, args...)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleBaseGone：基地被拆空删掉了。同房间转发。
+func (s *Server) handleBaseGone(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	out := proto.Build(proto.TypeBaseGone, args...)
 	c.Room.Broadcast(out, c.PlayerID)
 }
 
