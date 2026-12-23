@@ -492,6 +492,12 @@ namespace BelowZeroMultiplayer
         {
             UpdateToast();
 
+            if (_roomPageDirty)
+            {
+                _roomPageDirty = false;
+                RefreshRoomPage();
+            }
+
             if (_isOpen && _status != null)
             {
                 bool on = ConnectedGetter != null && ConnectedGetter();

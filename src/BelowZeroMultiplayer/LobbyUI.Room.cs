@@ -25,6 +25,7 @@ namespace BelowZeroMultiplayer
         private readonly List<string> _chatLines = new List<string>();
 
         private bool _infoRefreshing;
+        private bool _roomPageDirty;
 
         private const int MaxChatLines = 100;
         private const int ChatShownLines = 12;
@@ -201,6 +202,7 @@ namespace BelowZeroMultiplayer
                     {
                         bool isNew = !_members.ContainsKey(pid);
                         _members[pid] = name;
+                        _pending.Remove(pid);
                         if (isNew && pid != MyId && !_infoRefreshing)
                         {
                             Toast(name + " 加入了房间");
@@ -300,6 +302,7 @@ namespace BelowZeroMultiplayer
 
         private void Approve(int pid)
         {
+            RemovePending(pid);
             if (Sender != null)
             {
                 Sender("ROOM_APPROVE", new[] { pid.ToString() });
@@ -308,9 +311,23 @@ namespace BelowZeroMultiplayer
 
         private void Reject(int pid)
         {
+            RemovePending(pid);
             if (Sender != null)
             {
                 Sender("ROOM_REJECT", new[] { pid.ToString() });
+            }
+        }
+
+        /// <summary>
+        /// 把一条申请从队列里拿掉并刷新界面。
+        /// 注意：这里不能马上重建 UI —— 我们就是被这一行上的按钮点进来的，
+        /// 立刻 DestroyImmediate 正在被点击的按钮不安全。所以打个标记，下一帧再刷。
+        /// </summary>
+        private void RemovePending(int pid)
+        {
+            if (_pending.Remove(pid))
+            {
+                _roomPageDirty = true;
             }
         }
 
