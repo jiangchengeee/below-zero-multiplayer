@@ -36,6 +36,9 @@ const (
 	// Animator Trigger：双向: ANIMTRIG <playerId> <name 或 #hash>
 	TypeAnimTrig = "ANIMTRIG"
 
+	// 世界实体（载具位姿）：双向: ENT <playerId> <uid> <x> <y> <z> <qx> <qy> <qz> <qw>
+	TypeEnt = "ENT"
+
 	// 房间
 	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
 	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>

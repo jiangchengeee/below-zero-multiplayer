@@ -145,6 +145,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleHand(c, msg)
 	case proto.TypeAnimTrig:
 		s.handleAnim(c, msg)
+	case proto.TypeEnt:
+		s.handleEnt(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
@@ -250,7 +252,10 @@ func (s *Server) handlePos(c *hub.Client, msg proto.Message) {
 // handleAnim：动画参数同步。跟位置一样只在"同一个房间"里转发，
 // 并且 playerId 一律用服务器记的那个（防止冒充）。
 func (s *Server) handleAnim(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 {
+	// 注意：ANIM 也可以只有 1 个参数 —— 例如客户端每帧检测到的瞬时布尔脉冲
+	// （using_tool=1，挥刀/用工具那一帧）。之前这里写 < 2，单参数消息直接被丢掉，
+	// 所以对面的挥刀动画永远触发不了。
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
 		return
 	}
 
@@ -260,6 +265,18 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeAnim, args...)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleEnt：世界实体（载具）位姿同步。同房间转发；playerId 用服务器记的。
+func (s *Server) handleEnt(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	out := proto.Build(proto.TypeEnt, args...)
 	c.Room.Broadcast(out, c.PlayerID)
 }
 

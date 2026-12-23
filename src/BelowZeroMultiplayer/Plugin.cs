@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using BepInEx;
 using BepInEx.Logging;
+using RootMotion.FinalIK;
 using UnityEngine;
 
 namespace BelowZeroMultiplayer
@@ -152,6 +153,7 @@ namespace BelowZeroMultiplayer
         {
             public GameObject Go;                                        // 克隆的玩家模型
             public Animator Animator;                                    // 它身上的动画器
+            public FullBodyBipedIK IK;                                   // 只用来做驾驶座“双手扶舵”的 IK
             public Vector3 LastPos;                                      // 上一帧位置（算速度用）
             public double LastTime;
             public Vector3 Smoothed;                                     // 平滑后的本地速度（动画用）
@@ -159,6 +161,9 @@ namespace BelowZeroMultiplayer
             public Dictionary<string, AnimatorControllerParameterType> ParamTypes;
             public string HeldTech;                                      // 对方手里拿的 TechType
             public GameObject HeldModel;                                 // 对面手里那个模型
+            // 瞬时布尔（using_tool / using_tool_alt）刚被设 true 的帧号
+            public readonly Dictionary<string, int> PulseTrueFrame = new Dictionary<string, int>();
+            public readonly List<string> DeferredFalse = new List<string>();   // 等下一帧再设回 false
             public readonly List<Snapshot> Snapshots = new List<Snapshot>();   // 按时间递增
 
             /// <summary>新到一个样本：放进缓冲，必要时清掉太老的。</summary>
@@ -408,11 +413,24 @@ namespace BelowZeroMultiplayer
                     s += q.name + "(" + q.type + "=" + def + ") ";
                 }
                 Log.LogInfo("BZM-ANIM 参数[" + ps.Length + "]: " + s);
+                Log.LogInfo("BZM-ANIM playerAnimator 在 " + a.gameObject.name);
 
                 AnimatorClipInfo[] clips = a.GetCurrentAnimatorClipInfo(0);
                 string cn = "";
                 for (int i = 0; i < clips.Length; i++) cn += clips[i].clip.name + " ";
                 Log.LogInfo("BZM-ANIM 当前clip: " + cn + "  speed=" + a.speed);
+
+                // 诊断：这个动画器有几层、每层在播什么（挥刀可能不在第 0 层）
+                Log.LogInfo("BZM-ANIM layers=" + a.layerCount + " cullingMode=" + a.cullingMode);
+                for (int l = 0; l < a.layerCount; l++)
+                {
+                    AnimatorClipInfo[] lc = a.GetCurrentAnimatorClipInfo(l);
+                    string ln = "";
+                    for (int i = 0; i < lc.Length; i++) ln += lc[i].clip.name + " ";
+                    AnimatorStateInfo si = a.GetCurrentAnimatorStateInfo(l);
+                    Log.LogInfo("BZM-ANIM layer" + l + " weight=" + a.GetLayerWeight(l)
+                        + " hash=" + si.fullPathHash + " clip=" + ln);
+                }
             }
             catch (Exception e)
             {
@@ -439,6 +457,8 @@ namespace BelowZeroMultiplayer
 
         private float _animTimer;
         private float _animFullTimer;
+        private readonly int[] _lastStateHash = new int[16];
+        private bool _lastGuiUsing;
         private readonly System.Collections.Generic.Dictionary<string, string> _lastAnimSent =
             new System.Collections.Generic.Dictionary<string, string>();
         private readonly System.Collections.Generic.Dictionary<int, List<string>> _pendingAnim =
@@ -450,6 +470,12 @@ namespace BelowZeroMultiplayer
 
         public static readonly System.Collections.Concurrent.ConcurrentQueue<string> TriggerQueue =
             new System.Collections.Concurrent.ConcurrentQueue<string>();
+
+        /// <summary>
+        /// 只在一帧里为 true 的动画参数：GUIHand.GetUsingTool()/GetAltAttacking() 读的是
+        /// “这一帧有没有用工具”，ArmsController 下一帧就把它设回 false。
+        /// </summary>
+        private static readonly string[] PulseParams = { "using_tool", "using_tool_alt" };
 
         private void Update()
         {
@@ -463,6 +489,7 @@ namespace BelowZeroMultiplayer
             HandleHotkey();
             PumpNetwork();
             SendAnimState();
+            SendVehicleState();
 
             string trig;
             while (TriggerQueue.TryDequeue(out trig))
@@ -512,7 +539,10 @@ namespace BelowZeroMultiplayer
                 }
             }
 
-            // 2) 把别人的位置画出来
+            // 2) 远程载具：按时间轴插值（先算好，下面把坐在驾驶座上的人对齐到座位上）
+            UpdateEntitySmoothing();
+
+            // 3) 把别人的位置画出来
             UpdateRemotePlayers();
         }
 
@@ -520,6 +550,22 @@ namespace BelowZeroMultiplayer
         private void UpdateRemotePlayers()
         {
             double now = Clock.Elapsed.TotalSeconds;
+
+            // 上一帧刚设 true 的瞬时布尔，现在设回 false（让 Animator 至少有一帧看到 true）。
+            foreach (KeyValuePair<int, RemotePlayer> kvp in _remotePlayers)
+            {
+                RemotePlayer rf = kvp.Value;
+                for (int i = rf.DeferredFalse.Count - 1; i >= 0; i--)
+                {
+                    string nm = rf.DeferredFalse[i];
+                    int tf;
+                    if (!rf.PulseTrueFrame.TryGetValue(nm, out tf) || tf < Time.frameCount)
+                    {
+                        if (rf.Animator != null) rf.Animator.SetBool(nm, false);
+                        rf.DeferredFalse.RemoveAt(i);
+                    }
+                }
+            }
 
             // 1) 把网络线程收到的样本搬进各自的缓冲
             IncomingSample s;
@@ -593,6 +639,13 @@ namespace BelowZeroMultiplayer
                     {
                         rp.Animator = FindBodyAnimator(rp.Go);
 
+                        // 驾驶座用的 IK：平时关着，只有对方在开海蛟号的时候才开
+                        rp.IK = rp.Go.GetComponentInChildren<FullBodyBipedIK>(true);
+                        if (rp.IK != null)
+                        {
+                            rp.IK.enabled = false;
+                        }
+
                         if (rp.Animator != null)
                         {
                             // 之前先到、还没法套的 ANIM 参数，现在补上
@@ -623,6 +676,22 @@ namespace BelowZeroMultiplayer
                         rp.Animator.SetBool("is_underwater", pos.y < -0.5f);
                         rp.Animator.SetBool("swimming_fast", speed > 3f);
                     }
+
+                    // 对方在驾驶海蛟号时：别用 POS 插值出来的位置来摆人。
+                    // POS 的 66ms 缓冲和载具插值有微小时间差，高速时模型会「飘」出座位。
+                    // 直接对齐到本地那辆海蛟号的驾驶座（同一 prefab，位置一致）。
+                    if (rp.Animator != null && rp.Animator.GetBool("piloting_seatruck"))
+                    {
+                        Transform seat = FindMainCabPilotSeat();
+                        if (seat != null)
+                        {
+                            rp.Go.transform.position = seat.position;
+                            rp.Go.transform.rotation = seat.rotation;
+                        }
+                    }
+
+                    // 驾驶时把双手 IK target 指到本地海蛟号的方向盘握点（平时关着）
+                    UpdateRemoteSeatIK(rp);
                 }
             }
 
@@ -783,14 +852,15 @@ namespace BelowZeroMultiplayer
                     if (c is Renderer) continue;      // SkinnedMeshRenderer / MeshRenderer
                     if (c is MeshFilter) continue;
                     if (c is Animator) continue;      // 留个动画器，让它自己播默认动画
+                    // 驾驶座的“双手扶方向盘”靠 FullBodyBipedIK 的 handEffector 指向
+                    // SeaTruckMotor.leftHandTarget / rightHandTarget。ArmsController 会读本地
+                    // 玩家状态（所以拆掉），这个 IK 我们手动驱动：平时禁用，只有对方在开
+                    // 海蛟号时才开（UpdateRemoteSeatIK）。
+                    if (c.GetType().FullName == "RootMotion.FinalIK.FullBodyBipedIK") continue;
 
-                    // 试验 A：留下 IK / 手臂控制，让远端模型也能抬手臂
-                    string tn = c.GetType().Name;
-                    if (tn == "ArmsController" || tn == "AimIK" || tn == "FullBodyBipedIK" || tn == "AimIK2")
-                    {
-                        continue;
-                    }
-
+                    // 试验 A 已回退：ArmsController / AimIK 的 Update 读的是「本地玩家」的状态，
+                    // 留在克隆身上会把本地参数写进对方的动画器、IK 还指向本地玩家的手部目标
+                    // → 对方模型乱做跑动动作 / 手别到背后。还是全部拆掉。
                     Destroy(c);
                 }
             }
@@ -832,6 +902,11 @@ namespace BelowZeroMultiplayer
                 Log.LogInfo("BZM: 切场景，清空远程玩家并销毁 " + n + " 个球（等新包重建）");
             }
 
+            // 切场景后旧的载具对象都没了：缓存的 Segment 列表作废，重新扫
+            _truckSegCache = new SeaTruckSegment[0];
+            _entCacheTimer = 0f;
+            _entTracks.Clear();
+
             Log.LogInfo($"BZM: 场景 = {scene.name}  ui={(_ui != null)}  " +
                         $"playerMain={(Player.main != null)}  " +
                         $"inRoom={(_ui != null && _ui.InRoom)}  isOpen={(_ui != null && _ui.IsOpen)}");
@@ -856,9 +931,12 @@ namespace BelowZeroMultiplayer
         /// <summary>
         /// 给 Net 用：我现在的朝向（度）。
         ///
-        /// 注意：**不能用 Player.main.transform.eulerAngles.y** ——
-        /// 第一人称的视角是相机在转，玩家根节点的朝向基本不动。
-        /// 视角的 yaw 存在 MainCameraControl.rotationX 里（就是它把相机左右转的那个值）。
+        /// 平时：用**相机的世界朝向**（= 玩家根节点的 yaw + 相机 local 的 rotationX）。
+        /// 以前只用了 rotationX —— 游泳时玩家根节点的 yaw 是 0，看不出问题；
+        /// 但从海蛟号驾驶座出来之后，玩家根节点的 yaw 变成了车头朝向
+        /// （ExitLockedMode 只把 parent 清掉，没有把朝向改回去），
+        /// 这时只用 rotationX 就会整体偏掉（比如“朝右”）。
+        /// 驾驶载具时：用玩家 transform 自己的 yaw（= 座位朝向）。
         /// </summary>
         private float ReadMyYaw()
         {
@@ -868,10 +946,18 @@ namespace BelowZeroMultiplayer
                 return 0f;
             }
 
+            // 驾驶载具（海蛟号 / 海虾号）时，玩家被挂到座位上（localRotation = identity），
+            // 第一人称的 rotationX 被 ResetCamera 复位过、只是「视角」不是座位朝向
+            // → 这时用玩家 transform 自己的 yaw（= 座位的朝向）。
+            if (p.inSeatruckPilotingChair || p.inExosuit || p.currentMountedVehicle != null || p.IsPiloting())
+            {
+                return p.transform.eulerAngles.y;
+            }
+
             MainCameraControl mcc = MainCameraControl.main;
             if (mcc != null)
             {
-                return mcc.rotationX;
+                return mcc.rotation.eulerAngles.y;
             }
 
             return p.transform.eulerAngles.y;
@@ -910,6 +996,9 @@ namespace BelowZeroMultiplayer
                         break;
                     case "ANIMTRIG":
                         OnAnimTrig(msg);
+                        break;
+                    case "ENT":
+                        OnEnt(msg);
                         break;
                     case "WELCOME":
                         break;   // Net 已经处理过了（分配 playerId）
@@ -956,6 +1045,62 @@ namespace BelowZeroMultiplayer
             if (a == null)
             {
                 return;
+            }
+
+            // 瞬时布尔：每帧都看，变了立刻发。
+            // （33ms 的参数采样会漏掉一帧的脉冲 → 对面永远收不到“开始挥刀/用工具”。）
+            //
+            // 注意：这条消息只有这两个参数（不是成批的“变了才发”），
+            // 而 Go 服务器的 handleAnim 里写的是 len(msg.Args) < 2 就 return ——
+            // 只发 1 个参数的脉冲被服务器直接扔了（日志里本地有 using_tool=1，
+            // 对面却从没“收到 using_tool=1”）。所以这里永远把两个参数一起发（凑够 2 个），
+            // 服务器端也把那句改成 < 1。
+            string pv0 = a.GetBool(PulseParams[0]) ? "1" : "0";
+            string pv1 = a.GetBool(PulseParams[1]) ? "1" : "0";
+            string po0, po1;
+            bool ch0 = !_lastAnimSent.TryGetValue(PulseParams[0], out po0) || po0 != pv0;
+            bool ch1 = !_lastAnimSent.TryGetValue(PulseParams[1], out po1) || po1 != pv1;
+            if (ch0 || ch1)
+            {
+                _lastAnimSent[PulseParams[0]] = pv0;
+                _lastAnimSent[PulseParams[1]] = pv1;
+                _net.Send("ANIM",
+                    PulseParams[0] + "=" + pv0,
+                    PulseParams[1] + "=" + pv1);
+                if (ch0) Log.LogInfo("BZM-PULSE " + PulseParams[0] + "=" + pv0);
+                if (ch1) Log.LogInfo("BZM-PULSE " + PulseParams[1] + "=" + pv1);
+            }
+
+            // 诊断：本地动画器状态变了就记一笔（看挥刀到底进没进某个状态）
+            try
+            {
+                int lc = Mathf.Min(a.layerCount, _lastStateHash.Length);
+                for (int l = 0; l < lc; l++)
+                {
+                    int sh = a.GetCurrentAnimatorStateInfo(l).fullPathHash;
+                    if (sh != _lastStateHash[l])
+                    {
+                        _lastStateHash[l] = sh;
+                        AnimatorClipInfo[] ci = a.GetCurrentAnimatorClipInfo(l);
+                        string cl = "";
+                        for (int k = 0; k < ci.Length; k++) cl += ci[k].clip.name + " ";
+                        Log.LogInfo("BZM-STATE layer=" + l + " hash=" + sh + " clip=" + cl);
+                    }
+                }
+                GUIHand gh = p.guiHand;
+                if (gh != null)
+                {
+                    bool gu = gh.GetUsingTool();
+                    if (gu != _lastGuiUsing)
+                    {
+                        _lastGuiUsing = gu;
+                        Log.LogInfo("BZM-STATE guiHand.GetUsingTool=" + gu);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("BZM-STATE 失败: " + e.Message);
             }
 
             _animTimer += Time.unscaledDeltaTime;
@@ -1028,6 +1173,443 @@ namespace BelowZeroMultiplayer
         }
 
         // ---------------- 手持道具模型同步（HAND） ----------------
+
+        // ---------------- 载具同步（海蛟号 / 海虾号） ----------------
+        //
+        // 消息 ENT <uid> <x> <y> <z> <qx> <qy> <qz> <qw>
+        // uid = 游戏自己的 UniqueIdentifier.Id（同一份存档两边一样）。
+        // 只有「本地玩家正在驾驶」的那辆载具才由本地发位姿 ——
+        // 否则两个客户端会同时写同一辆车的 transform，互相打架。
+        private float _entTimer;
+        private int _entDiagCount;
+        private readonly HashSet<string> _entMissing = new HashSet<string>();
+        private float _entCacheTimer;
+        private SeaTruckSegment[] _truckSegCache = new SeaTruckSegment[0];
+        private readonly HashSet<string> _localPilotedUids = new HashSet<string>();
+
+        // 诊断：ENT 到达间隔（看网络抖动）和“缓冲欠载”次数（renderTime 超过最新样本）
+        private double _entStatSum;
+        private int _entStatN;
+        private double _entStatMax;
+        private int _entLate;
+        private float _entStatTimer;
+
+        private struct EntSample
+        {
+            public Vector3 Pos;
+            public Quaternion Rot;
+            public double Time;
+        }
+
+        private class EntTrack
+        {
+            public Transform T;
+            public readonly List<EntSample> Samples = new List<EntSample>();
+            public double LastRecv;
+        }
+
+        private readonly Dictionary<string, EntTrack> _entTracks = new Dictionary<string, EntTrack>();
+
+        private void SendVehicleState()
+        {
+            if (_net == null)
+            {
+                return;
+            }
+
+            Player p = Player.main;
+            if (p == null)
+            {
+                return;
+            }
+
+            _entTimer += Time.unscaledDeltaTime;
+            if (_entTimer < 0.033f)
+            {
+                return;
+            }
+            _entTimer = 0f;
+
+            _localPilotedUids.Clear();
+
+            // 【性能】海蛟号的段列表每 2 秒刷新一次就够了。
+            // 之前每 50ms 都 FindObjectsOfType → 每帧扫全场 → 驾驶者自己都掉帧发抖。
+            _entCacheTimer -= 0.033f;
+            if (_entCacheTimer <= 0f || _truckSegCache == null)
+            {
+                _entCacheTimer = 2f;
+                _truckSegCache = UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            }
+
+            // 海蛟号：找「正在被驾驶」的那一节，再顺着连接把整列（车头 + 模块）都发出去
+            SeaTruckSegment[] segs = _truckSegCache;
+            for (int i = 0; i < segs.Length; i++)
+            {
+                SeaTruckSegment s = segs[i];
+                if (s == null || s.motor == null || !s.motor.IsPiloted())
+                {
+                    continue;
+                }
+
+                SeaTruckSegment[] group = CollectSeatruckGroup(s);
+                for (int j = 0; j < group.Length; j++)
+                {
+                    SendEnt(group[j].transform);
+                }
+            }
+
+            // 海虾号：坐在里面就发（走路 / 跳 / 喷气都会动）
+            Exosuit exo = p.currentMountedVehicle as Exosuit;
+            if (exo != null)
+            {
+                SendEnt(exo.transform);
+            }
+        }
+
+        /// <summary>本地那辆海蛟号（主舱）的驾驶座 Transform（就是玩家被挂上去的 pilotPosition）。</summary>
+        private Transform FindMainCabPilotSeat()
+        {
+            SeaTruckSegment[] segs = _truckSegCache;
+            if (segs == null)
+            {
+                return null;
+            }
+            for (int i = 0; i < segs.Length; i++)
+            {
+                SeaTruckSegment s = segs[i];
+                if (s != null && s.isMainCab && s.motor != null && s.motor.pilotPosition != null)
+                {
+                    return s.motor.pilotPosition;
+                }
+            }
+            return null;
+        }
+
+        private SeaTruckMotor FindMainCabMotor()
+        {
+            SeaTruckSegment[] segs = _truckSegCache;
+            if (segs == null)
+            {
+                return null;
+            }
+            for (int i = 0; i < segs.Length; i++)
+            {
+                SeaTruckSegment s = segs[i];
+                if (s != null && s.isMainCab && s.motor != null)
+                {
+                    return s.motor;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 海蛟号驾驶座「双手扶舵」是 FullBodyBipedIK 的 handEffector 指向
+        /// SeaTruckMotor.leftHandTarget / rightHandTarget 做出来的（平时由 ArmsController 设置）。
+        /// 我们克隆体上没有 ArmsController（它读本地玩家状态，会乱），所以手动开：
+        /// 只有对方在驾驶海蛟号时才启用并设权重，其余时间关掉。
+        /// </summary>
+        private void UpdateRemoteSeatIK(RemotePlayer rp)
+        {
+            FullBodyBipedIK ik = rp.IK;
+            if (ik == null || rp.Animator == null)
+            {
+                return;
+            }
+
+            bool piloting = rp.Animator.GetBool("piloting_seatruck");
+            if (!piloting)
+            {
+                if (ik.enabled)
+                {
+                    ik.enabled = false;
+                    ik.solver.IKPositionWeight = 0f;
+                    ik.solver.leftHandEffector.target = null;
+                    ik.solver.rightHandEffector.target = null;
+                }
+                return;
+            }
+
+            SeaTruckMotor motor = FindMainCabMotor();
+            if (motor == null)
+            {
+                return;
+            }
+
+            if (!ik.enabled)
+            {
+                ik.enabled = true;
+            }
+            ik.solver.leftHandEffector.target = motor.leftHandTarget;
+            ik.solver.rightHandEffector.target = motor.rightHandTarget;
+            ik.solver.leftHandEffector.positionWeight = 1f;
+            ik.solver.leftHandEffector.rotationWeight = 1f;
+            ik.solver.rightHandEffector.positionWeight = 1f;
+            ik.solver.rightHandEffector.rotationWeight = 1f;
+            ik.solver.IKPositionWeight = 1f;
+        }
+
+        /// <summary>从一节海蛟号出发，顺着前后连接把连着的模块都找出来。</summary>
+        private static SeaTruckSegment[] CollectSeatruckGroup(SeaTruckSegment start)
+        {
+            List<SeaTruckSegment> list = new List<SeaTruckSegment>();
+            Queue<SeaTruckSegment> q = new Queue<SeaTruckSegment>();
+            list.Add(start);
+            q.Enqueue(start);
+
+            while (q.Count > 0)
+            {
+                SeaTruckSegment s = q.Dequeue();
+                if (s == null)
+                {
+                    continue;
+                }
+                SeaTruckConnection[] cs = { s.frontConnection, s.rearConnection };
+                for (int k = 0; k < cs.Length; k++)
+                {
+                    SeaTruckConnection c = cs[k];
+                    if (c == null)
+                    {
+                        continue;
+                    }
+                    SeaTruckConnection other = c.GetConnection();
+                    if (other == null)
+                    {
+                        continue;
+                    }
+                    SeaTruckSegment o = other.truckSegment;
+                    if (o != null && !list.Contains(o))
+                    {
+                        list.Add(o);
+                        q.Enqueue(o);
+                    }
+                }
+            }
+            return list.ToArray();
+        }
+
+        private void SendEnt(Transform t)
+        {
+            if (t == null)
+            {
+                return;
+            }
+            UniqueIdentifier ui = t.GetComponent<UniqueIdentifier>();
+            if (ui == null || string.IsNullOrEmpty(ui.Id))
+            {
+                if (_entDiagCount < 3)
+                {
+                    _entDiagCount++;
+                    Log.LogWarning("BZM-ENT: " + t.name + " 没有 UniqueIdentifier，跳过");
+                }
+                return;
+            }
+
+            // 本地正在驾驶的 uid：收到别人的 ENT 时不要被对方的旧目标拽着走
+            _localPilotedUids.Add(ui.Id);
+
+            Vector3 pos = t.position;
+            Quaternion rot = t.rotation;
+            _net.Send("ENT", ui.Id,
+                pos.x.ToString("R", CultureInfo.InvariantCulture),
+                pos.y.ToString("R", CultureInfo.InvariantCulture),
+                pos.z.ToString("R", CultureInfo.InvariantCulture),
+                rot.x.ToString("R", CultureInfo.InvariantCulture),
+                rot.y.ToString("R", CultureInfo.InvariantCulture),
+                rot.z.ToString("R", CultureInfo.InvariantCulture),
+                rot.w.ToString("R", CultureInfo.InvariantCulture));
+
+            if (_entDiagCount < 30)
+            {
+                _entDiagCount++;
+                Log.LogInfo("BZM-ENT 发送 " + t.name + " uid=" + ui.Id
+                    + " pos=" + pos.ToString("F1") + " rot=" + rot.eulerAngles.ToString("F0"));
+            }
+        }
+
+        private void OnEnt(NetMessage msg)
+        {
+            if (msg.Args.Length < 9)
+            {
+                return;
+            }
+
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId)
+            {
+                return;
+            }
+
+            string uid = msg.Arg(1);
+            float x, y, z, qx, qy, qz, qw;
+            if (!float.TryParse(msg.Arg(2), NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
+            if (!float.TryParse(msg.Arg(3), NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
+            if (!float.TryParse(msg.Arg(4), NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return;
+            if (!float.TryParse(msg.Arg(5), NumberStyles.Float, CultureInfo.InvariantCulture, out qx)) return;
+            if (!float.TryParse(msg.Arg(6), NumberStyles.Float, CultureInfo.InvariantCulture, out qy)) return;
+            if (!float.TryParse(msg.Arg(7), NumberStyles.Float, CultureInfo.InvariantCulture, out qz)) return;
+            if (!float.TryParse(msg.Arg(8), NumberStyles.Float, CultureInfo.InvariantCulture, out qw)) return;
+
+            UniqueIdentifier ui;
+            if (!UniqueIdentifier.TryGetIdentifier(uid, out ui) || ui == null)
+            {
+                // 对面世界里这个 uid 本地没有（它新建的东西）→ 先记一笔，后续做生成同步
+                if (_entMissing.Add(uid))
+                {
+                    Log.LogInfo("BZM-ENT 本地找不到 uid=" + uid);
+                }
+                return;
+            }
+
+            if (_localPilotedUids.Contains(uid))
+            {
+                return;   // 自己正在开的这辆，不用对方的
+            }
+
+            // 不直接设位置（那样 20Hz 的包看着一格一格跳）。
+            // 跟玩家位置一样：存快照、按时间轴插值（同一个 InterpDelay）。
+            EntTrack tr;
+            if (!_entTracks.TryGetValue(uid, out tr))
+            {
+                tr = new EntTrack();
+                _entTracks[uid] = tr;
+            }
+            tr.T = ui.transform;
+            if (tr.LastRecv > 0)
+            {
+                double di = msg.RecvTime - tr.LastRecv;
+                if (di > 0 && di < 1.0)
+                {
+                    _entStatSum += di;
+                    _entStatN++;
+                    if (di > _entStatMax) _entStatMax = di;
+                }
+            }
+            tr.LastRecv = msg.RecvTime;
+            tr.Samples.Add(new EntSample
+            {
+                Pos = new Vector3(x, y, z),
+                Rot = new Quaternion(qx, qy, qz, qw),
+                Time = msg.RecvTime
+            });
+        }
+
+        /// <summary>每帧按时间轴插值出「InterpDelay 之前」那一刻的载具位姿（跟玩家位置同一套）。</summary>
+        private void UpdateEntitySmoothing()
+        {
+            if (_entTracks.Count == 0)
+            {
+                return;
+            }
+
+            double now = Clock.Elapsed.TotalSeconds;
+            double renderTime = now - InterpDelay;
+
+            List<string> remove = null;
+            foreach (KeyValuePair<string, EntTrack> kv in _entTracks)
+            {
+                EntTrack tr = kv.Value;
+                if (tr.T == null)
+                {
+                    if (remove == null)
+                    {
+                        remove = new List<string>();
+                    }
+                    remove.Add(kv.Key);
+                    continue;
+                }
+
+                if (_localPilotedUids.Contains(kv.Key))
+                {
+                    tr.Samples.Clear();   // 本地玩家自己正在开 → 交给本地
+                    continue;
+                }
+
+                int n = tr.Samples.Count;
+                if (n == 0)
+                {
+                    continue;
+                }
+
+                // 对方 1.5 秒没发新包（下车了）→ 停止接管，交回本地物理
+                if (now - tr.Samples[n - 1].Time > 1.5)
+                {
+                    if (remove == null)
+                    {
+                        remove = new List<string>();
+                    }
+                    remove.Add(kv.Key);
+                    continue;
+                }
+
+                // 丢掉太旧的快照（至少留最新一个）
+                int drop = 0;
+                while (drop < n - 1 && tr.Samples[drop].Time < now - SnapshotLifetime)
+                {
+                    drop++;
+                }
+                if (drop > 0)
+                {
+                    tr.Samples.RemoveRange(0, drop);
+                    n -= drop;
+                }
+
+                Vector3 pos;
+                Quaternion rot;
+                if (renderTime <= tr.Samples[0].Time)
+                {
+                    pos = tr.Samples[0].Pos;
+                    rot = tr.Samples[0].Rot;
+                }
+                else if (renderTime >= tr.Samples[n - 1].Time)
+                {
+                    _entLate++;
+                    pos = tr.Samples[n - 1].Pos;
+                    rot = tr.Samples[n - 1].Rot;
+                }
+                else
+                {
+                    int j = 0;
+                    while (j + 1 < n && renderTime >= tr.Samples[j + 1].Time)
+                    {
+                        j++;
+                    }
+                    EntSample a = tr.Samples[j];
+                    EntSample b = tr.Samples[j + 1];
+                    double span = b.Time - a.Time;
+                    float t = span > 1e-6 ? (float)((renderTime - a.Time) / span) : 1f;
+                    pos = Vector3.Lerp(a.Pos, b.Pos, t);
+                    rot = Quaternion.Slerp(a.Rot, b.Rot, t);
+                }
+
+                tr.T.position = pos;
+                tr.T.rotation = rot;
+            }
+
+            if (remove != null)
+            {
+                for (int i = 0; i < remove.Count; i++)
+                {
+                    _entTracks.Remove(remove[i]);
+                }
+            }
+
+            _entStatTimer += Time.unscaledDeltaTime;
+            if (_entStatTimer >= 5f)
+            {
+                _entStatTimer = 0f;
+                if (_entStatN > 0)
+                {
+                    Log.LogInfo("BZM-ENT-DIAG 到达间隔 avg=" + (_entStatSum / _entStatN * 1000.0).ToString("F1")
+                        + "ms max=" + (_entStatMax * 1000.0).ToString("F0") + "ms n=" + _entStatN
+                        + " 缓冲欠载=" + _entLate + " 车数=" + _entTracks.Count);
+                }
+                _entStatSum = 0;
+                _entStatN = 0;
+                _entStatMax = 0;
+                _entLate = 0;
+            }
+        }
 
         private string _lastHeldTech = "?";
         private readonly Dictionary<int, string> _pendingHand = new Dictionary<int, string>();
@@ -1237,7 +1819,26 @@ namespace BelowZeroMultiplayer
                         }
                         break;
                     case AnimatorControllerParameterType.Bool:
-                        rp.Animator.SetBool(name, val == "1");
+                        bool bv = val == "1";
+                        if (name == "using_tool" || name == "using_tool_alt")
+                        {
+                            Log.LogInfo("BZM-PULSE 收到 " + name + "=" + val);
+                            if (bv)
+                            {
+                                rp.PulseTrueFrame[name] = Time.frameCount;
+                            }
+                            else
+                            {
+                                int tf;
+                                // 同一帧就收到 true→false：先压到下一帧，别让动画器白等
+                                if (rp.PulseTrueFrame.TryGetValue(name, out tf) && tf == Time.frameCount)
+                                {
+                                    if (!rp.DeferredFalse.Contains(name)) rp.DeferredFalse.Add(name);
+                                    break;
+                                }
+                            }
+                        }
+                        rp.Animator.SetBool(name, bv);
                         break;
                 }
             }
