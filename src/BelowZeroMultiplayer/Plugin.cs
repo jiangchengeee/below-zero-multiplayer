@@ -31,7 +31,7 @@ namespace BelowZeroMultiplayer
         // 默认连云服务器；想连本机就改成 127.0.0.1
         private string _serverHost;
         private int _serverPort;
-        private const int SendIntervalMs = 50;           // 20 Hz（每 50ms 发一次）
+        private const int SendIntervalMs = 33;           // 30 Hz（每 33ms 发一次）
 
         // ---------------- 玩家身份 ----------------
         /// <summary>
@@ -157,6 +157,8 @@ namespace BelowZeroMultiplayer
             public Vector3 Smoothed;                                     // 平滑后的本地速度（动画用）
             public bool GotAnim;                                         // 收到过发送者的 ANIM 参数
             public Dictionary<string, AnimatorControllerParameterType> ParamTypes;
+            public string HeldTech;                                      // 对方手里拿的 TechType
+            public GameObject HeldModel;                                 // 对面手里那个模型
             public readonly List<Snapshot> Snapshots = new List<Snapshot>();   // 按时间递增
 
             /// <summary>新到一个样本：放进缓冲，必要时清掉太老的。</summary>
@@ -586,6 +588,13 @@ namespace BelowZeroMultiplayer
                         }
                     }
 
+                    string ph;
+                    if (_pendingHand.TryGetValue(kv.Key, out ph))
+                    {
+                        _pendingHand.Remove(kv.Key);
+                        AttachHeldModel(rp, ph);
+                    }
+
                     if (rp.Animator != null && !rp.GotAnim)
                     {
                         // 还没收到发送者的 ANIM → 先用我们自己算的移动速度（兜底）
@@ -794,6 +803,7 @@ namespace BelowZeroMultiplayer
                 }
                 _remotePlayers.Clear();
                 _pendingAnim.Clear();
+                _pendingHand.Clear();
                 Log.LogInfo("BZM: 切场景，清空远程玩家并销毁 " + n + " 个球（等新包重建）");
             }
 
@@ -870,6 +880,9 @@ namespace BelowZeroMultiplayer
                     case "ANIM":
                         OnAnim(msg);
                         break;
+                    case "HAND":
+                        OnHand(msg);
+                        break;
                     case "WELCOME":
                         break;   // Net 已经处理过了（分配 playerId）
                     default:
@@ -918,7 +931,7 @@ namespace BelowZeroMultiplayer
             }
 
             _animTimer += Time.unscaledDeltaTime;
-            if (_animTimer < 0.05f)
+            if (_animTimer < 0.033f)
             {
                 return;
             }
@@ -927,11 +940,12 @@ namespace BelowZeroMultiplayer
             // 每 2 秒全量重发一次。
             // 接收方在切场景（Main / Essentials / IceCliffs）时会清空 _remotePlayers 重建 →
             // 只靠"增量"的话重建之后只收到那几个变了的参数（其余全丢）→ 就会显示成残缺的姿势。
-            _animFullTimer += 0.05f;
+            _animFullTimer += 0.033f;
             if (_animFullTimer >= 2f)
             {
                 _animFullTimer = 0f;
                 _lastAnimSent.Clear();
+                _lastHeldTech = "?";
             }
 
             AnimatorControllerParameter[] ps = a.parameters;
@@ -975,6 +989,110 @@ namespace BelowZeroMultiplayer
             {
                 _net.Send("ANIM", changed.ToArray());
             }
+
+            // 手持道具（TechType）变了 → 发 HAND（让对面把模型换成正确的）
+            string h = GetHeldTech();
+            if (h != _lastHeldTech)
+            {
+                _lastHeldTech = h;
+                _net.Send("HAND", h);
+            }
+        }
+
+        // ---------------- 手持道具模型同步（HAND） ----------------
+
+        private string _lastHeldTech = "?";
+        private readonly Dictionary<int, string> _pendingHand = new Dictionary<int, string>();
+
+        private string GetHeldTech()
+        {
+            try
+            {
+                Inventory inv = Inventory.main;
+                if (inv == null || inv.quickSlots == null) return "";
+                InventoryItem it = inv.quickSlots.heldItem;
+                if (it == null || it.item == null) return "";
+                return CraftData.GetTechType(it.item.gameObject).ToString();
+            }
+            catch { return ""; }
+        }
+
+        private void OnHand(NetMessage msg)
+        {
+            if (msg.Args.Length < 2) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            string tech = msg.Arg(1);
+
+            RemotePlayer rp;
+            if (_remotePlayers.TryGetValue(id, out rp) && rp.Go != null)
+            {
+                AttachHeldModel(rp, tech);
+            }
+            else
+            {
+                _pendingHand[id] = tech;
+            }
+        }
+
+        private void AttachHeldModel(RemotePlayer rp, string tech)
+        {
+            if (rp.HeldTech == tech) return;
+            rp.HeldTech = tech;
+
+            if (rp.HeldModel != null)
+            {
+                Destroy(rp.HeldModel);
+                rp.HeldModel = null;
+            }
+            if (string.IsNullOrEmpty(tech)) return;
+
+            TechType tt;
+            try { tt = (TechType)Enum.Parse(typeof(TechType), tech); }
+            catch { return; }
+
+            UWE.CoroutineHost.StartCoroutine(LoadHeldModel(rp, tt, tech));
+        }
+
+        private System.Collections.IEnumerator LoadHeldModel(RemotePlayer rp, TechType tt, string tech)
+        {
+            TaskResult<GameObject> result = new TaskResult<GameObject>();
+            yield return CraftData.InstantiateFromPrefabAsync(tt, result, false);
+
+            GameObject go = null;
+            try { go = result.Get(); } catch { }
+            if (go == null) yield break;
+            if (rp.HeldTech != tech) { Destroy(go); yield break; }
+
+            try
+            {
+                foreach (Collider c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
+
+                Transform socket = FindHandSocket(rp.Go);
+                if (socket != null)
+                {
+                    ModelPlug plug = go.GetComponent<ModelPlug>();
+                    if (plug != null) ModelPlug.PlugIntoSocket(plug, socket);
+                    else go.transform.SetParent(socket, false);
+                }
+                rp.HeldModel = go;
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("BZM: 手持模型挂接失败: " + e.Message);
+                Destroy(go);
+            }
+        }
+
+        private static Transform FindHandSocket(GameObject clone)
+        {
+            if (Player.main == null || Player.main.socketRightHand == null) return null;
+            string nm = Player.main.socketRightHand.name;
+            foreach (Transform t in clone.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == nm) return t;
+            }
+            return null;
         }
 
         private void OnAnim(NetMessage msg)

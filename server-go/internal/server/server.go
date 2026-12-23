@@ -141,6 +141,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handlePos(c, msg)
 	case proto.TypeAnim:
 		s.handleAnim(c, msg)
+	case proto.TypeHand:
+		s.handleHand(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
@@ -256,6 +258,19 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeAnim, args...)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleHand：手持道具 TechType 的同步，同房间转发。
+func (s *Server) handleHand(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	out := proto.Build(proto.TypeHand, args...)
 	c.Room.Broadcast(out, c.PlayerID)
 }
 

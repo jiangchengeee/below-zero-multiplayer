@@ -29,6 +29,10 @@ const (
 	// 只发"变了的"（delta）；值统一用字符串，接收端按参数类型解析
 	TypeAnim = "ANIM"
 
+	// 手持道具（模型）
+	// 双向: HAND <playerId> <TechType 名字或空>
+	TypeHand = "HAND"
+
 	// 房间
 	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
 	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>
