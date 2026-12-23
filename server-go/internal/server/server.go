@@ -104,6 +104,11 @@ func (s *Server) cleanup(c *hub.Client) {
 	if c.Room != nil {
 		s.leaveRoom(c, "掉线了")
 	}
+	// 还在某个房间排着队就掉线了 → 把那条申请清掉，别留"幽灵申请"
+	if c.PendingRoom != nil {
+		c.PendingRoom.RemovePending(c.PlayerID)
+		c.PendingRoom = nil
+	}
 
 	if c.PlayerID != 0 {
 		s.mu.Lock()
@@ -326,6 +331,7 @@ func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
 			c.SendMessage(proto.Build(proto.TypeError, err.Error()))
 			return
 		}
+		c.PendingRoom = r
 		c.SendMessage(proto.Build(proto.TypeRoomPending, id))
 		r.SendTo(r.HostID, proto.Build(proto.TypeRoomApply, strconv.Itoa(c.PlayerID), c.Name))
 		log.Printf("[申请] %s 申请加入 %q", c.Name, id)
@@ -364,6 +370,13 @@ func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 		return
 	}
 
+	// 这个人可能早就掉线了（申请还留着）—— 别把幽灵加进房间
+	if cl, ok := s.clientOf(p.PlayerID); !ok || cl == nil {
+		c.SendMessage(proto.Build(proto.TypeError, p.Name+" 已经掉线了"))
+		r.RemovePending(p.PlayerID)
+		return
+	}
+
 	if err := r.AddMember(p.PlayerID, p.Name, p.Sender, false); err != nil {
 		p.Sender.SendMessage(proto.Build(proto.TypeError, err.Error()))
 		return
@@ -372,6 +385,7 @@ func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 	// 让被批准的那个人知道自己进去了
 	if cl, ok := s.clientOf(p.PlayerID); ok {
 		cl.Room = r
+		cl.PendingRoom = nil
 	}
 	p.Sender.SendMessage(joinedLine(r, p.PlayerID))
 	r.Broadcast(proto.Build(proto.TypeRoomMember, strconv.Itoa(p.PlayerID), p.Name), p.PlayerID)

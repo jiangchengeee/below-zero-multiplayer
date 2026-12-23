@@ -193,6 +193,17 @@ func (r *Room) TakePending(playerID int) (*Pending, error) {
 	return p, nil
 }
 
+// RemovePending 把一条申请从队列里拿掉（申请人掉线时用）。
+func (r *Room) RemovePending(playerID int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.pending[playerID]
+	if ok {
+		delete(r.pending, playerID)
+	}
+	return ok
+}
+
 // PendingList 申请队列快照。
 func (r *Room) PendingList() []Pending {
 	r.mu.RLock()

@@ -31,6 +31,10 @@ type Client struct {
 	// ---- 当前所在房间（nil = 不在任何房间）----
 	// 只是记着"你在哪个房间"；房间内部的逻辑归 room 包管。
 	Room *room.Room
+
+	// ---- 正在哪个房间"排队申请"（还没被批准）----
+	// 掉线时要用它把申请从队列里清掉，不然会留下一条"幽灵申请"。
+	PendingRoom *room.Room
 }
 
 // SendMessage 实现 room.Sender：给这个客户端推一条消息。

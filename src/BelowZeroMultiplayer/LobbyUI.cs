@@ -694,6 +694,11 @@ namespace BelowZeroMultiplayer
 
                 case "ERROR":
                     _hint.text = msg.Arg(0);
+                    // 出错了就重拉一次房间信息（清掉可能残留的申请行）
+                    if (InRoom)
+                    {
+                        RequestRoomInfo();
+                    }
                     break;
 
                 default:
