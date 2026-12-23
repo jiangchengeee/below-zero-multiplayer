@@ -66,14 +66,26 @@ func Build(typ string, args ...string) []byte {
 }
 
 // Parse 把一行（不含结尾换行）解析成 Message。
+//
+// 注意：这里用 strings.Split 而不是 strings.Fields —— 差别很关键。
+//
+//	Fields 会把连续空格"折叠"掉，
+//	于是**空参数会凭空消失**。
+//	比如房间名是空字符串时发出来是 "ROOM_CREATE test  4 open 1"（两个空格），
+//	Fields 切出来是 [ROOM_CREATE, test, 4, open, 1] —— 位置全错，
+//	服务器去解析"人数上限"那个位置，拿到的是别的东西。
+//
+//	Split 保留空字段：[ROOM_CREATE, test, "", 4, open, 1] —— 位置是对的。
+//
+// 代价是不接受"多余空格"，但这两端都是我们自己生成的、永远是单空格。
 func Parse(line string) (Message, error) {
-	fields := strings.Fields(line)
-	if len(fields) == 0 {
+	if line == "" {
 		return Message{}, fmt.Errorf("空消息")
 	}
 
-	m := Message{Type: fields[0], Args: make([]string, 0, len(fields)-1)}
-	for _, f := range fields[1:] {
+	parts := strings.Split(line, " ")
+	m := Message{Type: parts[0], Args: make([]string, 0, len(parts)-1)}
+	for _, f := range parts[1:] {
 		a, err := url.PathUnescape(f)
 		if err != nil {
 			a = f // 解不开就原样保留，不因为一个坏字段丢掉整条消息

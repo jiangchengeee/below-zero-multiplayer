@@ -55,6 +55,7 @@ namespace BelowZeroMultiplayer
         private InputField _searchInput;
         private InputField _createIdInput;
         private InputField _createNameInput;
+        private Text _createSummary;
 
         // ---- 状态 ----
         private bool _isOpen;
@@ -229,33 +230,52 @@ namespace BelowZeroMultiplayer
             MakeText(_createPage.transform, "人数上限", 20, TextAnchor.MiddleRight,
                 new Vector2(-260f, y), new Vector2(160f, 44f));
             MakeButton(_createPage.transform, "2 人", new Vector2(20f, y), new Vector2(100f, 44f),
-                () => { _createMax = 2; });
+                () => { _createMax = 2; RefreshCreateSummary(); });
             MakeButton(_createPage.transform, "3 人", new Vector2(140f, y), new Vector2(100f, 44f),
-                () => { _createMax = 3; });
+                () => { _createMax = 3; RefreshCreateSummary(); });
             MakeButton(_createPage.transform, "4 人", new Vector2(260f, y), new Vector2(100f, 44f),
-                () => { _createMax = 4; });
+                () => { _createMax = 4; RefreshCreateSummary(); });
 
             y -= 70f;
             MakeText(_createPage.transform, "加入方式", 20, TextAnchor.MiddleRight,
                 new Vector2(-260f, y), new Vector2(160f, 44f));
             MakeButton(_createPage.transform, "直接加入", new Vector2(20f, y), new Vector2(160f, 44f),
-                () => { _createApply = false; });
+                () => { _createApply = false; RefreshCreateSummary(); });
             MakeButton(_createPage.transform, "申请加入", new Vector2(210f, y), new Vector2(160f, 44f),
-                () => { _createApply = true; });
+                () => { _createApply = true; RefreshCreateSummary(); });
 
             y -= 70f;
             MakeText(_createPage.transform, "是否公开", 20, TextAnchor.MiddleRight,
                 new Vector2(-260f, y), new Vector2(160f, 44f));
             MakeButton(_createPage.transform, "公开", new Vector2(20f, y), new Vector2(160f, 44f),
-                () => { _createPublic = true; });
+                () => { _createPublic = true; RefreshCreateSummary(); });
             MakeButton(_createPage.transform, "不公开", new Vector2(210f, y), new Vector2(160f, 44f),
-                () => { _createPublic = false; });
+                () => { _createPublic = false; RefreshCreateSummary(); });
 
-            MakeButton(_createPage.transform, "← 返回", new Vector2(-380f, 210f), new Vector2(130f, 44f),
+            MakeButton(_createPage.transform, "← 返回", new Vector2(-400f, 210f), new Vector2(130f, 44f),
                 () => ShowPage(_lobbyPage));
+
+            // 当前选择的回显 —— 点了按钮得让人看见"变了"
+            _createSummary = MakeText(_createPage.transform, "", 20, TextAnchor.MiddleCenter,
+                new Vector2(0f, -170f), new Vector2(880f, 40f));
+            _createSummary.color = new Color(1f, 0.9f, 0.5f, 1f);
+            RefreshCreateSummary();
 
             MakeButton(_createPage.transform, "开始创建", new Vector2(0f, -240f), new Vector2(260f, 56f),
                 DoCreateRoom);
+        }
+
+        /// <summary>把"当前选了什么"写在界面上（不然点按钮没反馈）。</summary>
+        private void RefreshCreateSummary()
+        {
+            if (_createSummary == null)
+            {
+                return;
+            }
+            _createSummary.text = string.Format("当前：{0} 人  ·  {1}  ·  {2}",
+                _createMax,
+                _createApply ? "申请加入" : "直接加入",
+                _createPublic ? "公开" : "不公开");
         }
 
         // ================= 页面切换 =================
