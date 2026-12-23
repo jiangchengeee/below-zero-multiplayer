@@ -33,6 +33,7 @@ namespace BelowZeroMultiplayer
         // ---- 房间页控件 ----
         private GameObject _roomPage;
         private Text _roomInfoText;
+        private Text _roomIdText;
         private Text _roomMembersText;
         private Text _pendingLabel;
         private Transform _pendingRoot;
@@ -62,16 +63,20 @@ namespace BelowZeroMultiplayer
 
             // ---- 左边：房间信息 ----
             _roomInfoText = MakeText(_roomPage.transform, "", 22, TextAnchor.MiddleLeft,
-                new Vector2(-250f, 200f), new Vector2(460f, 40f));
-            _roomInfoText.color = UiStyle.Accent;
+                new Vector2(-250f, 202f), new Vector2(460f, 36f));
+
+            // 房间 ID 单独一行、大号亮青 —— 房主要念给朋友听，得一眼看得到
+            _roomIdText = MakeText(_roomPage.transform, "", 24, TextAnchor.MiddleLeft,
+                new Vector2(-250f, 163f), new Vector2(460f, 34f));
+            _roomIdText.color = UiStyle.Accent;
 
             _roomMembersText = MakeText(_roomPage.transform, "", 20, TextAnchor.UpperLeft,
-                new Vector2(-250f, 110f), new Vector2(460f, 150f));
+                new Vector2(-250f, 80f), new Vector2(460f, 116f));
             _roomMembersText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _roomMembersText.verticalOverflow = VerticalWrapMode.Overflow;
 
             _pendingLabel = MakeText(_roomPage.transform, "", 20, TextAnchor.MiddleLeft,
-                new Vector2(-250f, 10f), new Vector2(460f, 30f));
+                new Vector2(-250f, -5f), new Vector2(460f, 28f));
             _pendingLabel.color = UiStyle.Warn;
 
             // 申请队列容器（每行：名字 + 批准 + 拒绝）
@@ -82,7 +87,7 @@ namespace BelowZeroMultiplayer
             prt.anchorMax = new Vector2(0.5f, 0.5f);
             prt.pivot = new Vector2(0.5f, 0.5f);
             prt.anchoredPosition = new Vector2(-250f, -70f);
-            prt.sizeDelta = new Vector2(460f, 140f);
+            prt.sizeDelta = new Vector2(460f, 120f);
 
             VerticalLayoutGroup vlg = pendingRoot.AddComponent<VerticalLayoutGroup>();
             vlg.childControlWidth = true;
@@ -350,6 +355,8 @@ namespace BelowZeroMultiplayer
             if (!InRoom)
             {
                 _roomInfoText.text = "（不在房间里）";
+                if (_roomIdText != null) { _roomIdText.text = ""; }
+                _title.text = "房间";
                 _roomMembersText.text = "";
                 _pendingLabel.text = "";
                 RebuildPending();
@@ -357,8 +364,12 @@ namespace BelowZeroMultiplayer
             }
 
             string name = string.IsNullOrEmpty(_roomName) ? _roomId : _roomName;
-            _roomInfoText.text = string.Format("{0}   ·   房间 ID: {1}   {2}/{3} 人",
-                name, _roomId, _roomCount, _roomMax);
+            _roomInfoText.text = string.Format("{0}   ·   {1}/{2} 人", name, _roomCount, _roomMax);
+            if (_roomIdText != null)
+            {
+                _roomIdText.text = "房间 ID：" + _roomId;
+            }
+            _title.text = "房间 · " + _roomId;
 
             // 成员列表
             System.Text.StringBuilder sb = new System.Text.StringBuilder();

@@ -333,8 +333,12 @@ namespace BelowZeroMultiplayer
 
             // 房间 ID 由服务器分配（建好之后显示出来），这里只让玩家起名字
             MakeLabel(_createPage.transform, "房间名", new Vector2(-260f, y));
-            _createNameInput = MakeInput(_createPage.transform, "不填就用房间 ID 当名字",
+            _createNameInput = MakeInput(_createPage.transform, "默认为房间 ID",
                 new Vector2(120f, y), new Vector2(480f, 44f));
+
+            Text idNote = MakeText(_createPage.transform, "房间 ID 由服务器自动分配 · 建好后显示在房间页里",
+                16, TextAnchor.MiddleCenter, new Vector2(0f, -196f), new Vector2(880f, 26f));
+            idNote.color = UiStyle.TextDim;
 
             y -= 70f;
             MakeLabel(_createPage.transform, "人数上限", new Vector2(-260f, y));
