@@ -45,6 +45,14 @@ const (
 	// 基地被拆空删掉：双向: BASEGONE <playerId> <key>
 	TypeBaseGone = "BASEGONE"
 
+	// 半成品（未完成建造）ghost 快照：双向: GHOST <playerId> <key> <techType> <amount> <pos...> <targetBaseKey> <ghostB64> <ghostBaseB64>
+	TypeGhost = "GHOST"
+	// 半成品没了（造完/拆掉）：双向: GHOSTGONE <playerId> <key>
+	TypeGhostGone = "GHOSTGONE"
+
+	// “正在建造”心跳：S→C: BUILDING <playerId>（C→S 无参数）
+	TypeBuilding = "BUILDING"
+
 	// 房间
 	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
 	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>

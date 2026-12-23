@@ -151,6 +151,12 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
 		s.handleBaseGone(c, msg)
+	case proto.TypeGhost:
+		s.handleGhost(c, msg)
+	case proto.TypeGhostGone:
+		s.handleGhostGone(c, msg)
+	case proto.TypeBuilding:
+		s.handleBuilding(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
@@ -305,6 +311,40 @@ func (s *Server) handleBaseGone(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeBaseGone, args...)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleBuilding：“正在建造”心跳。C→S 无参数 → 转发 S→C: BUILDING <playerId>。
+func (s *Server) handleBuilding(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil {
+		return
+	}
+	out := proto.Build(proto.TypeBuilding, strconv.Itoa(c.PlayerID))
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleGhost：半成品（未完成建造）ghost 快照。同房间转发。
+// 注意不能用 handleBase —— 它把转发的 type 写死成 TypeBase 了（会把 GHOST 变成 14 个参数的 BASE）。
+func (s *Server) handleGhost(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	out := proto.Build(proto.TypeGhost, args...)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleGhostGone：半成品没了（造完/拆掉）。同房间转发。
+func (s *Server) handleGhostGone(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	out := proto.Build(proto.TypeGhostGone, args...)
 	c.Room.Broadcast(out, c.PlayerID)
 }
 

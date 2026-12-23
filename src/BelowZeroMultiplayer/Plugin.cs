@@ -255,6 +255,7 @@ namespace BelowZeroMultiplayer
 
         private void Awake()
         {
+            _instance = this;
             Log = Logger;
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
 
@@ -471,6 +472,41 @@ namespace BelowZeroMultiplayer
         public static readonly System.Collections.Concurrent.ConcurrentQueue<string> TriggerQueue =
             new System.Collections.Concurrent.ConcurrentQueue<string>();
 
+        // ---------------- “同一时间只有一个人建造”的锁 ----------------
+        // 本地 Construct 成功推进 → LocalBuildPulse 时间戳；每 0.5 秒广播 BUILDING。
+        // 收到别人的 BUILDING → OtherBuildAt/OtherBuildPid（1.5 秒有效）。
+        // 规则：对方在建造 且 对方 playerId 更小（低 id 优先）→ 禁止本地建造枪输入。
+        private static Plugin _instance;
+        public static float LocalBuildPulse = -999f;
+        public static float OtherBuildAt = -999f;
+        public static int OtherBuildPid;
+        private float _buildSendAt;
+
+        public static bool AllowBuilderInput()
+        {
+            int my = _instance != null && _instance._net != null ? _instance._net.PlayerId : 0;
+            if (my != 0 && OtherBuildPid != 0 && OtherBuildPid < my
+                && Time.unscaledTime - OtherBuildAt < 1.5f)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        public static void NotifyLocalConstructing()
+        {
+            LocalBuildPulse = Time.unscaledTime;
+        }
+
+        private void OnBuilding(NetMessage msg)
+        {
+            if (msg.Args.Length < 1) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            OtherBuildAt = Time.unscaledTime;
+            OtherBuildPid = id;
+        }
+
         /// <summary>
         /// 只在一帧里为 true 的动画参数：GUIHand.GetUsingTool()/GetAltAttacking() 读的是
         /// “这一帧有没有用工具”，ArmsController 下一帧就把它设回 false。
@@ -505,6 +541,13 @@ namespace BelowZeroMultiplayer
                 _baseLast.Remove(goneKey);
                 if (_net != null) _net.Send("BASEGONE", goneKey);
                 Log.LogInfo("BZM-BASE 拆掉了 → 发送 BASEGONE key=" + goneKey);
+            }
+
+            // 本地正在建造 → 每 0.5 秒广播一次（对面靠这个禁止他自己建造）
+            if (Time.unscaledTime - LocalBuildPulse < 0.5f && Time.unscaledTime >= _buildSendAt)
+            {
+                _buildSendAt = Time.unscaledTime + 0.5f;
+                if (_net != null) _net.Send("BUILDING");
             }
 
             // F9：让游戏自己截个屏（写文件到 /tmp/bzm_shot.png）—— 用来检查对方模型长啥样
@@ -1019,6 +1062,15 @@ namespace BelowZeroMultiplayer
                         break;
                     case "BASEGONE":
                         OnBaseGone(msg);
+                        break;
+                    case "GHOST":
+                        OnGhost(msg);
+                        break;
+                    case "GHOSTGONE":
+                        OnGhostGone(msg);
+                        break;
+                    case "BUILDING":
+                        OnBuilding(msg);
                         break;
                     case "WELCOME":
                         break;   // Net 已经处理过了（分配 playerId）
@@ -1768,6 +1820,7 @@ namespace BelowZeroMultiplayer
             }
 
             DiagGhosts();
+            PollGhostSync();
         }
 
         // 半透明"未完成建造"对象的诊断：看它是什么组件、ghostBase 多大、有没有 UID。
@@ -2028,6 +2081,347 @@ namespace BelowZeroMultiplayer
                 }
             }
             _baseLast.Remove(key);
+        }
+
+        // ---------------- 半成品（未完成建造）ghost 同步 ----------------
+        // GHOST <key> <techType> <amount> <x y z> <qx qy qz qw> <targetBaseKey> <ghostProto b64> <ghostBaseProto b64>
+        // 发送端：用 Resources.FindObjectsOfTypeAll 找未完成的 ConstructableBase（FindObjectsOfType 找不到它）
+        // 接收端：CraftData 实例化同一个 prefab，把 ghostBase 快照 Merge 进去，补齐数组，
+        //         BaseGhost.Place() + ConstructableBase.SetState(false) → 半透明蓝图。
+        private readonly Dictionary<string, ConstructableBase> _ghostLocal = new Dictionary<string, ConstructableBase>();
+        private readonly Dictionary<string, string> _ghostLastArgs = new Dictionary<string, string>();
+        private readonly HashSet<string> _ghostFromRemote = new HashSet<string>();
+        private readonly HashSet<string> _ghostCreating = new HashSet<string>();
+        private readonly Dictionary<string, string[]> _ghostPendingArgs = new Dictionary<string, string[]>();
+
+        private static float PF(string s)
+        {
+            float f;
+            float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out f);
+            return f;
+        }
+
+        private static string GhostKey(ConstructableBase cb)
+        {
+            UniqueIdentifier ui = cb.GetComponent<UniqueIdentifier>();
+            if (ui == null) ui = cb.GetComponentInChildren<UniqueIdentifier>(true);
+            if (ui != null && !string.IsNullOrEmpty(ui.Id)) return ui.Id;
+            Vector3 p = cb.transform.position;
+            return "g:" + Mathf.RoundToInt(p.x) + "," + Mathf.RoundToInt(p.y) + "," + Mathf.RoundToInt(p.z);
+        }
+
+        private static Base FindBaseByKey(string key)
+        {
+            Base[] bases = UnityEngine.Object.FindObjectsOfType<Base>();
+            for (int i = 0; i < bases.Length; i++)
+            {
+                Base b = bases[i];
+                if (b != null && !b.isGhost && BaseKey(b) == key) return b;
+            }
+            return null;
+        }
+
+        private string[] BuildGhostArgs(ConstructableBase cb, BaseGhost bg, string key, out string sig)
+        {
+            Vector3 p = cb.transform.position;
+            Quaternion q = cb.transform.rotation;
+
+            string ghostB64 = "";
+            try
+            {
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    ProtoBuf.Serializer.Serialize(ms, bg);
+                    ghostB64 = Convert.ToBase64String(ms.ToArray());
+                }
+            }
+            catch (Exception e) { Log.LogWarning("BZM-GHOST ghost 序列化失败: " + e.Message); }
+
+            string ghostBaseB64 = "";
+            try
+            {
+                if (bg.GhostBase != null) ghostBaseB64 = Convert.ToBase64String(SerializeBase(bg.GhostBase));
+            }
+            catch (Exception e) { Log.LogWarning("BZM-GHOST ghostBase 序列化失败: " + e.Message); }
+
+            string[] a = new string[13];
+            a[0] = key;
+            a[1] = ((int)cb.techType).ToString(CultureInfo.InvariantCulture);
+            a[2] = cb.constructedAmount.ToString("R", CultureInfo.InvariantCulture);
+            a[3] = p.x.ToString("R", CultureInfo.InvariantCulture);
+            a[4] = p.y.ToString("R", CultureInfo.InvariantCulture);
+            a[5] = p.z.ToString("R", CultureInfo.InvariantCulture);
+            a[6] = q.x.ToString("R", CultureInfo.InvariantCulture);
+            a[7] = q.y.ToString("R", CultureInfo.InvariantCulture);
+            a[8] = q.z.ToString("R", CultureInfo.InvariantCulture);
+            a[9] = q.w.ToString("R", CultureInfo.InvariantCulture);
+            a[10] = bg.TargetBase != null ? BaseKey(bg.TargetBase) : "";
+            a[11] = ghostB64;
+            a[12] = ghostBaseB64;
+            sig = string.Join("|", a);
+            return a;
+        }
+
+        private void PollGhostSync()
+        {
+            if (_net == null) return;
+
+            ConstructableBase[] all = UnityEngine.Resources.FindObjectsOfTypeAll<ConstructableBase>();
+            HashSet<string> seen = new HashSet<string>();
+
+            for (int i = 0; i < all.Length; i++)
+            {
+                ConstructableBase cb = all[i];
+                if (cb == null || cb.constructed) continue;
+                if (cb.gameObject == null || !cb.gameObject.scene.IsValid()) continue;   // 排除 prefab 资产
+
+                string key = GhostKey(cb);
+                seen.Add(key);
+                // 之前这里 “对面建的就不发” —— 但现在要两边都能加资源（进度双向），
+                // 两边都发快照；收到的进度用 max 合并（见 ApplyGhostAmount）。
+
+                BaseGhost bg = cb.GetComponentInChildren<BaseGhost>(true);
+                if (bg == null) continue;
+
+                string sig;
+                string[] args = BuildGhostArgs(cb, bg, key, out sig);
+                string old;
+                bool changed = !_ghostLastArgs.TryGetValue(key, out old) || old != sig;
+                if (changed) _ghostLastArgs[key] = sig;
+
+                // 每次都发：服务器每个连接的发送队列是「满了就丢」（drop），
+                // 一个 GHOST 丢了对面就永远看不到；每 2 秒重发一次兜底。
+                _net.Send("GHOST", args);
+                if (changed)
+                {
+                    Log.LogInfo("BZM-GHOST 发送 key=" + key + " tt=" + cb.techType + " amt="
+                        + cb.constructedAmount.ToString("F2", CultureInfo.InvariantCulture)
+                        + " arglen=" + (args[0].Length + args[11].Length + args[12].Length));
+                }
+            }
+
+            // 之前有、现在没有的 ghost（造好了 / 拆了）→ 通知对面删掉
+            if (_ghostLastArgs.Count > 0)
+            {
+                List<string> gone = null;
+                foreach (KeyValuePair<string, string> kv in _ghostLastArgs)
+                {
+                    if (seen.Contains(kv.Key)) continue;
+                    if (gone == null) gone = new List<string>();
+                    gone.Add(kv.Key);
+                }
+                if (gone != null)
+                {
+                    for (int i = 0; i < gone.Count; i++)
+                    {
+                        _ghostLastArgs.Remove(gone[i]);
+                        _net.Send("GHOSTGONE", gone[i]);
+                        Log.LogInfo("BZM-GHOST 消失 → 发送 GHOSTGONE key=" + gone[i]);
+                    }
+                }
+            }
+        }
+
+        private void OnGhost(NetMessage msg)
+        {
+            Log.LogInfo("BZM-GHOST 收到消息 args=" + msg.Args.Length);
+            if (msg.Args.Length < 14) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+
+            string key = msg.Arg(1);
+
+            ConstructableBase cb;
+            if (!_ghostLocal.TryGetValue(key, out cb) || cb == null)
+            {
+                // 自己放的那个 ghost 不在 _ghostLocal（只记了对面重建的）→ 按 key 找一下
+                cb = FindLocalGhostByKey(key);
+                if (cb != null) _ghostLocal[key] = cb;
+            }
+            if (cb != null)
+            {
+                ApplyGhostAmount(cb, PF(msg.Arg(3)), false);
+                return;
+            }
+
+            if (_ghostCreating.Contains(key))
+            {
+                _ghostPendingArgs[key] = msg.Args;
+                return;
+            }
+
+            _ghostCreating.Add(key);
+            UWE.CoroutineHost.StartCoroutine(CreateGhostCoroutine(key, msg.Args));
+        }
+
+        private static ConstructableBase FindLocalGhostByKey(string key)
+        {
+            ConstructableBase[] all = UnityEngine.Resources.FindObjectsOfTypeAll<ConstructableBase>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                ConstructableBase c = all[i];
+                if (c == null || c.constructed) continue;
+                if (c.gameObject == null || !c.gameObject.scene.IsValid()) continue;
+                if (GhostKey(c) == key) return c;
+            }
+            return null;
+        }
+
+        private void ApplyGhostAmount(ConstructableBase cb, float amt, bool force)
+        {
+            try
+            {
+                // 只升不降：本地正在加资源的时候，对方发来的旧进度（每 2 秒重发）不能把我们打回去！
+                // （之前 0.48 的包每 2 秒把本地涨上去的进度重置回 0.48 → “一直建造造不出来”）
+                if (!force && amt <= cb.constructedAmount + 1e-4f) return;
+
+                cb.constructedAmount = amt;
+                System.Reflection.MethodInfo um = typeof(Constructable).GetMethod("UpdateMaterial",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (um != null) um.Invoke(cb, null);
+            }
+            catch (Exception e) { Log.LogWarning("BZM-GHOST 设进度失败: " + e.Message); }
+        }
+
+        private System.Collections.IEnumerator CreateGhostCoroutine(string key, string[] a)
+        {
+            int ttInt = 0;
+            int.TryParse(a[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out ttInt);
+            TechType tt = (TechType)ttInt;
+
+            TaskResult<GameObject> result = new TaskResult<GameObject>();
+            yield return CraftData.InstantiateFromPrefabAsync(tt, result, false);
+
+            GameObject go = null;
+            try { go = result.Get(); } catch { }
+            _ghostCreating.Remove(key);
+
+            if (go == null)
+            {
+                Log.LogWarning("BZM-GHOST 预制体实例化失败 tt=" + tt);
+                yield break;
+            }
+
+            bool ok = FinishGhostCreation(key, a, go);
+            if (ok)
+            {
+                string[] newer;
+                if (_ghostPendingArgs.TryGetValue(key, out newer))
+                {
+                    _ghostPendingArgs.Remove(key);
+                    ConstructableBase cb;
+                    if (_ghostLocal.TryGetValue(key, out cb) && cb != null)
+                        ApplyGhostAmount(cb, PF(newer[3]), false);
+                }
+            }
+        }
+
+        private bool FinishGhostCreation(string key, string[] a, GameObject go)
+        {
+            try
+            {
+                float amt = PF(a[3]);
+                Vector3 pos = new Vector3(PF(a[4]), PF(a[5]), PF(a[6]));
+                Quaternion rot = new Quaternion(PF(a[7]), PF(a[8]), PF(a[9]), PF(a[10]));
+                string tbKey = a[11] ?? "";
+                byte[] ghostBytes = string.IsNullOrEmpty(a[12]) ? null : Convert.FromBase64String(a[12]);
+                byte[] gbBytes = string.IsNullOrEmpty(a[13]) ? null : Convert.FromBase64String(a[13]);
+                TechType tt = (TechType)int.Parse(a[2], CultureInfo.InvariantCulture);
+
+                go.transform.position = pos;
+                go.transform.rotation = rot;
+
+                ConstructableBase cb = go.GetComponent<ConstructableBase>();
+                BaseGhost bg = cb != null && cb.model != null ? cb.model.GetComponent<BaseGhost>() : null;
+                if (bg == null) bg = go.GetComponentInChildren<BaseGhost>(true);
+                if (cb == null || bg == null)
+                {
+                    Log.LogWarning("BZM-GHOST 实例化出来没有 ConstructableBase/BaseGhost");
+                    Destroy(go);
+                    return false;
+                }
+
+                // 跟 Builder.CreateGhost 一样先 SetupGhost
+                bg.SetupGhost();
+
+                Base gb = bg.GhostBase;
+                if (gb != null && gbBytes != null)
+                {
+                    using (MemoryStream ms = new MemoryStream(gbBytes))
+                    {
+                        ProtoBuf.Serializer.Merge(ms, gb);
+                    }
+                    System.Reflection.BindingFlags flags =
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                    System.Reflection.MethodInfo ma = typeof(Base).GetMethod("AllocateArrays", flags);
+                    System.Reflection.MethodInfo mp = typeof(Base).GetMethod("StorePreviousFaces", flags);
+                    if (ma != null) ma.Invoke(gb, null);
+                    if (mp != null) mp.Invoke(gb, null);
+                    gb.isGhost = true;
+                    gb.isPlaced = true;
+                }
+
+                if (ghostBytes != null)
+                {
+                    using (MemoryStream ms = new MemoryStream(ghostBytes))
+                    {
+                        ProtoBuf.Serializer.Merge(ms, bg);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(tbKey))
+                {
+                    Base tb = FindBaseByKey(tbKey);
+                    if (tb != null)
+                    {
+                        System.Reflection.FieldInfo fi = typeof(BaseGhost).GetField("targetBase",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                        if (fi != null) fi.SetValue(bg, tb);
+                    }
+                }
+
+                bg.Place();
+                cb.SetState(false);
+
+                // 关键：prefab 实例化出来的 UniqueIdentifier.Id 是随机的新 guid；
+                // 不改的话 GhostKey(cb) 跟 sender 的 key 对不上 → 又被当成“自己新放的 ghost”发回去
+                // → 无限复制（日志里出现了上百个 ghost）。把它改回 sender 的 key。
+                UniqueIdentifier gui = cb.GetComponent<UniqueIdentifier>();
+                if (gui == null) gui = cb.GetComponentInChildren<UniqueIdentifier>(true);
+                if (gui != null) gui.Id = key;
+                else Log.LogWarning("BZM-GHOST 重建的 ghost 没找到 UniqueIdentifier");
+
+                ApplyGhostAmount(cb, amt, true);
+
+                _ghostLocal[key] = cb;
+                _ghostFromRemote.Add(key);
+                Log.LogInfo("BZM-GHOST 重建半成品 key=" + key + " tt=" + tt
+                    + " amt=" + amt.ToString("F2", CultureInfo.InvariantCulture));
+                return true;
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("BZM-GHOST 重建失败: " + e);
+                return false;
+            }
+        }
+
+        private void OnGhostGone(NetMessage msg)
+        {
+            if (msg.Args.Length < 2) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            string key = msg.Arg(1);
+            _ghostPendingArgs.Remove(key);
+            ConstructableBase cb;
+            if (_ghostLocal.TryGetValue(key, out cb) && cb != null)
+            {
+                Destroy(cb.gameObject);
+                Log.LogInfo("BZM-GHOST 对面删了半成品 key=" + key);
+            }
+            _ghostLocal.Remove(key);
+            _ghostFromRemote.Remove(key);
+            _ghostLastArgs.Remove(key);
         }
 
         private string _lastHeldTech = "?";
