@@ -13,7 +13,10 @@ import (
 	"io"
 	"log"
 	"math/rand"
+	"net"
+	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,6 +67,10 @@ type Server struct {
 	// 存档传输：roomID → 房主上传的存档（内存里）
 	saveMu sync.Mutex
 	saves  map[string]*roomSave
+
+	// 裸 UDP 的 HandleRaw 跑在 kcp-go 的读协程里，跟每个连接自己的 dispatch 协程并发。
+	// 用一个全局锁把它们串起来（玩家就几个，串行完全够用，也避免 c.PlayerID/c.Room 数据竞争）。
+	dispatchMu sync.Mutex
 }
 
 func New(verbose bool) *Server {
@@ -95,7 +102,9 @@ func (s *Server) HandleConn(conn transport.Conn) {
 			}
 			return
 		}
+		s.dispatchMu.Lock()
 		s.dispatch(c, string(raw))
+		s.dispatchMu.Unlock()
 	}
 }
 
@@ -138,13 +147,13 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 	case proto.TypeRename:
 		s.handleRename(c, msg)
 	case proto.TypePos:
-		s.handlePos(c, msg)
+		s.handlePos(c, msg, 0)
 	case proto.TypeAnim:
-		s.handleAnim(c, msg)
+		s.handleAnim(c, msg, 0)
 	case proto.TypeHand:
-		s.handleHand(c, msg)
+		s.handleHand(c, msg, 0)
 	case proto.TypeAnimTrig:
-		s.handleAnim(c, msg)
+		s.handleAnim(c, msg, 0)
 	case proto.TypeEnt:
 		s.handleEnt(c, msg)
 	case proto.TypeBase:
@@ -241,13 +250,79 @@ func (s *Server) handleRename(c *hub.Client, msg proto.Message) {
 	}
 }
 
+// ---------------- 不可靠通道（裸 UDP） ----------------
+
+// sendLossy 把一条“状态类”消息（POS/ANIM/HAND）发给同房间其他人：
+//   - UDP/KCP 连接 → 裸 UDP 数据报 «U <seq> <原消息行>»（不重传、不保序）
+//   - TCP 连接     → 还走原来的可靠通道（老客户端不受影响）
+func (s *Server) sendLossy(c *hub.Client, seq uint32, out []byte) {
+	head := "U " + strconv.FormatUint(uint64(seq), 10) + " "
+	for _, m := range c.Room.Members() {
+		if m.PlayerID == c.PlayerID {
+			continue
+		}
+		if mc, ok := m.Sender.(*hub.Client); ok {
+			if rc, ok2 := mc.Conn.(transport.RawConn); ok2 {
+				datagram := make([]byte, len(head)+len(out))
+				copy(datagram, head)
+				copy(datagram[len(head):], out)
+				_ = rc.WriteRaw(datagram)
+				continue
+			}
+		}
+		m.Sender.SendMessage(out)
+	}
+}
+
+// HandleRaw 处理一条客户端发来的裸 UDP 数据报。
+// 数据报格式: "U <seq> <TYPE> <args...>"（args 和 TCP 消息一样是 URL 编码的）。
+// 发送者身份用“源地址 → 连接”的映射（同一个 UDP socket，KCP 会话的 RemoteAddr 就是它），
+// **不是**包里的 playerId。
+func (s *Server) HandleRaw(addr net.Addr, data []byte) {
+	parts := strings.Split(string(data), " ")
+	if len(parts) < 4 || parts[0] != "U" {
+		return
+	}
+	seq, err := strconv.ParseUint(parts[1], 10, 32)
+	if err != nil {
+		return
+	}
+	typ := parts[2]
+	args := make([]string, len(parts)-3)
+	for i, a := range parts[3:] {
+		if d, e := url.PathUnescape(a); e == nil {
+			args[i] = d
+		} else {
+			args[i] = a
+		}
+	}
+
+	s.dispatchMu.Lock()
+	defer s.dispatchMu.Unlock()
+
+	c := s.hub.ByRemoteAddr(addr.String())
+	if c == nil || c.PlayerID == 0 || c.Room == nil {
+		return
+	}
+
+	msg := proto.Message{Type: typ, Args: args}
+	switch typ {
+	case proto.TypePos:
+		s.handlePos(c, msg, uint32(seq))
+	case proto.TypeAnim:
+		s.handleAnim(c, msg, uint32(seq))
+	case proto.TypeHand:
+		s.handleHand(c, msg, uint32(seq))
+	}
+}
+
 // ---------------- 位置 ----------------
 
 // handlePos：位置只在"同一个房间"里同步。
 //
 // 注意 payload 里的 playerId 一律用服务器记的，不信任客户端发来的 ——
 // 否则谁都能冒充别人发位置。
-func (s *Server) handlePos(c *hub.Client, msg proto.Message) {
+func (s *Server) handlePos(c *hub.Client, msg proto.Message, seq uint32) {
 	if c.PlayerID == 0 || c.Room == nil {
 		return
 	}
@@ -256,12 +331,16 @@ func (s *Server) handlePos(c *hub.Client, msg proto.Message) {
 	yaw := msg.Arg(4)
 	out := proto.Build(proto.TypePos,
 		strconv.Itoa(c.PlayerID), msg.Arg(1), msg.Arg(2), msg.Arg(3), yaw)
+	if seq != 0 {
+		s.sendLossy(c, seq, out)
+		return
+	}
 	c.Room.Broadcast(out, c.PlayerID)
 }
 
 // handleAnim：动画参数同步。跟位置一样只在"同一个房间"里转发，
 // 并且 playerId 一律用服务器记的那个（防止冒充）。
-func (s *Server) handleAnim(c *hub.Client, msg proto.Message) {
+func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 	// 注意：ANIM 也可以只有 1 个参数 —— 例如客户端每帧检测到的瞬时布尔脉冲
 	// （using_tool=1，挥刀/用工具那一帧）。之前这里写 < 2，单参数消息直接被丢掉，
 	// 所以对面的挥刀动画永远触发不了。
@@ -275,6 +354,10 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeAnim, args...)
+	if seq != 0 {
+		s.sendLossy(c, seq, out)
+		return
+	}
 	c.Room.Broadcast(out, c.PlayerID)
 }
 
@@ -349,7 +432,7 @@ func (s *Server) handleGhostGone(c *hub.Client, msg proto.Message) {
 }
 
 // handleHand：手持道具 TechType 的同步，同房间转发。
-func (s *Server) handleHand(c *hub.Client, msg proto.Message) {
+func (s *Server) handleHand(c *hub.Client, msg proto.Message, seq uint32) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
 		return
 	}
@@ -358,6 +441,10 @@ func (s *Server) handleHand(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeHand, args...)
+	if seq != 0 {
+		s.sendLossy(c, seq, out)
+		return
+	}
 	c.Room.Broadcast(out, c.PlayerID)
 }
 

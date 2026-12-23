@@ -98,6 +98,19 @@ func (h *Hub) Remove(c *Client) {
 	c.Conn.Close()
 }
 
+// ByRemoteAddr 按底层连接的对端地址找客户端。
+// 裸 UDP 数据报就是靠它（同一个 socket → 同一个源地址）找到发送者的。
+func (h *Hub) ByRemoteAddr(addr string) *Client {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for c := range h.clients {
+		if c.Conn != nil && c.Conn.RemoteAddr() != nil && c.Conn.RemoteAddr().String() == addr {
+			return c
+		}
+	}
+	return nil
+}
+
 // Broadcast 把 msg 发给除 from 以外的所有客户端（全局广播，不区分房间）。
 func (h *Hub) Broadcast(from *Client, msg []byte) {
 	h.mu.RLock()

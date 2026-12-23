@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -95,7 +97,18 @@ namespace BelowZeroMultiplayer
         /// <summary>朝向来源（度）。返回 0 就朝北。</summary>
         public Func<float> GetYaw;
 
+        // "tcp" = 原来的 TCP 一条长连接；"kcp" = UDP（KCP 可靠通道 + 裸 UDP 不可靠通道）
+        public string Transport = "tcp";
+
         // ---- 状态 ----
+        private volatile bool _kcpMode;
+        private Socket _kcpSocket;
+        private kcp2k.Kcp _kcp;
+        private long _unrelSeq;
+        private readonly Dictionary<int, uint> _rawLastSeq = new Dictionary<int, uint>();
+        private readonly StringBuilder _kcpLineBuf = new StringBuilder();
+        private readonly System.Random _rng = new System.Random();
+
         private readonly ConcurrentQueue<NetMessage> _inbox = new ConcurrentQueue<NetMessage>();
         private readonly object _writeLock = new object();
 
@@ -116,7 +129,9 @@ namespace BelowZeroMultiplayer
         public void Start()
         {
             _running = true;
-            _recvThread = new Thread(RecvLoop) { IsBackground = true, Name = "BZM-Net" };
+            _kcpMode = Transport == "kcp";
+            _recvThread = new Thread(_kcpMode ? (ThreadStart)KcpLoop : RecvLoop)
+                { IsBackground = true, Name = _kcpMode ? "BZM-Kcp" : "BZM-Net" };
             _recvThread.Start();
             _sendThread = new Thread(SendLoop) { IsBackground = true, Name = "BZM-Send" };
             _sendThread.Start();
@@ -137,17 +152,14 @@ namespace BelowZeroMultiplayer
         /// <summary>发一条消息（参数自动 URL 编码；调用方不用关心换行）。</summary>
         public void Send(string type, params string[] args)
         {
-            StringBuilder sb = new StringBuilder(type);
-            if (args != null)
+            if (_kcpMode)
             {
-                for (int i = 0; i < args.Length; i++)
-                {
-                    sb.Append(' ');
-                    sb.Append(Uri.EscapeDataString(args[i] ?? ""));
-                }
+                if (IsUnreliableType(type)) { SendUnreliable(type, args); return; }
+                SendReliable(type, args);
+                return;
             }
-            sb.Append('\n');
-            byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
+
+            byte[] bytes = Encoding.UTF8.GetBytes(BuildLine(type, args));
 
             lock (_writeLock)
             {
@@ -163,6 +175,63 @@ namespace BelowZeroMultiplayer
                     // 写失败 = 连接断了，接收线程会处理重连
                 }
             }
+        }
+
+        /// <summary>不可靠通道只管这三种“状态”：丢了等下一个包就行。</summary>
+        private static bool IsUnreliableType(string type)
+        {
+            return type == "POS" || type == "ANIM" || type == "HAND";
+        }
+
+        private static string BuildLine(string type, string[] args)
+        {
+            StringBuilder sb = new StringBuilder(type);
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    sb.Append(' ');
+                    sb.Append(Uri.EscapeDataString(args[i] ?? ""));
+                }
+            }
+            sb.Append('\n');
+            return sb.ToString();
+        }
+
+        /// <summary>强制走可靠通道（KCP）。一次性的东西（比如 using_tool 那一帧的脉冲）不能丢。</summary>
+        public void SendReliable(string type, params string[] args)
+        {
+            if (!_kcpMode) { Send(type, args); return; }
+            SendReliableCore(BuildLine(type, args));
+        }
+
+        private void SendReliableCore(string line)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(line);
+            lock (_writeLock)
+            {
+                try { if (_kcp != null) _kcp.Send(bytes, 0, bytes.Length); }
+                catch { }
+            }
+        }
+
+        /// <summary>裸 UDP 不可靠发送：U &lt;seq&gt; &lt;type&gt; &lt;args...&gt;</summary>
+        private void SendUnreliable(string type, string[] args)
+        {
+            Socket s = _kcpSocket;
+            if (s == null) return;
+            string line = BuildLine(type, args);
+            line = line.Substring(0, line.Length - 1);   // 数据报不要结尾的 \n
+            uint seq = (uint)Interlocked.Increment(ref _unrelSeq);
+            byte[] bytes = Encoding.UTF8.GetBytes("U " + seq.ToString(CultureInfo.InvariantCulture) + " " + line);
+
+            // 规则 7：不可靠数据报 ≤ 1200 字节。超了（比如 ANIM 的 2 秒全量重发）就走可靠通道。
+            if (bytes.Length > 1200)
+            {
+                SendReliableCore(line + "\n");
+                return;
+            }
+            try { s.Send(bytes); } catch { }
         }
 
         // ---------------- 连接 + 接收 ----------------
@@ -196,13 +265,7 @@ namespace BelowZeroMultiplayer
                             string line;
                             while (_running && (line = reader.ReadLine()) != null)
                             {
-                                NetMessage m = NetMessage.Parse(line);
-                                if (m.Type == "WELCOME")
-                                {
-                                    _playerId = m.IntArg(0);
-                                    Plugin.Log.LogInfo($"BZM: 服务器分配了 playerId = {PlayerId}（名字: {PlayerName}）");
-                                }
-                                _inbox.Enqueue(m);
+                                HandleIncomingLine(line);
                             }
                         }
                     }
@@ -228,6 +291,168 @@ namespace BelowZeroMultiplayer
                 {
                     Thread.Sleep(2000);   // 2 秒后重连
                 }
+            }
+        }
+
+        // ---------------- KCP 传输（UDP 可靠 + 裸 UDP 不可靠） ----------------
+
+        private void HandleIncomingLine(string line)
+        {
+            NetMessage m = NetMessage.Parse(line);
+            if (m.Type == "WELCOME")
+            {
+                _playerId = m.IntArg(0);
+                Plugin.Log.LogInfo($"BZM: 服务器分配了 playerId = {PlayerId}（名字: {PlayerName}）");
+            }
+            _inbox.Enqueue(m);
+        }
+
+        private void KcpOutput(byte[] buffer, int size)
+        {
+            try { _kcpSocket?.Send(buffer, 0, size, SocketFlags.None); } catch { }
+        }
+
+        private void DrainKcpLines()
+        {
+            while (true)
+            {
+                string s = _kcpLineBuf.ToString();
+                int nl = s.IndexOf('\n');
+                if (nl < 0) break;
+                string line = s.Substring(0, nl).TrimEnd('\r');
+                _kcpLineBuf.Remove(0, nl + 1);
+                HandleIncomingLine(line);
+            }
+        }
+
+        /// <summary>收到一条裸 UDP 不可靠包：U &lt;seq&gt; &lt;TYPE&gt; &lt;playerId&gt; &lt;args...&gt;。</summary>
+        private void HandleRawDatagram(byte[] data, int n)
+        {
+            string s = Encoding.UTF8.GetString(data, 1, n - 1);
+            string[] parts = s.Split(' ');
+            if (parts.Length < 4) return;
+
+            uint seq;
+            if (!uint.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out seq)) return;
+
+            int senderId;
+            if (!int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out senderId)) return;
+            if (senderId == 0 || senderId == _playerId) return;
+
+            // 规则 5：每个 sender 维护 lastSeq；seq <= lastSeq 的旧包/重复包直接丢
+            uint last;
+            if (_rawLastSeq.TryGetValue(senderId, out last) && seq <= last) return;
+            _rawLastSeq[senderId] = seq;
+
+            NetMessage m = new NetMessage();
+            m.RecvTime = Plugin.Clock.Elapsed.TotalSeconds;
+            m.Type = parts[2];
+            m.Args = new string[parts.Length - 3];
+            for (int i = 3; i < parts.Length; i++)
+            {
+                try { m.Args[i - 3] = Uri.UnescapeDataString(parts[i]); }
+                catch { m.Args[i - 3] = parts[i]; }
+            }
+            _inbox.Enqueue(m);
+        }
+
+        private void KcpLoop()
+        {
+            while (_running)
+            {
+                Socket sock = null;
+                try
+                {
+                    IPAddress ip = null;
+                    foreach (IPAddress a in Dns.GetHostAddresses(Host))
+                    {
+                        if (a.AddressFamily == AddressFamily.InterNetwork) { ip = a; break; }
+                    }
+                    if (ip == null) throw new Exception("解析不到 IPv4 地址: " + Host);
+                    IPEndPoint ep = new IPEndPoint(ip, Port);
+
+                    sock = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                    sock.Connect(ep);
+                    _kcpSocket = sock;
+
+                    uint conv = (uint)_rng.Next(1, int.MaxValue);
+                    if ((conv & 0xFF) == 0xF7) conv ^= 0x100;   // 别和裸包的 rawMagic 撞
+
+                    kcp2k.Kcp k = new kcp2k.Kcp(conv, KcpOutput);
+                    k.SetNoDelay(1, 10, 2, true);   // interval 10ms / fastresend 2 / nodelay 1 / nocwnd
+                    k.SetWindowSize(128, 128);
+                    _kcp = k;
+
+                    _connected = true;
+                    _playerId = 0;
+                    _kcpLineBuf.Length = 0;
+                    Plugin.Log.LogInfo("BZM: KCP 连接 " + Host + ":" + Port + " conv=" + conv);
+
+                    SendReliable("HELLO", PlayerName);
+
+                    byte[] dbuf = new byte[4096];
+                    byte[] rbuf = new byte[65536];
+                    long lastRecv = Environment.TickCount;
+                    long lastPing = 0;
+
+                    while (_running)
+                    {
+                        if (sock.Available > 0)
+                        {
+                            int n = sock.Receive(dbuf);
+                            if (n > 0)
+                            {
+                                lastRecv = Environment.TickCount;
+                                if (dbuf[0] == 0xF7) HandleRawDatagram(dbuf, n);
+                                else lock (_writeLock) { k.Input(dbuf, 0, n); }
+                            }
+                        }
+
+                        uint now = (uint)Plugin.Clock.ElapsedMilliseconds;
+                        lock (_writeLock)
+                        {
+                            k.Update(now);
+                            k.Flush();
+                        }
+
+                        while (true)
+                        {
+                            int n;
+                            lock (_writeLock) n = k.Receive(rbuf, rbuf.Length);
+                            if (n <= 0) break;
+                            _kcpLineBuf.Append(Encoding.UTF8.GetString(rbuf, 0, n));
+                            DrainKcpLines();
+                        }
+
+                        if (Environment.TickCount - lastPing > 2000)
+                        {
+                            lastPing = Environment.TickCount;
+                            SendReliable("PING");   // 心跳（服务器会忽略；KCP 的 ACK 也算“收到”）
+                        }
+
+                        if (Environment.TickCount - lastRecv > 8000)
+                        {
+                            Plugin.Log.LogWarning("BZM: KCP 8 秒没收到任何包 → 重连");
+                            break;
+                        }
+
+                        Thread.Sleep(2);
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (_running) Plugin.Log.LogWarning("BZM: KCP 连接异常: " + e.Message);
+                }
+                finally
+                {
+                    _connected = false;
+                    _playerId = 0;
+                    _kcp = null;
+                    try { sock?.Close(); } catch { }
+                    _kcpSocket = null;
+                }
+
+                if (_running) Thread.Sleep(2000);
             }
         }
 

@@ -7,13 +7,14 @@
 //	internal/hub        连接管理 + 全局广播
 //	internal/room       房间：成员、上限、申请、房间内广播
 //	internal/proto      协议：消息怎么编、怎么解
-//	internal/transport  怎么收发消息（现在 = TCP，以后可以换成 UDP/KCP）
+//	internal/transport  怎么收发消息（tcp / kcp+udp）
 //
 // 用法：
 //
-//	go run ./cmd/bzm-server                 # 监听 :7888
-//	go run ./cmd/bzm-server -port 9000      # 换端口
-//	go run ./cmd/bzm-server -verbose        # 打印每一条消息
+//	go run ./cmd/bzm-server                 # 默认 both：TCP 7888 + UDP 7888(KCP) 都开
+//	go run ./cmd/bzm-server -net tcp        # 只开 TCP（老客户端）
+//	go run ./cmd/bzm-server -net kcp        # 只开 UDP(KCP + 裸 UDP 不可靠通道)
+//	go run ./cmd/bzm-server -port 9000      # 换端口（TCP 和 UDP 用同一个数字）
 package main
 
 import (
@@ -25,28 +26,45 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
 )
 
-func main() {
-	port := flag.Int("port", 7888, "监听端口")
-	network := flag.String("net", "tcp", "传输方式（目前只有 tcp；以后会有 udp/kcp）")
-	verbose := flag.Bool("verbose", false, "打印每一条收到的消息（调试用，10Hz 会刷屏）")
-	flag.Parse()
-
-	addr := fmt.Sprintf(":%d", *port)
-	ln, err := transport.Listen(*network, addr)
-	if err != nil {
-		log.Fatalf("监听 %s（%s）失败: %v", addr, *network, err)
-	}
-	defer ln.Close()
-
-	log.Printf("BZM 服务器已启动，监听 %s（传输方式 %s）", addr, *network)
-
-	srv := server.New(*verbose)
+func acceptLoop(ln transport.Listener, srv *server.Server, what string) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			log.Printf("accept 失败: %v", err)
+			log.Printf("[%s] accept 失败: %v", what, err)
 			continue
 		}
 		go srv.HandleConn(conn)
 	}
+}
+
+func main() {
+	port := flag.Int("port", 7888, "监听端口（TCP 和 UDP/KCP 用同一个数字）")
+	network := flag.String("net", "both", "传输方式: tcp | kcp | both（both = TCP 7888 + UDP 7888 都开）")
+	verbose := flag.Bool("verbose", false, "打印每一条收到的消息（调试用，10Hz 会刷屏）")
+	flag.Parse()
+
+	addr := fmt.Sprintf(":%d", *port)
+	srv := server.New(*verbose)
+
+	// 双栈：TCP 7888 保留（老客户端 / tcp 配置），同时开 UDP 7888 的 KCP 可靠通道
+	// + 同端口的裸 UDP 不可靠通道（同一个 socket，靠首字节 rawMagic 区分）。
+	if *network == "tcp" || *network == "both" {
+		ln, err := transport.Listen("tcp", addr)
+		if err != nil {
+			log.Fatalf("监听 TCP %s 失败: %v", addr, err)
+		}
+		log.Printf("BZM 服务器: TCP 监听 %s", addr)
+		go acceptLoop(ln, srv, "tcp")
+	}
+	if *network == "kcp" || *network == "both" {
+		ln, err := transport.ListenKCP(addr, srv.HandleRaw)
+		if err != nil {
+			log.Fatalf("监听 UDP/KCP %s 失败: %v", addr, err)
+		}
+		log.Printf("BZM 服务器: UDP/KCP 监听 %s（可靠=KCP，不可靠=裸 UDP 同端口）", addr)
+		go acceptLoop(ln, srv, "kcp")
+	}
+
+	log.Printf("BZM 服务器已启动（传输方式 %s）", *network)
+	select {} // 两个 accept 循环都在自己的 goroutine 里
 }

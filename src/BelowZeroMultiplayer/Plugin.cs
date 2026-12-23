@@ -31,6 +31,7 @@ namespace BelowZeroMultiplayer
         // 现在放在 BepInEx 配置文件里（BepInEx/config/com.jiangchengeee.bzm.cfg）
         // 默认连云服务器；想连本机就改成 127.0.0.1
         private string _serverHost;
+        private string _transport;
         private int _serverPort;
         private const int SendIntervalMs = 33;           // 30 Hz（每 33ms 发一次）
 
@@ -271,7 +272,9 @@ namespace BelowZeroMultiplayer
             _serverHost = Config.Bind("网络", "ServerHost", "8.148.11.139",
                 "联机服务器地址（本地测试改成 127.0.0.1）").Value;
             _serverPort = Config.Bind("网络", "ServerPort", 7888, "联机服务器端口").Value;
-            Log.LogInfo("BZM: 服务器地址 = " + _serverHost + ":" + _serverPort);
+            _transport = Config.Bind("网络", "Transport", "tcp",
+                "传输方式：tcp = 原来的一条 TCP 长连接；kcp = UDP（KCP 可靠通道 + 裸 UDP 不可靠通道，服务器要开 -net both）").Value;
+            Log.LogInfo("BZM: 服务器地址 = " + _serverHost + ":" + _serverPort + " 传输=" + _transport);
 
             string steamName = TryGetSteamName();
             _nameFromSteam = steamName != null;
@@ -979,6 +982,7 @@ namespace BelowZeroMultiplayer
                 Port = _serverPort,
                 PlayerName = _playerName,
                 SendIntervalMs = SendIntervalMs,
+                Transport = _transport,
                 GetPosition = ReadMyPosition,
                 GetYaw = ReadMyYaw
             };
@@ -1136,7 +1140,8 @@ namespace BelowZeroMultiplayer
             {
                 _lastAnimSent[PulseParams[0]] = pv0;
                 _lastAnimSent[PulseParams[1]] = pv1;
-                _net.Send("ANIM",
+                // 一次性的（只有一帧 true）→ 必须走可靠通道，丢了挥刀就没动作
+                _net.SendReliable("ANIM",
                     PulseParams[0] + "=" + pv0,
                     PulseParams[1] + "=" + pv1);
                 if (ch0) Log.LogInfo("BZM-PULSE " + PulseParams[0] + "=" + pv0);
