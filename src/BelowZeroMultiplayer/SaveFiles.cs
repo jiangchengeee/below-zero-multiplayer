@@ -165,6 +165,69 @@ namespace BelowZeroMultiplayer
         }
 
         /// <summary>
+        /// 启动时清掉"临时房间存档"（bzm_*）。
+        /// 玩家自己的 slot* 和另存出来的 saved_* 都不动。
+        /// 返回删了几个。
+        /// </summary>
+        public static int CleanRoomSaves()
+        {
+            int count = 0;
+            try
+            {
+                if (!Directory.Exists(Root))
+                {
+                    return 0;
+                }
+                string[] dirs = Directory.GetDirectories(Root, "bzm_*");
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    try
+                    {
+                        Directory.Delete(dirs[i], true);
+                        count++;
+                    }
+                    catch (Exception e)
+                    {
+                        Plugin.Log.LogWarning("BZM: 清理临时存档失败 " + dirs[i] + ": " + e.Message);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM: 清理临时存档失败: " + e.Message);
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// 把房间的临时存档另存成一个**永久**存档（saved_&lt;房间id&gt;）。
+        /// 玩家主动点"保存到本地"才会调这个。
+        /// 返回新槽位名；失败返回 null。
+        /// </summary>
+        public static string SaveCopy(string roomId)
+        {
+            string from = NewSlotName(roomId);   // bzm_<房间id>
+
+            List<string> paths;
+            List<int> sizes;
+            byte[] blob;
+            if (!ReadSlot(from, out paths, out sizes, out blob))
+            {
+                return null;
+            }
+
+            string name = "saved_" + roomId;
+            int n = 2;
+            while (Directory.Exists(Path.Combine(Root, name)))
+            {
+                name = "saved_" + roomId + "_" + n;
+                n++;
+            }
+
+            return WriteSlot(name, paths, sizes, blob) ? name : null;
+        }
+
+        /// <summary>
         /// 房间对应的存档槽名。
         /// 固定用 bzm_&lt;房间id&gt; —— 同一个房间每次加入都会覆盖它，
         /// 这样你拿到的永远是房主那边的最新世界（不会堆一堆副本）。

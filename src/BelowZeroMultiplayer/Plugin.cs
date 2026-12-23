@@ -241,6 +241,14 @@ namespace BelowZeroMultiplayer
             _playerName = steamName ?? "玩家";
             Log.LogInfo("BZM: 玩家名 = " + _playerName + (_nameFromSteam ? "" : "（Steam 昵称还没拿到，稍后重试）"));
 
+            // 启动时把上次留下的"临时房间存档"清掉（bzm_*）
+            // —— 那是房主存档的副本，用完就扔；想留的玩家要点"保存到本地"另存
+            int cleaned = SaveFiles.CleanRoomSaves();
+            if (cleaned > 0)
+            {
+                Log.LogInfo("BZM: 启动时清理了 " + cleaned + " 个临时房间存档");
+            }
+
             CreateUI();
             StartNetworking();
 

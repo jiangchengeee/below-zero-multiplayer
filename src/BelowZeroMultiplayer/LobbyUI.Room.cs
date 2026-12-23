@@ -34,6 +34,7 @@ namespace BelowZeroMultiplayer
         private GameObject _roomPage;
         private Text _roomInfoText;
         private Text _roomIdText;
+        private Button _saveLocalBtn;
         private Text _roomMembersText;
         private Text _pendingLabel;
         private Transform _pendingRoot;
@@ -103,6 +104,11 @@ namespace BelowZeroMultiplayer
 
             MakeButton(_roomPage.transform, "解散房间", new Vector2(-200f, -270f), new Vector2(160f, 44f),
                 () => { if (Sender != null) Sender("ROOM_DISSOLVE", new string[0]); }, BtnKind.Danger);
+
+            // 只有"加入别人房间"的人才有这份临时存档，才需要这个按钮
+            _saveLocalBtn = MakeButton(_roomPage.transform, "保存到本地", new Vector2(-20f, -270f),
+                new Vector2(170f, 44f), DoSaveLocal);
+            _saveLocalBtn.gameObject.SetActive(false);
 
             // ---- 右边：聊天 ----
             Text chatTitle = MakeText(_roomPage.transform, "聊天", 22, TextAnchor.MiddleLeft,
@@ -400,6 +406,11 @@ namespace BelowZeroMultiplayer
             {
                 _roomIdText.text = "房间 ID：" + _roomId;
             }
+            if (_saveLocalBtn != null)
+            {
+                // 只有"从别人那儿下载来的"存档才需要另存
+                _saveLocalBtn.gameObject.SetActive(_downloadedRoom == _roomId);
+            }
             _title.text = "房间 · " + _roomId;
 
             // 成员列表
@@ -492,6 +503,26 @@ namespace BelowZeroMultiplayer
                 sb.Append(_chatLines[i]).Append('\n');
             }
             _chatText.text = sb.ToString();
+        }
+
+        /// <summary>把房间的临时存档另存一份到自己本地（永久）。</summary>
+        private void DoSaveLocal()
+        {
+            if (string.IsNullOrEmpty(_roomId))
+            {
+                return;
+            }
+
+            string slot = SaveFiles.SaveCopy(_roomId);
+            if (slot == null)
+            {
+                _hint.text = "保存失败（临时存档读不出来）";
+                return;
+            }
+
+            _hint.text = "已另存到本地存档：「" + slot + "」—— 主菜单里能看到它";
+            Toast("已保存为本地存档：" + slot);
+            Plugin.Log.LogInfo("BZM: 临时存档另存为 " + slot);
         }
 
         // ================= 右下角提示 =================
