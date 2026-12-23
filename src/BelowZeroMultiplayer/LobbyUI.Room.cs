@@ -201,7 +201,7 @@ namespace BelowZeroMultiplayer
                     {
                         bool isNew = !_members.ContainsKey(pid);
                         _members[pid] = name;
-                        if (isNew && pid != MyId && !_isOpen && !_infoRefreshing)
+                        if (isNew && pid != MyId && !_infoRefreshing)
                         {
                             Toast(name + " 加入了房间");
                         }
@@ -234,10 +234,7 @@ namespace BelowZeroMultiplayer
                     {
                         _members.Remove(pid);
                     }
-                    if (!_isOpen)
-                    {
-                        Toast(name + " 离开房间");
-                    }
+                    Toast(name + " 离开房间");
                     RefreshRoomPage();
                     break;
                 }
