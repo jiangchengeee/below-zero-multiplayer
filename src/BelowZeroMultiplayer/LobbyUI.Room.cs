@@ -159,7 +159,7 @@ namespace BelowZeroMultiplayer
                 case "ROOM_CREATED":
                     _roomId = msg.Arg(0);
                     _roomName = "";
-                    _hint.text = "房间已创建: " + _roomId;
+                    _hint.text = "房间已创建 · 房间 ID：「" + _roomId + "」—— 把这个 ID 告诉朋友";
                     RequestRoomInfo();
                     break;
 

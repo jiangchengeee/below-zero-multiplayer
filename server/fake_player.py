@@ -82,12 +82,14 @@ m = read_until({"ROOM_JOINED", "ERROR", "ROOM_PENDING"})
 
 if m is not None and m[0] == "ERROR":
     print(f"【假玩家】房间 {ROOM_ID} 不存在，我来建一个…")
-    send("ROOM_CREATE", ROOM_ID, NAME + " 的房间", "4", "open", "1", "")
+    # 房间 id 由服务器分配，这里只给名字
+    send("ROOM_CREATE", NAME + " 的房间", "4", "open", "1", "")
     m = read_until({"ROOM_CREATED", "ERROR"})
     if m is None or m[0] == "ERROR":
         print(f"【假玩家】建房失败: {m}")
         sys.exit(1)
-    print(f"【假玩家】已创建房间 {ROOM_ID}")
+    new_id = m[1]
+    print(f"【假玩家】已创建房间，服务器分配的 ID = {new_id}")
 elif m is not None and m[0] == "ROOM_PENDING":
     print(f"【假玩家】房间 {ROOM_ID} 是申请制，已申请，等房主批准…")
     m = read_until({"ROOM_JOINED"}, timeout=60)

@@ -9,16 +9,41 @@
 package server
 
 import (
+	"fmt"
 	"io"
 	"log"
+	"math/rand"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
 )
+
+// 房间 id 用的字符：去掉了容易看错的 0/O/1/I。
+const roomIDChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+// newRoomID 生成一个没被占用的房间 id（默认 4 位短码，碰撞多了加长）。
+func (s *Server) newRoomID() string {
+	for attempt := 0; attempt < 500; attempt++ {
+		n := 4
+		if attempt >= 200 {
+			n = 6
+		}
+		b := make([]byte, n)
+		for i := 0; i < n; i++ {
+			b[i] = roomIDChars[rand.Intn(len(roomIDChars))]
+		}
+		id := string(b)
+		if _, exists := s.reg.Get(id); !exists {
+			return id
+		}
+	}
+	return fmt.Sprintf("R%d", time.Now().UnixNano()%1000000)
+}
 
 // 房间人数上限的允许范围。
 const (
@@ -179,9 +204,10 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 		return
 	}
 
-	id := msg.Arg(0)
-	name := msg.Arg(1)
-	limit, err := msg.IntArg(2)
+	// 参数：<房间名> <人数上限> <加入方式> <是否公开> <存档名>
+	// 房间 id 由服务器分配（短码），客户端不用给。
+	name := msg.Arg(0)
+	limit, err := msg.IntArg(1)
 	if err != nil {
 		c.SendMessage(proto.Build(proto.TypeError, "人数上限不是数字"))
 		return
@@ -191,14 +217,16 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 		return
 	}
 
-	mode := room.JoinMode(msg.Arg(3))
+	mode := room.JoinMode(msg.Arg(2))
 	if mode != room.JoinOpen && mode != room.JoinApply {
 		mode = room.JoinOpen
 	}
-	public := msg.BoolArg(4)
-	saveName := msg.Arg(5)
+	public := msg.BoolArg(3)
+	saveName := msg.Arg(4)
+
+	id := s.newRoomID()
 	if name == "" {
-		name = id
+		name = id // 没填房间名就用 id 当名字
 	}
 
 	r, err := s.reg.Create(id, name, c.Name, saveName, c.PlayerID, limit, mode, public, c)

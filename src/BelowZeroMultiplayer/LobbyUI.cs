@@ -56,7 +56,6 @@ namespace BelowZeroMultiplayer
         private GameObject _createPage;
         private Transform _roomListRoot;
         private InputField _searchInput;
-        private InputField _createIdInput;
         private InputField _createNameInput;
         private Text _createSummary;
         private readonly List<Button> _maxButtons = new List<Button>();
@@ -332,16 +331,12 @@ namespace BelowZeroMultiplayer
 
             float y = 210f;
 
-            MakeLabel(_createPage.transform, "房间 ID", new Vector2(-260f, y));
-            _createIdInput = MakeInput(_createPage.transform, "别人靠这个找你的房间",
+            // 房间 ID 由服务器分配（建好之后显示出来），这里只让玩家起名字
+            MakeLabel(_createPage.transform, "房间名", new Vector2(-260f, y));
+            _createNameInput = MakeInput(_createPage.transform, "不填就用房间 ID 当名字",
                 new Vector2(120f, y), new Vector2(480f, 44f));
 
             y -= 70f;
-            MakeLabel(_createPage.transform, "房间名", new Vector2(-260f, y));
-            _createNameInput = MakeInput(_createPage.transform, "显示在列表里的名字",
-                new Vector2(120f, y), new Vector2(480f, 44f));
-
-            y -= 80f;
             MakeLabel(_createPage.transform, "人数上限", new Vector2(-260f, y));
             _maxButtons.Clear();
             for (int i = 0; i < 3; i++)
@@ -372,9 +367,9 @@ namespace BelowZeroMultiplayer
                 () => ShowPage(_lobbyPage));
 
             // 当前选择的回显 —— 点了按钮得让人看见"变了"
-            _createSummary = MakeText(_createPage.transform, "", 20, TextAnchor.MiddleCenter,
-                new Vector2(0f, -170f), new Vector2(880f, 40f));
-            _createSummary.color = new Color(1f, 0.9f, 0.5f, 1f);
+            _createSummary = MakeText(_createPage.transform, "", 18, TextAnchor.MiddleCenter,
+                new Vector2(0f, -150f), new Vector2(880f, 40f));
+            _createSummary.color = UiStyle.TextDim;
             RefreshCreateSummary();
 
             MakeButton(_createPage.transform, "开始创建", new Vector2(0f, -240f), new Vector2(260f, 56f),
@@ -628,23 +623,17 @@ namespace BelowZeroMultiplayer
 
         private void DoCreateRoom()
         {
-            string id = _createIdInput != null ? _createIdInput.text.Trim() : "";
             string name = _createNameInput != null ? _createNameInput.text.Trim() : "";
 
-            if (string.IsNullOrEmpty(id))
-            {
-                _hint.text = "房间 ID 不能为空";
-                return;
-            }
             if (Sender == null)
             {
                 return;
             }
 
             _hint.text = "正在创建…";
+            // 房间 id 由服务器分配（不用传）
             Sender("ROOM_CREATE", new[]
             {
-                id,
                 name,
                 _createMax.ToString(),
                 _createApply ? "apply" : "open",
@@ -712,8 +701,8 @@ namespace BelowZeroMultiplayer
             foreach (RoomEntry r in _rooms)
             {
                 RoomEntry captured = r;
-                string label = string.Format("{0}  （{1}/{2}）  {3}  {4}",
-                    r.Name, r.Count, r.Max,
+                string label = string.Format("{0}    {1}    {2}/{3}    {4}    {5}",
+                    r.Id, r.Name, r.Count, r.Max,
                     r.JoinMode == "apply" ? "申请加入" : "直接加入",
                     r.Public ? "公开" : "不公开");
 
