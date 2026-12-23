@@ -182,9 +182,11 @@ namespace BelowZeroMultiplayer
             Image bg = _panel.AddComponent<Image>();
             bg.color = new Color(0f, 0f, 0f, 0.82f);
 
-            // 挂上游戏自己的"界面接管输入"组件：
+            // 挂上游戏自己的"界面接管输入"组件（我们继承了它，见 BzmInputGroup）：
             // Select() 会一次性做完三件事 —— 解锁光标、锁住移动、锁住视角（相机）。
-            _inputGroup = _panel.AddComponent<uGUI_InputGroup>();
+            BzmInputGroup group = _panel.AddComponent<BzmInputGroup>();
+            group.Raycaster = GetComponent<GraphicRaycaster>();   // 用我们 Canvas 的 raycaster
+            _inputGroup = group;
 
             _title = MakeText(_panel.transform, "大厅", 34, TextAnchor.MiddleLeft,
                 new Vector2(-380f, 288f), new Vector2(400f, 50f));
