@@ -428,6 +428,7 @@ namespace BelowZeroMultiplayer
         }
 
         private float _animTimer;
+        private float _animFullTimer;
         private readonly System.Collections.Generic.Dictionary<string, string> _lastAnimSent =
             new System.Collections.Generic.Dictionary<string, string>();
         private readonly System.Collections.Generic.Dictionary<int, List<string>> _pendingAnim =
@@ -792,6 +793,7 @@ namespace BelowZeroMultiplayer
                     }
                 }
                 _remotePlayers.Clear();
+                _pendingAnim.Clear();
                 Log.LogInfo("BZM: 切场景，清空远程玩家并销毁 " + n + " 个球（等新包重建）");
             }
 
@@ -921,6 +923,16 @@ namespace BelowZeroMultiplayer
                 return;
             }
             _animTimer = 0f;
+
+            // 每 2 秒全量重发一次。
+            // 接收方在切场景（Main / Essentials / IceCliffs）时会清空 _remotePlayers 重建 →
+            // 只靠"增量"的话重建之后只收到那几个变了的参数（其余全丢）→ 就会显示成残缺的姿势。
+            _animFullTimer += 0.1f;
+            if (_animFullTimer >= 2f)
+            {
+                _animFullTimer = 0f;
+                _lastAnimSent.Clear();
+            }
 
             AnimatorControllerParameter[] ps = a.parameters;
             List<string> changed = null;
