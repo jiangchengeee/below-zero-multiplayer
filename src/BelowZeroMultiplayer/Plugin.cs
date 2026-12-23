@@ -180,11 +180,36 @@ namespace BelowZeroMultiplayer
         {
             Log = Logger;
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
+            CreateUI();
             StartNetworking();
+        }
+
+        // ---------------- 界面 ----------------
+
+        private LobbyUI _ui;
+
+        private void CreateUI()
+        {
+            // 单独一个 GameObject 装 UI，DontDestroyOnLoad 保证切场景（主菜单→存档）时不销毁
+            GameObject go = new GameObject("BZM_LobbyUI");
+            DontDestroyOnLoad(go);
+            _ui = go.AddComponent<LobbyUI>();
+        }
+
+        /// <summary>Ctrl+R 开关弹窗。R = Room。</summary>
+        private void HandleHotkey()
+        {
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            if (ctrl && Input.GetKeyDown(KeyCode.R))
+            {
+                _ui.Toggle();
+            }
         }
 
         private void Update()
         {
+            HandleHotkey();
+
             // 1) 读自己的位置
             Player player = Player.main;
             if (player != null)
