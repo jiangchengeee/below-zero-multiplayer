@@ -250,9 +250,11 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message) {
 		return
 	}
 
-	args := make([]string, 0, len(msg.Args))
+	// 注意：C→S 的 ANIM **没有** 开头的 playerId 字段（POS 才有）。
+	// 所以这里要把 msg.Args 全部转发，不能从 [1:] 开始 —— 否则第一个参数会被丢掉。
+	args := make([]string, 0, len(msg.Args)+1)
 	args = append(args, strconv.Itoa(c.PlayerID))
-	args = append(args, msg.Args[1:]...)
+	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeAnim, args...)
 	c.Room.Broadcast(out, c.PlayerID)
 }

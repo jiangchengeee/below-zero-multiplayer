@@ -981,7 +981,13 @@ namespace BelowZeroMultiplayer
             RemotePlayer rp;
             if (_remotePlayers.TryGetValue(id, out rp) && rp.Go != null && rp.Animator != null)
             {
+                bool first = !rp.GotAnim;
                 ApplyAnimValues(rp, msg.Args, 1);
+                if (first)
+                {
+                    Log.LogInfo("BZM: 收到 id=" + id + " 的 ANIM 参数 " + (msg.Args.Length - 1)
+                        + " 个 → 用发送者的动画状态");
+                }
             }
             else
             {
