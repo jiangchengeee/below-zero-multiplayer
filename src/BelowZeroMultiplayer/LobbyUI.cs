@@ -117,18 +117,56 @@ namespace BelowZeroMultiplayer
             scaler.matchWidthOrHeight = 0.5f;
 
             gameObject.AddComponent<GraphicRaycaster>();
+        }
 
-            if (EventSystem.current == null)
+        private GameObject _ownEventSystem;
+
+        /// <summary>
+        /// 确保有一个 EventSystem 在用 —— 优先用游戏自己的（FPSInputModule）。
+        ///
+        /// 为什么不能自己建一个长期用着：
+        ///   EventSystem.current 返回的是 m_EventSystems[0]（第一个启用的那个）。
+        ///   我们在启动时建一个的话，它会排在游戏自己的前面 → 两个事件系统同时处理鼠标，
+        ///   你点我们的按钮，另一个还顺带把点传给了游戏菜单（结果点一下开了个新游戏）。
+        /// 所以：只在游戏真的没有 EventSystem 的时候才补一个，有了就把我们那个删掉。
+        /// </summary>
+        private void EnsureEventSystem()
+        {
+            bool gameHasOne = false;
+            EventSystem[] all = FindObjectsOfType<EventSystem>();
+            for (int i = 0; i < all.Length; i++)
             {
-                GameObject es = new GameObject("BZM_EventSystem");
-                es.AddComponent<EventSystem>();
-                es.AddComponent<StandaloneInputModule>();
-                DontDestroyOnLoad(es);
-                if (es.GetComponent<SceneCleanerPreserve>() == null)
+                if (all[i] != null && all[i].gameObject != _ownEventSystem)
                 {
-                    es.AddComponent<SceneCleanerPreserve>();   // 别被 Cleaner 场景删掉
+                    gameHasOne = true;
+                    break;
                 }
             }
+
+            if (gameHasOne)
+            {
+                if (_ownEventSystem != null)
+                {
+                    Destroy(_ownEventSystem);
+                    _ownEventSystem = null;
+                }
+                return;
+            }
+
+            if (EventSystem.current != null)
+            {
+                return;
+            }
+
+            GameObject es = new GameObject("BZM_EventSystem");
+            es.AddComponent<EventSystem>();
+            es.AddComponent<StandaloneInputModule>();
+            DontDestroyOnLoad(es);
+            if (es.GetComponent<SceneCleanerPreserve>() == null)
+            {
+                es.AddComponent<SceneCleanerPreserve>();
+            }
+            _ownEventSystem = es;
         }
 
         private void BuildPanel()
@@ -334,6 +372,8 @@ namespace BelowZeroMultiplayer
 
             if (open)
             {
+                EnsureEventSystem();
+
                 if (FPSInputModule.current != null)
                 {
                     // lockMovement = true：弹窗开着的时候 WASD 不会让玩家游走
