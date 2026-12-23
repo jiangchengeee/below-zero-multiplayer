@@ -336,11 +336,23 @@ namespace BelowZeroMultiplayer
             _createNameInput = MakeInput(_createPage.transform, "默认为房间 ID",
                 new Vector2(120f, y), new Vector2(480f, 44f));
 
-            Text idNote = MakeText(_createPage.transform, "房间 ID 由服务器自动分配 · 建好后显示在房间页里",
-                16, TextAnchor.MiddleCenter, new Vector2(0f, -196f), new Vector2(880f, 26f));
-            idNote.color = UiStyle.TextDim;
+            y -= 66f;
+            MakeLabel(_createPage.transform, "存档", new Vector2(-260f, y));
+            GameObject saveRoot = new GameObject("SaveSlots");
+            saveRoot.transform.SetParent(_createPage.transform, false);
+            RectTransform srt = saveRoot.AddComponent<RectTransform>();
+            srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0.5f, 0.5f);
+            srt.anchoredPosition = new Vector2(120f, y);
+            srt.sizeDelta = new Vector2(480f, 40f);
+            HorizontalLayoutGroup hlg = saveRoot.AddComponent<HorizontalLayoutGroup>();
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = true;
+            hlg.spacing = 8f;
+            _saveSlotRoot = saveRoot.transform;
 
-            y -= 70f;
+            y -= 66f;
             MakeLabel(_createPage.transform, "人数上限", new Vector2(-260f, y));
             _maxButtons.Clear();
             for (int i = 0; i < 3; i++)
@@ -351,7 +363,7 @@ namespace BelowZeroMultiplayer
                     () => { _createMax = n; RefreshCreateSummary(); }));
             }
 
-            y -= 70f;
+            y -= 66f;
             MakeLabel(_createPage.transform, "加入方式", new Vector2(-260f, y));
             _applyButtons.Clear();
             _applyButtons.Add(MakeButton(_createPage.transform, "直接加入", new Vector2(20f, y), new Vector2(160f, 44f),
@@ -359,7 +371,7 @@ namespace BelowZeroMultiplayer
             _applyButtons.Add(MakeButton(_createPage.transform, "申请加入", new Vector2(210f, y), new Vector2(160f, 44f),
                 () => { _createApply = true; RefreshCreateSummary(); }));
 
-            y -= 70f;
+            y -= 66f;
             MakeLabel(_createPage.transform, "是否公开", new Vector2(-260f, y));
             _publicButtons.Clear();
             _publicButtons.Add(MakeButton(_createPage.transform, "公开", new Vector2(20f, y), new Vector2(160f, 44f),
@@ -375,6 +387,10 @@ namespace BelowZeroMultiplayer
                 new Vector2(0f, -150f), new Vector2(880f, 40f));
             _createSummary.color = UiStyle.TextDim;
             RefreshCreateSummary();
+
+            Text idNote = MakeText(_createPage.transform, "房间 ID 由服务器自动分配 · 建好后显示在房间页里",
+                16, TextAnchor.MiddleCenter, new Vector2(0f, -196f), new Vector2(880f, 26f));
+            idNote.color = UiStyle.TextDim;
 
             MakeButton(_createPage.transform, "开始创建", new Vector2(0f, -240f), new Vector2(260f, 56f),
                 DoCreateRoom, BtnKind.Primary);
@@ -451,6 +467,10 @@ namespace BelowZeroMultiplayer
                 _title.text = "大厅";
             }
 
+            if (page == _createPage)
+            {
+                RefreshSaveSlots();   // 每次都重新列一遍本地存档
+            }
             if (page == _roomPage)
             {
                 RefreshRoomPage();
@@ -587,6 +607,7 @@ namespace BelowZeroMultiplayer
 
         private void Update()
         {
+            TickSave();      // 存档传输：上传/下载的每帧进度
             UpdateToast();
 
             if (_roomPageDirty)
@@ -635,14 +656,14 @@ namespace BelowZeroMultiplayer
             }
 
             _hint.text = "正在创建…";
-            // 房间 id 由服务器分配（不用传）
+            // 房间 id 由服务器分配（不用传）；存档名是本地槽位名
             Sender("ROOM_CREATE", new[]
             {
                 name,
                 _createMax.ToString(),
                 _createApply ? "apply" : "open",
                 _createPublic ? "1" : "0",
-                ""   // 存档名暂时留空（等 L1 存档传输）
+                _saveSlot ?? ""
             });
         }
 

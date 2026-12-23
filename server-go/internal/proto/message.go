@@ -46,6 +46,16 @@ const (
 	TypeRoomDissolved = "ROOM_DISSOLVED" // S→C: <原因>
 
 	// 聊天
+	// 存档传输（M4.5）
+	TypeSaveBegin = "SAVE_BEGIN" // C→S: <总字节> <文件数>        仅房主，开始上传
+	TypeSaveFile  = "SAVE_FILE"  // C→S: <相对路径> <大小>        上传清单（每个文件一行）
+	TypeSaveChunk = "SAVE_CHUNK" // C→S: <序号> <base64>          上传的数据块 / S→C 下发同一格式
+	TypeSaveEnd   = "SAVE_END"   // C→S: （无参数）                上传结束
+	TypeSaveReady = "SAVE_READY" // S→C: <总字节> <文件数>        存档就绪（广播给房间成员）
+	TypeSaveReq   = "SAVE_REQ"   // C→S: （无参数）                客户端要清单
+	TypeSaveInfo  = "SAVE_INFO"  // S→C: <总字节> <文件数>
+	TypeSaveGet   = "SAVE_GET"   // C→S: <起始块> <数量>          客户端要一段数据
+
 	TypeChat = "CHAT" // C→S: <文本>   /   S→C: <playerId> <名字> <文本>
 )
 

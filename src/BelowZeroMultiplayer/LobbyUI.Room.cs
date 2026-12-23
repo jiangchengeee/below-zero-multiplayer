@@ -164,8 +164,10 @@ namespace BelowZeroMultiplayer
                 case "ROOM_CREATED":
                     _roomId = msg.Arg(0);
                     _roomName = "";
+                    _roomHostId = MyId;   // 自己就是房主
                     _hint.text = "房间已创建 · 房间 ID：「" + _roomId + "」—— 把这个 ID 告诉朋友";
                     RequestRoomInfo();
+                    StartUpload(_saveSlot);   // 选了存档就开始往服务器传
                     break;
 
                 case "ROOM_JOINED":
@@ -254,6 +256,8 @@ namespace BelowZeroMultiplayer
                 }
 
                 case "ROOM_DISSOLVED":
+                    _downloading = false;
+                    _uploading = false;
                     _roomId = null;
                     _roomName = null;
                     _members.Clear();
@@ -261,6 +265,26 @@ namespace BelowZeroMultiplayer
                     _chatLines.Clear();
                     RefreshRoomPage();
                     Toast("房间已关闭: " + msg.Arg(0));
+                    break;
+
+                case "SAVE_READY":
+                    // 存档传好了。房主自己不用下，其他人自动下
+                    if (MyId != _roomHostId && _downloadedRoom != _roomId)
+                    {
+                        StartDownload();
+                    }
+                    break;
+
+                case "SAVE_INFO":
+                    OnSaveInfo(msg);
+                    break;
+
+                case "SAVE_FILE":
+                    OnSaveFileLine(msg);
+                    break;
+
+                case "SAVE_CHUNK":
+                    OnSaveChunk(msg);
                     break;
 
                 case "CHAT":

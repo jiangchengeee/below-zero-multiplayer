@@ -60,6 +60,10 @@ type Server struct {
 	mu           sync.Mutex
 	nextPlayerID int
 	clients      map[int]*hub.Client // playerID → 连接（解散房间时要挨个通知）
+
+	// 存档传输：roomID → 房主上传的存档（内存里）
+	saveMu sync.Mutex
+	saves  map[string]*roomSave
 }
 
 func New(verbose bool) *Server {
@@ -68,6 +72,7 @@ func New(verbose bool) *Server {
 		reg:     room.NewRegistry(),
 		verbose: verbose,
 		clients: make(map[int]*hub.Client),
+		saves:   make(map[string]*roomSave),
 	}
 }
 
@@ -147,6 +152,18 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleRoomDissolve(c)
 	case proto.TypeChat:
 		s.handleChat(c, msg)
+	case proto.TypeSaveBegin:
+		s.handleSaveBegin(c, msg)
+	case proto.TypeSaveFile:
+		s.handleSaveFile(c, msg)
+	case proto.TypeSaveChunk:
+		s.handleSaveChunk(c, msg)
+	case proto.TypeSaveEnd:
+		s.handleSaveEnd(c)
+	case proto.TypeSaveReq:
+		s.handleSaveReq(c)
+	case proto.TypeSaveGet:
+		s.handleSaveGet(c, msg)
 	default:
 		if s.verbose {
 			log.Printf("[未知消息] %q（来自 %s）", msg.Type, c.Name)
@@ -324,6 +341,9 @@ func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
 	c.SendMessage(joinedLine(r, c.PlayerID))
 	r.Broadcast(proto.Build(proto.TypeRoomMember, strconv.Itoa(c.PlayerID), c.Name), c.PlayerID)
 	log.Printf("[加入] %s 进入房间 %q（%d/%d）", c.Name, id, r.Count(), r.MaxPlayers)
+
+	// 房间里已经有存档的话，告诉新来的人
+	s.notifySave(r, c)
 }
 
 func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
@@ -355,6 +375,10 @@ func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 	}
 	p.Sender.SendMessage(joinedLine(r, p.PlayerID))
 	r.Broadcast(proto.Build(proto.TypeRoomMember, strconv.Itoa(p.PlayerID), p.Name), p.PlayerID)
+
+	if cl, ok := s.clientOf(p.PlayerID); ok {
+		s.notifySave(r, cl)
+	}
 
 	log.Printf("[批准] %s 加入房间 %q（%d/%d）", p.Name, r.ID, r.Count(), r.MaxPlayers)
 }
@@ -445,6 +469,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 		r.Broadcast(msg, 0)
 		s.reg.Remove(r.ID)
 		s.clearRoomRefs(r)
+		s.dropSave(r.ID)
 		log.Printf("[解散] 房间 %q（%s）", r.ID, why)
 		return
 	}
