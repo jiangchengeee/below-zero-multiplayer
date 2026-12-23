@@ -31,7 +31,7 @@ namespace BelowZeroMultiplayer
         // 默认连云服务器；想连本机就改成 127.0.0.1
         private string _serverHost;
         private int _serverPort;
-        private const int SendIntervalMs = 100;          // 10 Hz（每 100ms 发一次）
+        private const int SendIntervalMs = 50;           // 20 Hz（每 50ms 发一次）
 
         // ---------------- 玩家身份 ----------------
         /// <summary>
@@ -918,7 +918,7 @@ namespace BelowZeroMultiplayer
             }
 
             _animTimer += Time.unscaledDeltaTime;
-            if (_animTimer < 0.1f)
+            if (_animTimer < 0.05f)
             {
                 return;
             }
@@ -927,7 +927,7 @@ namespace BelowZeroMultiplayer
             // 每 2 秒全量重发一次。
             // 接收方在切场景（Main / Essentials / IceCliffs）时会清空 _remotePlayers 重建 →
             // 只靠"增量"的话重建之后只收到那几个变了的参数（其余全丢）→ 就会显示成残缺的姿势。
-            _animFullTimer += 0.1f;
+            _animFullTimer += 0.05f;
             if (_animFullTimer >= 2f)
             {
                 _animFullTimer = 0f;
@@ -1098,6 +1098,43 @@ namespace BelowZeroMultiplayer
                 + " 收到POS[" + counts + "]"
                 + " 球数=" + _remotePlayers.Count);
             _posRx.Clear();
+
+            try
+            {
+                Animator la = Player.main != null ? Player.main.playerAnimator : null;
+                string rs = "";
+                foreach (KeyValuePair<int, RemotePlayer> kv2 in _remotePlayers)
+                {
+                    rs += " id" + kv2.Key + "{got=" + (kv2.Value.GotAnim ? 1 : 0)
+                        + " " + AnimaBrief(kv2.Value.Animator) + "}";
+                }
+                Log.LogInfo("BZM-ADIAG pid=" + pid + " local{" + AnimaBrief(la) + "}" + rs);
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("BZM-ADIAG 失败: " + e.Message);
+            }
+        }
+
+        private static string AnimaBrief(Animator a)
+        {
+            if (a == null)
+            {
+                return "null";
+            }
+            try
+            {
+                return "uw=" + (a.GetBool("is_underwater") ? 1 : 0)
+                    + " truck=" + (a.GetBool("piloting_seatruck") ? 1 : 0)
+                    + " htool=" + (a.GetBool("holding_tool") ? 1 : 0)
+                    + " utool=" + (a.GetBool("using_tool") ? 1 : 0)
+                    + " hknife=" + (a.GetBool("holding_knife") ? 1 : 0)
+                    + " ms=" + a.GetFloat("move_speed").ToString("F1", CultureInfo.InvariantCulture);
+            }
+            catch
+            {
+                return "err";
+            }
         }
 
         /// <summary>POS &lt;id&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</summary>
