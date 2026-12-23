@@ -212,6 +212,14 @@ namespace BelowZeroMultiplayer
 
             CreateUI();
             StartNetworking();
+
+            // 场景切换的"心跳"：看插件在切场景之后还活着没有
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+
+            // 退出存档回主菜单时，游戏会加载 Cleaner 场景并把所有"根物体"Destroy 掉
+            // （BepInEx_Manager 就是根物体！我们的 UI 根物体也是）。
+            // 游戏留了个空组件 SceneCleanerPreserve 当"别删"标记，给它打上。
+            PreserveRoot(gameObject);
         }
 
         // ---------------- 界面 ----------------
@@ -223,6 +231,7 @@ namespace BelowZeroMultiplayer
             // 单独一个 GameObject 装 UI，DontDestroyOnLoad 保证切场景（主菜单→存档）时不销毁
             GameObject go = new GameObject("BZM_LobbyUI");
             DontDestroyOnLoad(go);
+            PreserveRoot(go);
             _ui = go.AddComponent<LobbyUI>();
 
             // 界面的"嘴"和"眼"：发消息走 Net，读状态走这里
@@ -230,6 +239,18 @@ namespace BelowZeroMultiplayer
             _ui.ConnectedGetter = () => _net != null && _net.Connected;
             _ui.PlayerNameGetter = () => _playerName;
             _ui.MyIdGetter = () => _net != null ? _net.PlayerId : 0;
+        }
+
+        /// <summary>
+        /// 给根物体打上"退出存档时别删"的标记。
+        /// 游戏的 SceneCleaner 会 Destroy 所有没有 SceneCleanerPreserve 的根物体。
+        /// </summary>
+        private static void PreserveRoot(GameObject go)
+        {
+            if (go != null && go.GetComponent<SceneCleanerPreserve>() == null)
+            {
+                go.AddComponent<SceneCleanerPreserve>();
+            }
         }
 
         /// <summary>界面发一条协议消息。</summary>
@@ -257,6 +278,14 @@ namespace BelowZeroMultiplayer
             {
                 return;
             }
+
+            if (_ui == null)
+            {
+                Log.LogWarning("BZM-HOTKEY: UI 已经被销毁了（_ui == null）");
+                return;
+            }
+
+            Log.LogInfo($"BZM-HOTKEY: isOpen={_ui.IsOpen} inRoom={_ui.InRoom} playerMain={(Player.main != null)}");
 
             if (_ui.IsOpen)
             {
@@ -380,10 +409,20 @@ namespace BelowZeroMultiplayer
 
         private void OnDestroy()
         {
+            Log.LogInfo("BZM: 插件被销毁（OnDestroy）");
             if (_net != null)
             {
                 _net.Stop();
             }
+        }
+
+        /// <summary>场景切完时打一行：插件/UI 还在不在。</summary>
+        private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene,
+            UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            Log.LogInfo($"BZM: 场景 = {scene.name}  ui={(_ui != null)}  " +
+                        $"playerMain={(Player.main != null)}  " +
+                        $"inRoom={(_ui != null && _ui.InRoom)}  isOpen={(_ui != null && _ui.IsOpen)}");
         }
 
         // ---------------- 网络 ----------------

@@ -124,6 +124,10 @@ namespace BelowZeroMultiplayer
                 es.AddComponent<EventSystem>();
                 es.AddComponent<StandaloneInputModule>();
                 DontDestroyOnLoad(es);
+                if (es.GetComponent<SceneCleanerPreserve>() == null)
+                {
+                    es.AddComponent<SceneCleanerPreserve>();   // 别被 Cleaner 场景删掉
+                }
             }
         }
 
