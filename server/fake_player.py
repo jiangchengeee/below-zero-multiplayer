@@ -106,15 +106,45 @@ else:
     print("加入房间没响应")
     sys.exit(1)
 
-print(f"【假玩家】开始发位置（每 100ms 一条），绕 ({CX}, {CY}, {CZ}) 半径 {RADIUS} 转圈。Ctrl+C 停止", flush=True)
+print(f"【假玩家】开始发位置（每 100ms 一条，带朝向），在真人周围绕圈。Ctrl+C 停止", flush=True)
 
 angle = 0.0
+center = [CX, CY, CZ]
+
 try:
     while True:
-        x = CX + RADIUS * math.cos(angle)
-        z = CZ + RADIUS * math.sin(angle)
-        send("POS", player_id, f"{x:.1f}", f"{CY:.1f}", f"{z:.1f}")
-        angle += 0.08
+        x = center[0] + RADIUS * math.cos(angle)
+        z = center[2] + RADIUS * math.sin(angle)
+
+        # 朝向 = 沿圆周的切线方向（Unity 的 yaw 约定：forward = (sin yaw, 0, cos yaw)）
+        dx = -math.sin(angle)
+        dz = math.cos(angle)
+        yaw = math.degrees(math.atan2(dx, dz))
+
+        send("POS", player_id, f"{x:.1f}", f"{center[1]:.1f}", f"{z:.1f}", f"{yaw:.1f}")
+        angle += 0.08   # 半径 6m → 约 4.8 m/s（游泳速度）
+
+        # 顺便读一下别人发来的包 → 自动把圆心对准真人位置
+        try:
+            sock.settimeout(0)
+            d = sock.recv(65536)
+            if d:
+                buf += d
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    parts = line.decode().split(" ")
+                    if parts[0] == "POS" and len(parts) >= 5:
+                        try:
+                            oid = int(parts[1])
+                        except ValueError:
+                            continue
+                        if oid != player_id:
+                            center[0] = float(parts[2])
+                            center[1] = float(parts[3])
+                            center[2] = float(parts[4])
+        except (BlockingIOError, socket.timeout, OSError):
+            pass
+
         time.sleep(0.1)
 except KeyboardInterrupt:
     print("\n停止。")
