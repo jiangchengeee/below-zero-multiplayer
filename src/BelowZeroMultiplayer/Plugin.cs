@@ -154,6 +154,7 @@ namespace BelowZeroMultiplayer
             public Animator Animator;                                    // 它身上的动画器
             public Vector3 LastPos;                                      // 上一帧位置（算速度用）
             public double LastTime;
+            public Vector3 Smoothed;                                     // 平滑后的本地速度（动画用）
             public readonly List<Snapshot> Snapshots = new List<Snapshot>();   // 按时间递增
 
             /// <summary>新到一个样本：放进缓冲，必要时清掉太老的。</summary>
@@ -536,8 +537,8 @@ namespace BelowZeroMultiplayer
                     rp.Go.transform.position = pos;
                     rp.Go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);   // 模型朝向
 
-                    // ---- 驱动动画（不然是站尸 pose）----
-                    float speed = 0f;
+                    // ---- 驱动动画（照游戏 ArmsController.SetPlayerSpeedParameters 的做法）----
+                    Vector3 vel = Vector3.zero;
                     if (rp.LastTime > 0)
                     {
                         double dt = now - rp.LastTime;
@@ -546,12 +547,18 @@ namespace BelowZeroMultiplayer
                             float d = Vector3.Distance(pos, rp.LastPos);
                             if (d < 20f)   // 传送(读档/重生)不算速度
                             {
-                                speed = d / (float)dt;
+                                vel = (pos - rp.LastPos) / (float)dt;
                             }
                         }
                     }
                     rp.LastPos = pos;
                     rp.LastTime = now;
+
+                    // 世界速度 → 相对朝向的本地速度（游戏是相对瞄准方向）
+                    Vector3 local = Quaternion.Inverse(Quaternion.Euler(0f, yaw, 0f)) * vel;
+
+                    // 游戏用 Slerp 平滑（smoothSpeedUnderWater = 4）
+                    rp.Smoothed = Vector3.Slerp(rp.Smoothed, local, 4f * Time.deltaTime);
 
                     if (rp.Animator == null)
                     {
@@ -559,7 +566,11 @@ namespace BelowZeroMultiplayer
                     }
                     if (rp.Animator != null)
                     {
+                        float speed = rp.Smoothed.magnitude;
                         rp.Animator.SetFloat("move_speed", speed);
+                        rp.Animator.SetFloat("move_speed_x", rp.Smoothed.x);
+                        rp.Animator.SetFloat("move_speed_y", rp.Smoothed.y);
+                        rp.Animator.SetFloat("move_speed_z", rp.Smoothed.z);
                         rp.Animator.SetBool("is_underwater", pos.y < -0.5f);
                         rp.Animator.SetBool("swimming_fast", speed > 3f);
                     }
