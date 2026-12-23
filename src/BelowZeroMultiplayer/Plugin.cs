@@ -1078,6 +1078,9 @@ namespace BelowZeroMultiplayer
                 if (socket != null)
                 {
                     if (plug != null) ModelPlug.PlugIntoSocket(plug, socket);
+                    // 世界拾取物的脚本（Pickupable 等）会把模型抢去挂到 CellRoot → 留在原地。
+                    // 全部 MonoBehaviour 拆掉（先 Plug 完再拆，plug 要留着用）。
+                    foreach (MonoBehaviour mb in go.GetComponentsInChildren<MonoBehaviour>(true)) Destroy(mb);
                     if (go.transform.parent != socket) go.transform.SetParent(socket, true);
                     Log.LogInfo("BZM: 手持模型父节点=" + (go.transform.parent != null ? go.transform.parent.name : "null")
                         + " 是克隆子物体=" + go.transform.IsChildOf(rp.Go.transform));
@@ -1232,6 +1235,15 @@ namespace BelowZeroMultiplayer
                 {
                     rs += " id" + kv2.Key + "{got=" + (kv2.Value.GotAnim ? 1 : 0)
                         + " " + AnimaBrief(kv2.Value.Animator) + "}";
+                    RemotePlayer rq = kv2.Value;
+                    if (rq.HeldModel != null && rq.Go != null)
+                    {
+                        rs += " HM{parent=" + (rq.HeldModel.transform.parent != null ? rq.HeldModel.transform.parent.name : "null")
+                            + " hmpos=" + rq.HeldModel.transform.position.ToString("F1")
+                            + " gopos=" + rq.Go.transform.position.ToString("F1")
+                            + " sockpos=" + (rq.HeldModel.transform.parent != null ? rq.HeldModel.transform.parent.position.ToString("F1") : "-")
+                            + "}";
+                    }
                 }
                 Log.LogInfo("BZM-ADIAG pid=" + pid + " local{" + AnimaBrief(la) + "}" + rs);
             }
