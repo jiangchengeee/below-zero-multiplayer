@@ -1,32 +1,73 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace BelowZeroMultiplayer
 {
+    /// <summary>房间列表里的一行。</summary>
+    public class RoomEntry
+    {
+        public string Id;
+        public string Name;
+        public int Count;
+        public int Max;
+        public string JoinMode;
+        public bool Public;
+        public string SaveName;
+    }
+
     /// <summary>
     /// 大厅 / 房间的弹窗界面。
     ///
-    /// 用 UGUI（Canvas + Image + Text + Button）画，不是 IMGUI（OnGUI 那个又丑又慢）。
+    /// 用 UGUI 画，不是 IMGUI（OnGUI 那个又丑又慢）。
+    ///
+    /// 页面：
+    ///   大厅页  —— 搜索、房间列表、刷新、创建房间
+    ///   创建页  —— 房间id、人数、加入方式、是否公开
     ///
     /// 这个 GameObject 由 Plugin 创建并 DontDestroyOnLoad，
     /// 所以"主菜单 → 进入存档"切场景时它不会被销毁。
     /// </summary>
     public class LobbyUI : MonoBehaviour
     {
-        // 界面的逻辑分辨率。CanvasScaler 会根据实际屏幕大小缩放。
         private const float RefWidth = 1920f;
         private const float RefHeight = 1080f;
 
-        private GameObject _panel;      // 弹窗本体（半透明黑色那块）
+        // ---- 由 Plugin 注入 ----
+        /// <summary>发一条协议消息（Plugin 会接到 Net.Send 上）。</summary>
+        public Action<string, string[]> Sender;
+        /// <summary>现在连上服务器没有。</summary>
+        public Func<bool> ConnectedGetter;
+        /// <summary>我的名字（显示用）。</summary>
+        public Func<string> PlayerNameGetter;
+
+        // ---- 界面 ----
+        private GameObject _panel;
         private Text _title;
+        private Text _status;
+        private Text _hint;
+
+        private GameObject _lobbyPage;
+        private GameObject _createPage;
+        private Transform _roomListRoot;
+        private InputField _searchInput;
+        private InputField _createIdInput;
+        private InputField _createNameInput;
+
+        // ---- 状态 ----
         private bool _isOpen;
+        private readonly List<RoomEntry> _rooms = new List<RoomEntry>();
+        private string _myRoomId;       // 已经在房间里的话
+        private int _createMax = 4;
+        private bool _createApply;
+        private bool _createPublic = true;
 
         public bool IsOpen { get { return _isOpen; } }
 
-        // ---------------- 中文字体 ----------------
-        // UGUI 默认字体不含中文，直接显示会变成"豆腐块"（口口口）。
-        // 用系统字体：macOS 是 PingFang SC，Windows 是微软雅黑。
+        // ================= 字体 =================
+        // UGUI 默认字体不含中文，直接显示会变成"豆腐块"。用系统字体。
         private static Font _font;
 
         public static Font UiFont
@@ -40,16 +81,11 @@ namespace BelowZeroMultiplayer
 
                 _font = Font.CreateDynamicFontFromOSFont(new[]
                 {
-                    "PingFang SC",          // macOS
-                    "Hiragino Sans GB",     // macOS 备选
-                    "Microsoft YaHei",      // Windows
-                    "SimHei",               // Windows 备选
-                    "Arial Unicode MS"
+                    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "SimHei", "Arial Unicode MS"
                 }, 24);
 
                 if (_font == null)
                 {
-                    // 最后兜底：Unity 内置字体（没有中文，但至少不崩）
                     _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
                 }
 
@@ -57,7 +93,7 @@ namespace BelowZeroMultiplayer
             }
         }
 
-        // ---------------- 生命周期 ----------------
+        // ================= 生命周期 =================
 
         private void Awake()
         {
@@ -70,16 +106,15 @@ namespace BelowZeroMultiplayer
         {
             Canvas canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 30000;      // 要盖在游戏自己的 UI 上面
+            canvas.sortingOrder = 30000;
 
             CanvasScaler scaler = gameObject.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(RefWidth, RefHeight);
-            scaler.matchWidthOrHeight = 0.5f;  // 宽高各让一半，比例变化时不至于太歪
+            scaler.matchWidthOrHeight = 0.5f;
 
-            gameObject.AddComponent<GraphicRaycaster>();   // 没有它按钮点不动
+            gameObject.AddComponent<GraphicRaycaster>();
 
-            // 点击需要 EventSystem。场景里已经有了就复用，没有就自己建一个。
             if (EventSystem.current == null)
             {
                 GameObject es = new GameObject("BZM_EventSystem");
@@ -95,20 +130,144 @@ namespace BelowZeroMultiplayer
             _panel.transform.SetParent(transform, false);
 
             RectTransform rt = _panel.AddComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
             rt.anchoredPosition = Vector2.zero;
             rt.sizeDelta = new Vector2(1000f, 640f);
 
             Image bg = _panel.AddComponent<Image>();
-            bg.color = new Color(0f, 0f, 0f, 0.78f);   // 半透明黑
+            bg.color = new Color(0f, 0f, 0f, 0.82f);
 
-            _title = MakeText(_panel.transform, "大厅", 40, TextAnchor.MiddleCenter,
-                new Vector2(0f, 268f), new Vector2(900f, 60f));
+            _title = MakeText(_panel.transform, "大厅", 34, TextAnchor.MiddleLeft,
+                new Vector2(-380f, 288f), new Vector2(400f, 50f));
+
+            _status = MakeText(_panel.transform, "", 18, TextAnchor.MiddleRight,
+                new Vector2(340f, 288f), new Vector2(360f, 40f));
+            _status.color = new Color(1f, 1f, 1f, 0.55f);
+
+            _hint = MakeText(_panel.transform, "", 18, TextAnchor.MiddleCenter,
+                new Vector2(0f, -292f), new Vector2(900f, 40f));
+            _hint.color = new Color(1f, 0.85f, 0.4f, 0.95f);
+
+            BuildLobbyPage();
+            BuildCreatePage();
+            ShowPage(_lobbyPage);
         }
 
-        // ---------------- 开 / 关 ----------------
+        // ---------------- 大厅页 ----------------
+
+        private void BuildLobbyPage()
+        {
+            _lobbyPage = new GameObject("LobbyPage");
+            _lobbyPage.transform.SetParent(_panel.transform, false);
+            RectTransform rt = _lobbyPage.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            _searchInput = MakeInput(_lobbyPage.transform, "输入房间 ID 搜索…",
+                new Vector2(-240f, 210f), new Vector2(480f, 44f));
+
+            MakeButton(_lobbyPage.transform, "搜索", new Vector2(60f, 210f), new Vector2(120f, 44f),
+                () => RequestRoomList(_searchInput.text));
+
+            MakeButton(_lobbyPage.transform, "刷新", new Vector2(200f, 210f), new Vector2(120f, 44f),
+                () => RequestRoomList(null));
+
+            MakeButton(_lobbyPage.transform, "创建房间", new Vector2(370f, 210f), new Vector2(150f, 44f),
+                () => ShowPage(_createPage));
+
+            // 房间列表容器
+            GameObject listRoot = new GameObject("RoomList");
+            listRoot.transform.SetParent(_lobbyPage.transform, false);
+            RectTransform lrt = listRoot.AddComponent<RectTransform>();
+            lrt.anchorMin = new Vector2(0f, 0f);
+            lrt.anchorMax = new Vector2(1f, 1f);
+            lrt.offsetMin = new Vector2(50f, 60f);
+            lrt.offsetMax = new Vector2(-50f, -60f);
+
+            VerticalLayoutGroup vlg = listRoot.AddComponent<VerticalLayoutGroup>();
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.spacing = 6f;
+            vlg.padding = new RectOffset(0, 0, 0, 0);
+
+            _roomListRoot = listRoot.transform;
+
+            MakeText(_roomListRoot, "（还没有房间，点右上角「创建房间」建一个）", 20,
+                TextAnchor.MiddleCenter, Vector2.zero, new Vector2(800f, 40f));
+        }
+
+        // ---------------- 创建页 ----------------
+
+        private void BuildCreatePage()
+        {
+            _createPage = new GameObject("CreatePage");
+            _createPage.transform.SetParent(_panel.transform, false);
+            RectTransform rt = _createPage.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            float y = 210f;
+
+            MakeText(_createPage.transform, "房间 ID", 20, TextAnchor.MiddleRight,
+                new Vector2(-260f, y), new Vector2(160f, 44f));
+            _createIdInput = MakeInput(_createPage.transform, "别人靠这个找你的房间",
+                new Vector2(120f, y), new Vector2(480f, 44f));
+
+            y -= 70f;
+            MakeText(_createPage.transform, "房间名", 20, TextAnchor.MiddleRight,
+                new Vector2(-260f, y), new Vector2(160f, 44f));
+            _createNameInput = MakeInput(_createPage.transform, "显示在列表里的名字",
+                new Vector2(120f, y), new Vector2(480f, 44f));
+
+            y -= 80f;
+            MakeText(_createPage.transform, "人数上限", 20, TextAnchor.MiddleRight,
+                new Vector2(-260f, y), new Vector2(160f, 44f));
+            MakeButton(_createPage.transform, "2 人", new Vector2(20f, y), new Vector2(100f, 44f),
+                () => { _createMax = 2; });
+            MakeButton(_createPage.transform, "3 人", new Vector2(140f, y), new Vector2(100f, 44f),
+                () => { _createMax = 3; });
+            MakeButton(_createPage.transform, "4 人", new Vector2(260f, y), new Vector2(100f, 44f),
+                () => { _createMax = 4; });
+
+            y -= 70f;
+            MakeText(_createPage.transform, "加入方式", 20, TextAnchor.MiddleRight,
+                new Vector2(-260f, y), new Vector2(160f, 44f));
+            MakeButton(_createPage.transform, "直接加入", new Vector2(20f, y), new Vector2(160f, 44f),
+                () => { _createApply = false; });
+            MakeButton(_createPage.transform, "申请加入", new Vector2(210f, y), new Vector2(160f, 44f),
+                () => { _createApply = true; });
+
+            y -= 70f;
+            MakeText(_createPage.transform, "是否公开", 20, TextAnchor.MiddleRight,
+                new Vector2(-260f, y), new Vector2(160f, 44f));
+            MakeButton(_createPage.transform, "公开", new Vector2(20f, y), new Vector2(160f, 44f),
+                () => { _createPublic = true; });
+            MakeButton(_createPage.transform, "不公开", new Vector2(210f, y), new Vector2(160f, 44f),
+                () => { _createPublic = false; });
+
+            MakeButton(_createPage.transform, "← 返回", new Vector2(-380f, 210f), new Vector2(130f, 44f),
+                () => ShowPage(_lobbyPage));
+
+            MakeButton(_createPage.transform, "开始创建", new Vector2(0f, -240f), new Vector2(260f, 56f),
+                DoCreateRoom);
+        }
+
+        // ================= 页面切换 =================
+
+        private void ShowPage(GameObject page)
+        {
+            _lobbyPage.SetActive(page == _lobbyPage);
+            _createPage.SetActive(page == _createPage);
+            _title.text = page == _createPage ? "创建房间" : "大厅";
+        }
+
+        // ================= 开 / 关 =================
 
         public void Toggle()
         {
@@ -122,21 +281,175 @@ namespace BelowZeroMultiplayer
 
             if (open)
             {
-                // 弹窗要能点，鼠标就不能被游戏锁在屏幕中间
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
+
+                ShowPage(_lobbyPage);
+                _hint.text = "";
+                RequestRoomList(null);   // 一打开就去要房间列表
             }
             else if (Player.main != null)
             {
-                // 关掉时，如果人在游戏里，就把鼠标还回去（主菜单本来就要可见）
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
             }
         }
 
-        // ---------------- 造界面用的小工具 ----------------
+        private void Update()
+        {
+            if (_isOpen && _status != null)
+            {
+                bool on = ConnectedGetter != null && ConnectedGetter();
+                string who = PlayerNameGetter != null ? PlayerNameGetter() : "";
+                _status.text = (on ? "已连接" : "未连接") + "  ·  " + who;
+            }
+        }
 
-        /// <summary>在 parent 下面造一个文字节点。</summary>
+        // ================= 跟服务器打交道 =================
+
+        private void RequestRoomList(string search)
+        {
+            _rooms.Clear();
+            ClearRoomListUi();
+
+            if (Sender == null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(search))
+            {
+                Sender("ROOM_LIST", new string[0]);
+            }
+            else
+            {
+                Sender("ROOM_LIST", new[] { search.Trim() });
+            }
+        }
+
+        private void DoCreateRoom()
+        {
+            string id = _createIdInput != null ? _createIdInput.text.Trim() : "";
+            string name = _createNameInput != null ? _createNameInput.text.Trim() : "";
+
+            if (string.IsNullOrEmpty(id))
+            {
+                _hint.text = "房间 ID 不能为空";
+                return;
+            }
+            if (Sender == null)
+            {
+                return;
+            }
+
+            _hint.text = "正在创建…";
+            Sender("ROOM_CREATE", new[]
+            {
+                id,
+                name,
+                _createMax.ToString(),
+                _createApply ? "apply" : "open",
+                _createPublic ? "1" : "0",
+                ""   // 存档名暂时留空（等 L1 存档传输）
+            });
+        }
+
+        /// <summary>服务器发来的消息（主线程调用）。</summary>
+        public void OnServerMessage(NetMessage msg)
+        {
+            switch (msg.Type)
+            {
+                case "ROOM_ITEM":
+                    if (msg.Args.Length >= 7)
+                    {
+                        _rooms.Add(new RoomEntry
+                        {
+                            Id = msg.Arg(0),
+                            Name = msg.Arg(1),
+                            Count = msg.IntArg(2),
+                            Max = msg.IntArg(3),
+                            JoinMode = msg.Arg(4),
+                            Public = msg.BoolArg(5),
+                            SaveName = msg.Arg(6),
+                        });
+                    }
+                    break;
+
+                case "ROOM_LIST_END":
+                    RebuildRoomList();
+                    break;
+
+                case "ERROR":
+                    _hint.text = msg.Arg(0);
+                    break;
+
+                case "ROOM_CREATED":
+                    _myRoomId = msg.Arg(0);
+                    _hint.text = "房间已创建: " + _myRoomId;
+                    break;
+
+                case "ROOM_JOINED":
+                    _myRoomId = msg.Arg(0);
+                    _hint.text = "已加入房间: " + _myRoomId;
+                    break;
+
+                case "ROOM_PENDING":
+                    _hint.text = "申请已发出，等房主批准…";
+                    break;
+
+                case "ROOM_DISSOLVED":
+                    _myRoomId = null;
+                    _hint.text = "房间没了: " + msg.Arg(0);
+                    break;
+            }
+        }
+
+        // ================= 房间列表 UI =================
+
+        private void ClearRoomListUi()
+        {
+            for (int i = _roomListRoot.childCount - 1; i >= 0; i--)
+            {
+                DestroyImmediate(_roomListRoot.GetChild(i).gameObject);
+            }
+        }
+
+        private void RebuildRoomList()
+        {
+            ClearRoomListUi();
+
+            if (_rooms.Count == 0)
+            {
+                MakeText(_roomListRoot, "没有找到房间", 20, TextAnchor.MiddleCenter,
+                    Vector2.zero, new Vector2(800f, 40f));
+                return;
+            }
+
+            foreach (RoomEntry r in _rooms)
+            {
+                RoomEntry captured = r;
+                string label = string.Format("{0}  （{1}/{2}）  {3}  {4}",
+                    r.Name, r.Count, r.Max,
+                    r.JoinMode == "apply" ? "申请加入" : "直接加入",
+                    r.Public ? "公开" : "不公开");
+
+                Button b = MakeButton(_roomListRoot, label, Vector2.zero, new Vector2(820f, 44f),
+                    () => OnClickRoom(captured));
+            }
+        }
+
+        private void OnClickRoom(RoomEntry r)
+        {
+            if (Sender == null)
+            {
+                return;
+            }
+            _hint.text = "正在加入: " + r.Name;
+            Sender("ROOM_JOIN", new[] { r.Id });
+        }
+
+        // ================= 造界面 =================
+
         public static Text MakeText(Transform parent, string text, int fontSize,
             TextAnchor align, Vector2 anchoredPos, Vector2 size)
         {
@@ -151,6 +464,7 @@ namespace BelowZeroMultiplayer
             t.text = text;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
 
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -160,6 +474,82 @@ namespace BelowZeroMultiplayer
             rt.sizeDelta = size;
 
             return t;
+        }
+
+        public static Button MakeButton(Transform parent, string label, Vector2 anchoredPos,
+            Vector2 size, Action onClick)
+        {
+            GameObject go = new GameObject("Button");
+            go.transform.SetParent(parent, false);
+
+            Image img = go.AddComponent<Image>();
+            img.color = new Color(0.18f, 0.43f, 0.78f, 0.92f);
+
+            Button b = go.AddComponent<Button>();
+            b.targetGraphic = img;
+
+            if (onClick != null)
+            {
+                b.onClick.AddListener(() => onClick());
+            }
+
+            Text t = MakeText(go.transform, label, 20, TextAnchor.MiddleCenter, Vector2.zero, size);
+            RectTransform trt = t.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = Vector2.zero;
+            trt.offsetMax = Vector2.zero;
+
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+
+            return b;
+        }
+
+        public static InputField MakeInput(Transform parent, string placeholder,
+            Vector2 anchoredPos, Vector2 size)
+        {
+            GameObject go = new GameObject("Input");
+            go.transform.SetParent(parent, false);
+
+            Image bg = go.AddComponent<Image>();
+            bg.color = new Color(1f, 1f, 1f, 0.10f);
+
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+
+            Text ph = MakeText(go.transform, placeholder, 18, TextAnchor.MiddleLeft, Vector2.zero, size);
+            ph.color = new Color(1f, 1f, 1f, 0.35f);
+            Stretch(ph.GetComponent<RectTransform>(), 12f);
+
+            Text txt = MakeText(go.transform, "", 18, TextAnchor.MiddleLeft, Vector2.zero, size);
+            txt.color = Color.white;
+            Stretch(txt.GetComponent<RectTransform>(), 12f);
+
+            InputField f = go.AddComponent<InputField>();
+            f.textComponent = txt;
+            f.placeholder = ph;
+            f.lineType = InputField.LineType.SingleLine;
+
+            return f;
+        }
+
+        /// <summary>把 RectTransform 拉满父节点，左右各留 pad 的边距。</summary>
+        private static void Stretch(RectTransform rt, float pad)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = new Vector2(pad, 0f);
+            rt.offsetMax = new Vector2(-pad, 0f);
         }
     }
 }

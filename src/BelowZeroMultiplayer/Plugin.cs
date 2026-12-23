@@ -32,9 +32,6 @@ namespace BelowZeroMultiplayer
         private const int SendIntervalMs = 100;          // 10 Hz（每 100ms 发一次）
 
         // ---------------- 玩家身份 ----------------
-        /// <summary>服务器分配的玩家 id（连上之后收到 WELCOME 才知道；0 = 还没拿到）。</summary>
-        private volatile int _playerId;
-
         /// <summary>
         /// 玩家名字。
         ///
@@ -83,11 +80,9 @@ namespace BelowZeroMultiplayer
         /// 用 Stopwatch 而不是 DateTime.Now：它是单调递增的，
         /// 系统时间被改（校时/夏令时）也不会倒退。
         /// </summary>
-        private static readonly Stopwatch Clock = Stopwatch.StartNew();
+        internal static readonly Stopwatch Clock = Stopwatch.StartNew();
 
-        private TcpClient _client;
-        private Thread _netThread;
-        private volatile bool _running;
+        private Net _net;
 
         // 自己的位置：主线程写、网络线程读 → 用锁
         private readonly object _posLock = new object();
@@ -229,6 +224,20 @@ namespace BelowZeroMultiplayer
             GameObject go = new GameObject("BZM_LobbyUI");
             DontDestroyOnLoad(go);
             _ui = go.AddComponent<LobbyUI>();
+
+            // 界面的"嘴"和"眼"：发消息走 Net，读状态走这里
+            _ui.Sender = SendFromUi;
+            _ui.ConnectedGetter = () => _net != null && _net.Connected;
+            _ui.PlayerNameGetter = () => _playerName;
+        }
+
+        /// <summary>界面发一条协议消息。</summary>
+        private void SendFromUi(string type, string[] args)
+        {
+            if (_net != null)
+            {
+                _net.Send(type, args);
+            }
         }
 
         /// <summary>Ctrl+R 开关弹窗。R = Room。</summary>
@@ -244,6 +253,7 @@ namespace BelowZeroMultiplayer
         private void Update()
         {
             HandleHotkey();
+            PumpNetwork();
 
             // 1) 读自己的位置
             Player player = Player.main;
@@ -343,181 +353,89 @@ namespace BelowZeroMultiplayer
 
         private void OnDestroy()
         {
-            _running = false;
-            try { _client?.Close(); } catch { /* 忽略 */ }
+            if (_net != null)
+            {
+                _net.Stop();
+            }
         }
 
-        // ---------------- 网络线程 ----------------
+        // ---------------- 网络 ----------------
+
         private void StartNetworking()
         {
-            _running = true;
-            _netThread = new Thread(NetworkLoop) { IsBackground = true, Name = "BZM-Net" };
-            _netThread.Start();
+            _net = new Net
+            {
+                Host = ServerHost,
+                Port = ServerPort,
+                PlayerName = _playerName,
+                SendIntervalMs = SendIntervalMs,
+                GetPosition = ReadMyPosition
+            };
+            _net.Start();
         }
 
-        private void NetworkLoop()
+        /// <summary>给 Net 用：网络线程每 100ms 调它拿一次自己的位置。</summary>
+        private Vector3? ReadMyPosition()
         {
-            while (_running)
+            lock (_posLock)
             {
-                try
+                return _hasPos ? (Vector3?)_pos : null;
+            }
+        }
+
+        /// <summary>主线程：把收到的消息一条条处理掉。</summary>
+        private void PumpNetwork()
+        {
+            if (_net == null)
+            {
+                return;
+            }
+
+            NetMessage msg;
+            while (_net.TryRead(out msg))
+            {
+                switch (msg.Type)
                 {
-                    using (var client = new TcpClient())
-                    {
-                        // 关掉 Nagle 算法：小包立刻发，不攒着等"凑够一车"
-                        client.NoDelay = true;
-                        client.Connect(ServerHost, ServerPort);
-                        _client = client;
-                        Log.LogInfo($"BZM: 已连接服务器 {ServerHost}:{ServerPort}");
-
-                        NetworkStream stream = client.GetStream();
-
-                        // 接收线程：负责读别人发来的行
-                        var recvThread = new Thread(() => ReceiveLoop(stream))
+                    case "POS":
+                        OnPos(msg);
+                        break;
+                    case "WELCOME":
+                        break;   // Net 已经处理过了（分配 playerId）
+                    default:
+                        // ERROR 和房间相关的消息都交给大厅界面
+                        if (_ui != null)
                         {
-                            IsBackground = true,
-                            Name = "BZM-Recv"
-                        };
-                        recvThread.Start();
-
-                        // 先报名字：服务器回 WELCOME <playerId>，之后才知道自己是谁
-                        SendHello(stream);
-
-                        // 本线程：负责发送自己的坐标
-                        while (_running && client.Connected)
-                        {
-                            Vector3 pos;
-                            bool hasPos;
-                            lock (_posLock)
-                            {
-                                pos = _pos;
-                                hasPos = _hasPos;
-                            }
-
-                            int pid = _playerId;
-                            if (hasPos && pid != 0)
-                            {
-                                string line = string.Format(
-                                    CultureInfo.InvariantCulture,
-                                    "POS {0} {1:F1} {2:F1} {3:F1}\n",
-                                    pid, pos.x, pos.y, pos.z);
-                                byte[] bytes = Encoding.UTF8.GetBytes(line);
-                                stream.Write(bytes, 0, bytes.Length);
-                            }
-
-                            Thread.Sleep(SendIntervalMs);
+                            _ui.OnServerMessage(msg);
                         }
-                    }
-                }
-                catch (Exception e)
-                {
-                    Log.LogWarning($"BZM: 服务器连接断开: {e.Message}");
-                }
-                finally
-                {
-                    _client = null;
-                }
-
-                if (_running)
-                {
-                    Thread.Sleep(2000);   // 2 秒后重连
+                        break;
                 }
             }
-        }
-
-        private void ReceiveLoop(NetworkStream stream)
-        {
-            try
-            {
-                using (var reader = new StreamReader(stream, Encoding.UTF8))
-                {
-                    string line;
-                    while ((line = reader.ReadLine()) != null)
-                    {
-                        HandleLine(line);
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                Log.LogWarning($"BZM: 接收断开: {e.Message}");
-            }
-        }
-
-        /// <summary>报名字。服务器回 WELCOME &lt;playerId&gt;。</summary>
-        private void SendHello(NetworkStream stream)
-        {
-            string name = string.IsNullOrEmpty(_playerName) ? "玩家" : _playerName;
-            string line = "HELLO " + Uri.EscapeDataString(name) + "\n";
-            byte[] bytes = Encoding.UTF8.GetBytes(line);
-            stream.Write(bytes, 0, bytes.Length);
-        }
-
-        /// <summary>
-        /// 收一行，按消息类型分发。
-        ///
-        /// 协议是 "TYPE arg1 arg2 ..."，所有参数都做过 URL 编码
-        /// （名字、房间名、聊天内容可能含空格和换行）。
-        /// </summary>
-        private void HandleLine(string line)
-        {
-            string[] p = line.Split(' ');
-            if (p.Length == 0)
-            {
-                return;
-            }
-
-            switch (p[0])
-            {
-                case "WELCOME":
-                    OnWelcome(p);
-                    return;
-                case "ERROR":
-                    Log.LogInfo("BZM: 服务器说: " + (p.Length >= 2 ? Uri.UnescapeDataString(p[1]) : ""));
-                    return;
-                case "POS":
-                    OnPos(p);
-                    return;
-                default:
-                    return;   // 房间相关的消息等大厅界面做完再处理
-            }
-        }
-
-        private void OnWelcome(string[] p)
-        {
-            int id;
-            if (p.Length < 2 || !int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
-            {
-                return;
-            }
-
-            _playerId = id;
-            Log.LogInfo($"BZM: 服务器分配了 playerId = {id}（名字: {_playerName}）");
         }
 
         /// <summary>POS &lt;id&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</summary>
-        private void OnPos(string[] p)
+        private void OnPos(NetMessage msg)
         {
-            int id;
-            float x, y, z;
-            if (p.Length < 5) return;
-            if (!int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out id)) return;
-            if (!float.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
-            if (!float.TryParse(p[3], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
-            if (!float.TryParse(p[4], NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return;
+            if (msg.Args.Length < 4)
+            {
+                return;
+            }
 
-            if (id == _playerId)
+            int id = msg.IntArg(0);
+            float x, y, z;
+            if (!float.TryParse(msg.Arg(1), NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
+            if (!float.TryParse(msg.Arg(2), NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
+            if (!float.TryParse(msg.Arg(3), NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return;
+
+            if (_net != null && id == _net.PlayerId)
             {
                 return;   // 自己的不用画
             }
 
-            // 打上到达时刻，扔进队列。
-            // 注意这里是**网络线程**：不能碰任何 Unity 对象（transform 之类），
-            // 所以只入队，画的事留给主线程的 Update。
             _incoming.Enqueue(new IncomingSample
             {
                 Id = id,
                 Pos = new Vector3(x, y, z),
-                Time = Clock.Elapsed.TotalSeconds
+                Time = msg.RecvTime   // 用"收到那一刻"的时间，不是处理时刻
             });
         }
     }
