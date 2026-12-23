@@ -352,6 +352,11 @@ namespace BelowZeroMultiplayer
             hlg.spacing = 8f;
             _saveSlotRoot = saveRoot.transform;
 
+            // 选中存档的描述（放在这一行下面，小字）
+            _saveDescText = MakeText(_createPage.transform, "", 15, TextAnchor.MiddleLeft,
+                new Vector2(120f, y - 28f), new Vector2(480f, 20f));
+            _saveDescText.color = UiStyle.TextDim;
+
             y -= 66f;
             MakeLabel(_createPage.transform, "人数上限", new Vector2(-260f, y));
             _maxButtons.Clear();

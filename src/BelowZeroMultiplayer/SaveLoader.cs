@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using UnityEngine;
 
 namespace BelowZeroMultiplayer
@@ -19,6 +20,45 @@ namespace BelowZeroMultiplayer
     /// </summary>
     public static class SaveLoader
     {
+        /// <summary>
+        /// 开一个新游戏（等价于主菜单点"新游戏"，用默认难度）。
+        /// 入口是 uGUI_MainMenu.StartNewGameAsync —— private，只能反射调。
+        /// </summary>
+        public static bool StartNewGame()
+        {
+            try
+            {
+                if (Player.main != null)
+                {
+                    return false;
+                }
+
+                uGUI_MainMenu menu = uGUI_MainMenu.main;
+                if (menu == null)
+                {
+                    Plugin.Log.LogWarning("BZM: 找不到主菜单，开不了新游戏");
+                    return false;
+                }
+
+                MethodInfo mi = typeof(uGUI_MainMenu).GetMethod("StartNewGameAsync",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                if (mi == null)
+                {
+                    Plugin.Log.LogWarning("BZM: 找不到 StartNewGameAsync");
+                    return false;
+                }
+
+                mi.Invoke(menu, new object[] { GameModeManager.defaultGameModePresetId, null });
+                Plugin.Log.LogInfo("BZM: 开始新游戏（难度 " + GameModeManager.defaultGameModePresetId + "）");
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM: 开新游戏失败: " + e.Message);
+                return false;
+            }
+        }
+
         /// <summary>载入某个存档。成功返回 true（异步，真正进游戏要等几秒）。</summary>
         public static bool Load(string slot)
         {

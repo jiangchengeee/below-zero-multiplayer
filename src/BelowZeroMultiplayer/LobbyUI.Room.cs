@@ -173,13 +173,16 @@ namespace BelowZeroMultiplayer
                     _roomHostId = MyId;   // 自己就是房主
                     _hint.text = "房间已创建 · 房间 ID：「" + _roomId + "」—— 把这个 ID 告诉朋友";
                     RequestRoomInfo();
-                    StartUpload(_saveSlot);   // 选了存档就开始往服务器传
+                    SetOpen(false);   // 先关弹窗（不然进游戏后玩家动不了）
 
-                    // 直接进存档 —— 不然房主在开始界面看不到加入申请
                     if (!string.IsNullOrEmpty(_saveSlot))
                     {
-                        SetOpen(false);              // 先关弹窗（不然进游戏后玩家动不了）
-                        SaveLoader.Load(_saveSlot);
+                        StartUpload(_saveSlot);   // 选了存档 → 先传到服务器
+                        SaveLoader.Load(_saveSlot);   // 直接进存档（不然房主看不到加入申请）
+                    }
+                    else
+                    {
+                        SaveLoader.StartNewGame();    // 新游戏 → 从头开始
                     }
                     break;
 
@@ -523,6 +526,59 @@ namespace BelowZeroMultiplayer
             _hint.text = "已另存到本地存档：「" + slot + "」—— 主菜单里能看到它";
             Toast("已保存为本地存档：" + slot);
             Plugin.Log.LogInfo("BZM: 临时存档另存为 " + slot);
+        }
+
+        // ================= 房主：保存后重传 =================
+
+        private long _hostSlotFingerprint;
+        private float _hostSlotTimer;
+
+        /// <summary>
+        /// 房主在游戏里按"保存游戏" → 房主的存档变了 → 重新传给服务器，
+        /// 这样之后加入的人能拿到最新的世界。
+        /// </summary>
+        private void WatchHostSlot()
+        {
+            if (string.IsNullOrEmpty(_roomId) || MyId != _roomHostId)
+            {
+                return;
+            }
+            if (SaveLoadManager.main == null)
+            {
+                return;
+            }
+
+            _hostSlotTimer += Time.unscaledDeltaTime;
+            if (_hostSlotTimer < 2f)
+            {
+                return;
+            }
+            _hostSlotTimer = 0f;
+
+            string slot = SaveLoadManager.main.GetCurrentSlot();
+            if (string.IsNullOrEmpty(slot))
+            {
+                return;
+            }
+
+            long fp = SaveFiles.Fingerprint(slot);
+            if (fp == 0)
+            {
+                return;
+            }
+            if (_hostSlotFingerprint == 0)
+            {
+                _hostSlotFingerprint = fp;   // 记基线
+                return;
+            }
+            if (fp == _hostSlotFingerprint)
+            {
+                return;
+            }
+
+            _hostSlotFingerprint = fp;
+            Plugin.Log.LogInfo("BZM: 房主存档变了（" + slot + "）→ 重新上传");
+            StartUpload(slot);
         }
 
         // ================= 右下角提示 =================

@@ -36,6 +36,7 @@ namespace BelowZeroMultiplayer
         private string _saveSlot;
         private Transform _saveSlotRoot;
         private readonly List<Button> _saveSlotButtons = new List<Button>();
+        private Text _saveDescText;
         private readonly List<string> _saveSlotNames = new List<string>();
 
         // ================= 存档选择 UI =================
@@ -55,12 +56,12 @@ namespace BelowZeroMultiplayer
             _saveSlotButtons.Clear();
             _saveSlotNames.Clear();
 
-            AddSlotButton("", "不传存档", 120f);
+            AddSlotButton("", "新游戏", 110f);
 
             string[] slots = SaveFiles.ListSlots();
             for (int i = 0; i < slots.Length; i++)
             {
-                AddSlotButton(slots[i], SaveFiles.DescribeSlot(slots[i]), 250f);
+                AddSlotButton(slots[i], slots[i], 140f);   // 按钮上只写槽名，别挤
             }
 
             // 默认选第一个真存档（没有就"不传"）
@@ -90,6 +91,19 @@ namespace BelowZeroMultiplayer
             for (int i = 0; i < _saveSlotButtons.Count; i++)
             {
                 SetButtonActive(_saveSlotButtons[i], _saveSlotNames[i] == _saveSlot);
+            }
+
+            // 选中项的描述写下面一行（按钮上放不下）
+            if (_saveDescText != null)
+            {
+                if (string.IsNullOrEmpty(_saveSlot))
+                {
+                    _saveDescText.text = "新游戏：从零开始一个全新的世界";
+                }
+                else
+                {
+                    _saveDescText.text = "存档：" + SaveFiles.DescribeSlot(_saveSlot);
+                }
             }
         }
 
@@ -291,6 +305,7 @@ namespace BelowZeroMultiplayer
                 TickDownload();
             }
             WatchRoomSlot();
+            WatchHostSlot();
         }
 
         /// <summary>
