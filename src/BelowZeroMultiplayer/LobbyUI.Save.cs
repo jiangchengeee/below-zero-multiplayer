@@ -66,9 +66,16 @@ namespace BelowZeroMultiplayer
             {
                 return;
             }
-            _saveDescText.text = string.IsNullOrEmpty(_saveSlot)
-                ? "新游戏 · 从零开始"
-                : SaveFiles.Friendly(_saveSlot);
+            // 只写个短的（完整信息在'选择存档…'那个页面里）
+            if (string.IsNullOrEmpty(_saveSlot))
+            {
+                _saveDescText.text = "新游戏";
+            }
+            else
+            {
+                string mode = SaveFiles.ModeName(_saveSlot);
+                _saveDescText.text = mode.Length > 0 ? mode : "存档";
+            }
         }
 
         // ---------------- 选择存档页（带截图，可滚动）----------------
