@@ -671,7 +671,13 @@ namespace BelowZeroMultiplayer
             _net.Start();
         }
 
-        /// <summary>给 Net 用：我现在的朝向（度）。</summary>
+        /// <summary>
+        /// 给 Net 用：我现在的朝向（度）。
+        ///
+        /// 注意：**不能用 Player.main.transform.eulerAngles.y** ——
+        /// 第一人称的视角是相机在转，玩家根节点的朝向基本不动。
+        /// 视角的 yaw 存在 MainCameraControl.rotationX 里（就是它把相机左右转的那个值）。
+        /// </summary>
         private float ReadMyYaw()
         {
             Player p = Player.main;
@@ -679,6 +685,13 @@ namespace BelowZeroMultiplayer
             {
                 return 0f;
             }
+
+            MainCameraControl mcc = MainCameraControl.main;
+            if (mcc != null)
+            {
+                return mcc.rotationX;
+            }
+
             return p.transform.eulerAngles.y;
         }
 
