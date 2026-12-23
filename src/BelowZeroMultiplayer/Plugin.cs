@@ -535,6 +535,34 @@ namespace BelowZeroMultiplayer
                 {
                     rp.Go.transform.position = pos;
                     rp.Go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);   // 模型朝向
+
+                    // ---- 驱动动画（不然是站尸 pose）----
+                    float speed = 0f;
+                    if (rp.LastTime > 0)
+                    {
+                        double dt = now - rp.LastTime;
+                        if (dt > 0.01 && dt < 1.0)
+                        {
+                            float d = Vector3.Distance(pos, rp.LastPos);
+                            if (d < 20f)   // 传送(读档/重生)不算速度
+                            {
+                                speed = d / (float)dt;
+                            }
+                        }
+                    }
+                    rp.LastPos = pos;
+                    rp.LastTime = now;
+
+                    if (rp.Animator == null)
+                    {
+                        rp.Animator = FindBodyAnimator(rp.Go);
+                    }
+                    if (rp.Animator != null)
+                    {
+                        rp.Animator.SetFloat("move_speed", speed);
+                        rp.Animator.SetBool("is_underwater", pos.y < -0.5f);
+                        rp.Animator.SetBool("swimming_fast", speed > 3f);
+                    }
                 }
             }
 
@@ -546,6 +574,28 @@ namespace BelowZeroMultiplayer
                 }
                 Log.LogInfo("BZM: 清掉 " + dead.Count + " 个已销毁的球（下一个包会重建）");
             }
+        }
+
+        /// <summary>
+        /// 从克隆里挑出"身体"的 Animator。
+        /// 克隆里有好几个 Animator（身体 / 头），头的没有 move_speed 参数；
+        /// 拿错的话 SetFloat("move_speed") 没反应 → 还是站尸 pose。
+        /// </summary>
+        private static Animator FindBodyAnimator(GameObject go)
+        {
+            Animator[] ans = go.GetComponentsInChildren<Animator>(true);
+            for (int i = 0; i < ans.Length; i++)
+            {
+                AnimatorControllerParameter[] ps = ans[i].parameters;
+                for (int j = 0; j < ps.Length; j++)
+                {
+                    if (ps[j].name == "move_speed")
+                    {
+                        return ans[i];
+                    }
+                }
+            }
+            return ans.Length > 0 ? ans[0] : null;
         }
 
         /// <summary>
@@ -575,6 +625,9 @@ namespace BelowZeroMultiplayer
                     // 游戏把"本地玩家的头"藏起来了（SetHeadVisible(false)）——
                     // 克隆会把"藏起来"这个状态一起带过来，所以要重新打开。
                     RestoreRemoteHead(go);
+
+                    Animator[] ans = go.GetComponentsInChildren<Animator>(true);
+                    Log.LogInfo("BZM: 克隆玩家模型完成，Animator 数量=" + ans.Length);
 
                     go.transform.SetParent(null, true);
                 }
