@@ -353,6 +353,26 @@ namespace BelowZeroMultiplayer
             // else: 已经在游戏里、又没有房间 → 没反应
         }
 
+        private bool _dumpedHierarchy;
+
+        /// <summary>临时诊断：把 Player.main 的层级打出来（找有没有可用的玩家模型）。</summary>
+        private void DumpPlayerHierarchy(Transform t, int depth, ref string sb)
+        {
+            if (depth > 3) return;
+            sb += "\n" + new string(' ', depth * 2) + t.name;
+            MonoBehaviour[] comps = t.GetComponents<MonoBehaviour>();
+            for (int i = 0; i < comps.Length; i++)
+            {
+                if (comps[i] != null) sb += " [" + comps[i].GetType().Name + "]";
+            }
+            SkinnedMeshRenderer smr = t.GetComponent<SkinnedMeshRenderer>();
+            if (smr != null) sb += " <SkinnedMeshRenderer>";
+            for (int i = 0; i < t.childCount; i++)
+            {
+                DumpPlayerHierarchy(t.GetChild(i), depth + 1, ref sb);
+            }
+        }
+
         private readonly System.Collections.Generic.Dictionary<int, int> _posRx =
             new System.Collections.Generic.Dictionary<int, int>();
         private float _posRxTimer;
@@ -373,6 +393,14 @@ namespace BelowZeroMultiplayer
             Player player = Player.main;
             if (player != null)
             {
+                if (!_dumpedHierarchy)
+                {
+                    _dumpedHierarchy = true;
+                    string sb = "";
+                    DumpPlayerHierarchy(player.transform, 0, ref sb);
+                    Log.LogInfo("BZM-HIER 玩家层级:" + sb);
+                }
+
                 Vector3 pos = player.transform.position;
                 lock (_posLock)
                 {
@@ -452,35 +480,85 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        /// <summary>
+        /// 在对方的位置放一个"人"——直接把游戏自己的玩家模型克隆一份。
+        ///
+        /// 原来是个球（调试用），现在换成 Player/body/player_view_female 那个模型。
+        /// 克隆出来的副本上要剥掉这些组件，不然会乱套：
+        ///   - MonoBehaviour（ArmsController / AimIK / FullBodyBipedIK / StoryGoalHandler…）
+        ///     它们假设自己是本地玩家，会去动相机、播声音
+        ///   - AudioSource / Collider / Rigidbody
+        /// 只留 Transform / Renderer / MeshFilter / Animator。
+        /// </summary>
         private GameObject CreateMarker(int id)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            GameObject go = null;
 
-            // 去掉碰撞体：不然玩家会被球顶着走
-            Collider col = go.GetComponent<Collider>();
-            if (col != null)
-            {
-                Destroy(col);
-            }
-
-            go.name = $"BZM_Remote_{id}";
-            go.transform.localScale = Vector3.one * 0.8f;
-
-            // 尽量给个亮色（拿不到材质就算了，能看到球就行）
             try
             {
-                Renderer r = go.GetComponent<Renderer>();
-                if (r != null && r.material != null)
+                Transform body = Player.main != null ? Player.main.transform.Find("body") : null;
+                if (body != null)
                 {
-                    r.material.color = new Color(1f, 0.5f, 0.1f, 1f);   // 橙色
+                    go = Instantiate(body.gameObject);
+                    go.name = "BZM_Remote_" + id;
+
+                    StripRemoteComponents(go);
+
+                    // 模型原点是脚底还是腰，克隆后位置可能偏一点；先按原样摆，
+                    // 偏了在 UpdateRemotePlayers 里用 modelOffset 调。
+                    go.transform.SetParent(null, true);
                 }
             }
             catch (Exception e)
             {
-                Log.LogWarning($"BZM: 设置球颜色失败（不影响功能）: {e.Message}");
+                Log.LogWarning("BZM: 克隆玩家模型失败（退回球）: " + e.Message);
+                go = null;
+            }
+
+            if (go == null)
+            {
+                // 兜底：还是球
+                go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Collider col = go.GetComponent<Collider>();
+                if (col != null)
+                {
+                    Destroy(col);
+                }
+                go.name = "BZM_Remote_" + id;
+                go.transform.localScale = Vector3.one * 0.8f;
+
+                try
+                {
+                    Renderer r = go.GetComponent<Renderer>();
+                    if (r != null && r.material != null)
+                    {
+                        r.material.color = new Color(1f, 0.5f, 0.1f, 1f);
+                    }
+                }
+                catch { }
             }
 
             return go;
+        }
+
+        /// <summary>把克隆出来的玩家模型上"会用"的组件都剥掉（只留渲染和骨架）。</summary>
+        private static void StripRemoteComponents(GameObject go)
+        {
+            Transform[] all = go.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Component[] comps = all[i].GetComponents<Component>();
+                for (int j = 0; j < comps.Length; j++)
+                {
+                    Component c = comps[j];
+                    if (c == null) continue;
+                    if (c is Transform) continue;
+                    if (c is Renderer) continue;      // SkinnedMeshRenderer / MeshRenderer
+                    if (c is MeshFilter) continue;
+                    if (c is Animator) continue;      // 留个动画器，让它自己播默认动画
+                    Destroy(c);
+                }
+            }
         }
 
         private void OnDestroy()

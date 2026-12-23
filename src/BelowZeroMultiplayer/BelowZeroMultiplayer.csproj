@@ -61,6 +61,12 @@
       <Private>false</Private>
     </Reference>
 
+    <!-- Animator 在这个模块里（克隆玩家模型时要跳过它） -->
+    <Reference Include="UnityEngine.AnimationModule">
+      <HintPath>$(ManagedDir)/UnityEngine.AnimationModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
     <!-- 读存档截图用（Texture2D.LoadImage） -->
     <Reference Include="UnityEngine.ImageConversionModule">
       <HintPath>$(ManagedDir)/UnityEngine.ImageConversionModule.dll</HintPath>
