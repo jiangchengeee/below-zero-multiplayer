@@ -150,7 +150,10 @@ namespace BelowZeroMultiplayer
         /// <summary>一个远程玩家的显示状态：球 + 它自己的快照缓冲。</summary>
         private class RemotePlayer
         {
-            public GameObject Go;                                        // 游戏里那个球
+            public GameObject Go;                                        // 克隆的玩家模型
+            public Animator Animator;                                    // 它身上的动画器
+            public Vector3 LastPos;                                      // 上一帧位置（算速度用）
+            public double LastTime;
             public readonly List<Snapshot> Snapshots = new List<Snapshot>();   // 按时间递增
 
             /// <summary>新到一个样本：放进缓冲，必要时清掉太老的。</summary>
