@@ -41,6 +41,7 @@ namespace BelowZeroMultiplayer
         private Transform _savePickContent;
         private readonly List<Texture2D> _savePickTextures = new List<Texture2D>();
         private bool _saveSlotChosen;
+        private Text _saveDescText;
 
         /// <summary>刷新"当前选了啥"（门口那一小行文字）。</summary>
         private void RefreshSaveSlots()
@@ -61,7 +62,23 @@ namespace BelowZeroMultiplayer
 
         private void UpdateSlotHighlight()
         {
-            // 创建页不再显示额外文字（完整信息在'选择存档…'列表里）
+            if (_saveDescText == null)
+            {
+                return;
+            }
+
+            if (!_saveSlotChosen)
+            {
+                _saveDescText.text = "还没选（点左边选）";
+            }
+            else if (string.IsNullOrEmpty(_saveSlot))
+            {
+                _saveDescText.text = "已选：新游戏";
+            }
+            else
+            {
+                _saveDescText.text = "已选：" + SaveFiles.Friendly(_saveSlot);
+            }
         }
 
         // ---------------- 选择存档页（带截图，可滚动）----------------
