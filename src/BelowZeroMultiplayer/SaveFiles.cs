@@ -164,18 +164,14 @@ namespace BelowZeroMultiplayer
             }
         }
 
-        /// <summary>生成一个不会覆盖别人的存档名。</summary>
+        /// <summary>
+        /// 房间对应的存档槽名。
+        /// 固定用 bzm_&lt;房间id&gt; —— 同一个房间每次加入都会覆盖它，
+        /// 这样你拿到的永远是房主那边的最新世界（不会堆一堆副本）。
+        /// </summary>
         public static string NewSlotName(string roomId)
         {
-            string baseName = "bzm_" + roomId;
-            string name = baseName;
-            int n = 2;
-            while (Directory.Exists(Path.Combine(Root, name)))
-            {
-                name = baseName + "_" + n;
-                n++;
-            }
-            return name;
+            return "bzm_" + roomId;
         }
 
         // ---------------- base64url（不带 = 号）----------------

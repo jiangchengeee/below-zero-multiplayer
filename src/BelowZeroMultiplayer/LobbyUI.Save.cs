@@ -263,9 +263,12 @@ namespace BelowZeroMultiplayer
             _downloadedRoom = _roomId;
             _downBuf = null;
 
-            _hint.text = "存档已就绪：「" + slot + "」—— 回主菜单载入它";
-            Toast("存档已就绪：" + slot);
+            _hint.text = "存档已就绪：「" + slot + "」";
+            Toast("存档已就绪，正在进入游戏…");
             Plugin.Log.LogInfo("BZM: 存档已下载并写入 " + slot);
+
+            // 直接进游戏（这是房主存档的副本，你在这里的进度不会同步给房主）
+            SaveLoader.Load(slot);
         }
 
         // ================= 每帧调用 =================

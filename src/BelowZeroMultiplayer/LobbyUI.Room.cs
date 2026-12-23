@@ -168,6 +168,12 @@ namespace BelowZeroMultiplayer
                     _hint.text = "房间已创建 · 房间 ID：「" + _roomId + "」—— 把这个 ID 告诉朋友";
                     RequestRoomInfo();
                     StartUpload(_saveSlot);   // 选了存档就开始往服务器传
+
+                    // 直接进存档 —— 不然房主在开始界面看不到加入申请
+                    if (!string.IsNullOrEmpty(_saveSlot))
+                    {
+                        SaveLoader.Load(_saveSlot);
+                    }
                     break;
 
                 case "ROOM_JOINED":
