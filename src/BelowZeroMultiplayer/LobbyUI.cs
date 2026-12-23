@@ -59,6 +59,9 @@ namespace BelowZeroMultiplayer
         private InputField _createIdInput;
         private InputField _createNameInput;
         private Text _createSummary;
+        private readonly List<Button> _maxButtons = new List<Button>();
+        private readonly List<Button> _applyButtons = new List<Button>();
+        private readonly List<Button> _publicButtons = new List<Button>();
 
         // ---- 状态 ----
         private bool _isOpen;
@@ -180,7 +183,11 @@ namespace BelowZeroMultiplayer
             rt.sizeDelta = new Vector2(1000f, 640f);
 
             Image bg = _panel.AddComponent<Image>();
-            bg.color = new Color(0f, 0f, 0f, 0.82f);
+            bg.sprite = UiStyle.Rounded;
+            bg.type = Image.Type.Sliced;
+            bg.color = UiStyle.PanelBg;
+
+            AddOutline(_panel.transform);
 
             // 挂上游戏自己的"界面接管输入"组件（我们继承了它，见 BzmInputGroup）：
             // Select() 会一次性做完三件事 —— 解锁光标、锁住移动、锁住视角（相机）。
@@ -188,22 +195,79 @@ namespace BelowZeroMultiplayer
             group.Raycaster = GetComponent<GraphicRaycaster>();   // 用我们 Canvas 的 raycaster
             _inputGroup = group;
 
-            _title = MakeText(_panel.transform, "大厅", 34, TextAnchor.MiddleLeft,
-                new Vector2(-380f, 288f), new Vector2(400f, 50f));
+            // 标题（左上）
+            _title = MakeText(_panel.transform, "大厅", 30, TextAnchor.MiddleLeft,
+                new Vector2(-200f, 268f), new Vector2(560f, 44f));
+            _title.color = UiStyle.Accent;
 
-            _status = MakeText(_panel.transform, "", 18, TextAnchor.MiddleRight,
-                new Vector2(340f, 288f), new Vector2(360f, 40f));
-            _status.color = new Color(1f, 1f, 1f, 0.55f);
+            // 状态（标题栏右边）
+            _status = MakeText(_panel.transform, "", 16, TextAnchor.MiddleRight,
+                new Vector2(280f, 268f), new Vector2(300f, 30f));
+            _status.color = UiStyle.TextDim;
 
+            // 关闭按钮（右上角）
+            MakeButton(_panel.transform, "✕", new Vector2(465f, 276f), new Vector2(36f, 36f),
+                () => SetOpen(false));
+
+            // 标题栏下的分隔线
+            MakeLine(_panel.transform, new Vector2(0f, 236f), new Vector2(960f, 1.5f), UiStyle.Border);
+
+            // 底部提示
             _hint = MakeText(_panel.transform, "", 18, TextAnchor.MiddleCenter,
-                new Vector2(0f, -292f), new Vector2(900f, 40f));
-            _hint.color = new Color(1f, 0.85f, 0.4f, 0.95f);
+                new Vector2(0f, -292f), new Vector2(940f, 30f));
+            _hint.color = UiStyle.Warn;
 
             BuildLobbyPage();
             BuildCreatePage();
             BuildRoomPage();
             BuildToast();
             ShowPage(_lobbyPage);
+        }
+
+        /// <summary>给一块区域加圆角描边（不挡点击）。</summary>
+        private static void AddOutline(Transform parent)
+        {
+            GameObject go = new GameObject("Outline");
+            go.transform.SetParent(parent, false);
+
+            Image img = go.AddComponent<Image>();
+            img.sprite = UiStyle.Outline;
+            img.type = Image.Type.Sliced;
+            img.color = UiStyle.Border;
+            img.raycastTarget = false;
+
+            StretchAll(go.GetComponent<RectTransform>());
+        }
+
+        private static void StretchAll(RectTransform rt)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
+        private static void MakeLine(Transform parent, Vector2 pos, Vector2 size, Color color)
+        {
+            GameObject go = new GameObject("Line");
+            go.transform.SetParent(parent, false);
+
+            Image img = go.AddComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
+
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+        }
+
+        /// <summary>表单左侧的标签。</summary>
+        private static Text MakeLabel(Transform parent, string text, Vector2 pos)
+        {
+            Text t = MakeText(parent, text, 18, TextAnchor.MiddleRight, pos, new Vector2(160f, 44f));
+            t.color = UiStyle.TextDim;
+            return t;
         }
 
         // ---------------- 大厅页 ----------------
@@ -237,7 +301,7 @@ namespace BelowZeroMultiplayer
             lrt.anchorMin = new Vector2(0f, 0f);
             lrt.anchorMax = new Vector2(1f, 1f);
             lrt.offsetMin = new Vector2(50f, 60f);
-            lrt.offsetMax = new Vector2(-50f, -60f);
+            lrt.offsetMax = new Vector2(-50f, -144f);
 
             VerticalLayoutGroup vlg = listRoot.AddComponent<VerticalLayoutGroup>();
             vlg.childControlWidth = true;
@@ -249,8 +313,9 @@ namespace BelowZeroMultiplayer
 
             _roomListRoot = listRoot.transform;
 
-            MakeText(_roomListRoot, "（还没有房间，点右上角「创建房间」建一个）", 20,
+            Text empty = MakeText(_roomListRoot, "还没有房间 —— 点右边的「创建房间」开一个", 18,
                 TextAnchor.MiddleCenter, Vector2.zero, new Vector2(800f, 40f));
+            empty.color = UiStyle.TextDim;
         }
 
         // ---------------- 创建页 ----------------
@@ -267,42 +332,41 @@ namespace BelowZeroMultiplayer
 
             float y = 210f;
 
-            MakeText(_createPage.transform, "房间 ID", 20, TextAnchor.MiddleRight,
-                new Vector2(-260f, y), new Vector2(160f, 44f));
+            MakeLabel(_createPage.transform, "房间 ID", new Vector2(-260f, y));
             _createIdInput = MakeInput(_createPage.transform, "别人靠这个找你的房间",
                 new Vector2(120f, y), new Vector2(480f, 44f));
 
             y -= 70f;
-            MakeText(_createPage.transform, "房间名", 20, TextAnchor.MiddleRight,
-                new Vector2(-260f, y), new Vector2(160f, 44f));
+            MakeLabel(_createPage.transform, "房间名", new Vector2(-260f, y));
             _createNameInput = MakeInput(_createPage.transform, "显示在列表里的名字",
                 new Vector2(120f, y), new Vector2(480f, 44f));
 
             y -= 80f;
-            MakeText(_createPage.transform, "人数上限", 20, TextAnchor.MiddleRight,
-                new Vector2(-260f, y), new Vector2(160f, 44f));
-            MakeButton(_createPage.transform, "2 人", new Vector2(20f, y), new Vector2(100f, 44f),
-                () => { _createMax = 2; RefreshCreateSummary(); });
-            MakeButton(_createPage.transform, "3 人", new Vector2(140f, y), new Vector2(100f, 44f),
-                () => { _createMax = 3; RefreshCreateSummary(); });
-            MakeButton(_createPage.transform, "4 人", new Vector2(260f, y), new Vector2(100f, 44f),
-                () => { _createMax = 4; RefreshCreateSummary(); });
+            MakeLabel(_createPage.transform, "人数上限", new Vector2(-260f, y));
+            _maxButtons.Clear();
+            for (int i = 0; i < 3; i++)
+            {
+                int n = i + 2;
+                _maxButtons.Add(MakeButton(_createPage.transform, n + " 人",
+                    new Vector2(20f + i * 120f, y), new Vector2(100f, 44f),
+                    () => { _createMax = n; RefreshCreateSummary(); }));
+            }
 
             y -= 70f;
-            MakeText(_createPage.transform, "加入方式", 20, TextAnchor.MiddleRight,
-                new Vector2(-260f, y), new Vector2(160f, 44f));
-            MakeButton(_createPage.transform, "直接加入", new Vector2(20f, y), new Vector2(160f, 44f),
-                () => { _createApply = false; RefreshCreateSummary(); });
-            MakeButton(_createPage.transform, "申请加入", new Vector2(210f, y), new Vector2(160f, 44f),
-                () => { _createApply = true; RefreshCreateSummary(); });
+            MakeLabel(_createPage.transform, "加入方式", new Vector2(-260f, y));
+            _applyButtons.Clear();
+            _applyButtons.Add(MakeButton(_createPage.transform, "直接加入", new Vector2(20f, y), new Vector2(160f, 44f),
+                () => { _createApply = false; RefreshCreateSummary(); }));
+            _applyButtons.Add(MakeButton(_createPage.transform, "申请加入", new Vector2(210f, y), new Vector2(160f, 44f),
+                () => { _createApply = true; RefreshCreateSummary(); }));
 
             y -= 70f;
-            MakeText(_createPage.transform, "是否公开", 20, TextAnchor.MiddleRight,
-                new Vector2(-260f, y), new Vector2(160f, 44f));
-            MakeButton(_createPage.transform, "公开", new Vector2(20f, y), new Vector2(160f, 44f),
-                () => { _createPublic = true; RefreshCreateSummary(); });
-            MakeButton(_createPage.transform, "不公开", new Vector2(210f, y), new Vector2(160f, 44f),
-                () => { _createPublic = false; RefreshCreateSummary(); });
+            MakeLabel(_createPage.transform, "是否公开", new Vector2(-260f, y));
+            _publicButtons.Clear();
+            _publicButtons.Add(MakeButton(_createPage.transform, "公开", new Vector2(20f, y), new Vector2(160f, 44f),
+                () => { _createPublic = true; RefreshCreateSummary(); }));
+            _publicButtons.Add(MakeButton(_createPage.transform, "不公开", new Vector2(210f, y), new Vector2(160f, 44f),
+                () => { _createPublic = false; RefreshCreateSummary(); }));
 
             MakeButton(_createPage.transform, "← 返回", new Vector2(-400f, 210f), new Vector2(130f, 44f),
                 () => ShowPage(_lobbyPage));
@@ -314,12 +378,27 @@ namespace BelowZeroMultiplayer
             RefreshCreateSummary();
 
             MakeButton(_createPage.transform, "开始创建", new Vector2(0f, -240f), new Vector2(260f, 56f),
-                DoCreateRoom);
+                DoCreateRoom, BtnKind.Primary);
         }
 
         /// <summary>把"当前选了什么"写在界面上（不然点按钮没反馈）。</summary>
         private void RefreshCreateSummary()
         {
+            for (int i = 0; i < _maxButtons.Count; i++)
+            {
+                SetButtonActive(_maxButtons[i], i + 2 == _createMax);
+            }
+            if (_applyButtons.Count == 2)
+            {
+                SetButtonActive(_applyButtons[0], !_createApply);
+                SetButtonActive(_applyButtons[1], _createApply);
+            }
+            if (_publicButtons.Count == 2)
+            {
+                SetButtonActive(_publicButtons[0], _createPublic);
+                SetButtonActive(_publicButtons[1], !_createPublic);
+            }
+
             if (_createSummary == null)
             {
                 return;
@@ -328,6 +407,25 @@ namespace BelowZeroMultiplayer
                 _createMax,
                 _createApply ? "申请加入" : "直接加入",
                 _createPublic ? "公开" : "不公开");
+        }
+
+        /// <summary>按钮的"选中"状态：亮青底 + 深色字。</summary>
+        private static void SetButtonActive(Button b, bool on)
+        {
+            if (b == null)
+            {
+                return;
+            }
+            Image img = b.GetComponent<Image>();
+            if (img != null)
+            {
+                img.color = on ? UiStyle.Accent : UiStyle.Btn;
+            }
+            Text t = b.GetComponentInChildren<Text>();
+            if (t != null)
+            {
+                t.color = on ? UiStyle.OnAccent : UiStyle.Text;
+            }
         }
 
         // ================= 页面切换 =================
@@ -619,8 +717,8 @@ namespace BelowZeroMultiplayer
                     r.JoinMode == "apply" ? "申请加入" : "直接加入",
                     r.Public ? "公开" : "不公开");
 
-                Button b = MakeButton(_roomListRoot, label, Vector2.zero, new Vector2(820f, 44f),
-                    () => OnClickRoom(captured));
+                Button b = MakeButton(_roomListRoot, label, Vector2.zero, new Vector2(820f, 46f),
+                    () => OnClickRoom(captured), BtnKind.Normal, TextAnchor.MiddleLeft);
             }
         }
 
@@ -645,7 +743,7 @@ namespace BelowZeroMultiplayer
             Text t = go.AddComponent<Text>();
             t.font = UiFont;
             t.fontSize = fontSize;
-            t.color = Color.white;
+            t.color = UiStyle.Text;
             t.alignment = align;
             t.text = text;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -663,28 +761,53 @@ namespace BelowZeroMultiplayer
         }
 
         public static Button MakeButton(Transform parent, string label, Vector2 anchoredPos,
-            Vector2 size, Action onClick)
+            Vector2 size, Action onClick, BtnKind kind = BtnKind.Normal,
+            TextAnchor align = TextAnchor.MiddleCenter)
         {
             GameObject go = new GameObject("Button");
             go.transform.SetParent(parent, false);
 
             Image img = go.AddComponent<Image>();
-            img.color = new Color(0.18f, 0.43f, 0.78f, 0.92f);
+            img.sprite = UiStyle.Rounded;
+            img.type = Image.Type.Sliced;
+            img.color = kind == BtnKind.Primary ? UiStyle.Accent
+                       : kind == BtnKind.Danger ? UiStyle.Danger
+                       : UiStyle.Btn;
 
             Button b = go.AddComponent<Button>();
             b.targetGraphic = img;
+
+            // 悬停/按下给点反馈（Button 会拿这里的颜色去乘 Image 的颜色）
+            ColorBlock cb = b.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = new Color(1.4f, 1.4f, 1.4f, 1f);
+            cb.pressedColor = new Color(0.72f, 0.72f, 0.72f, 1f);
+            cb.selectedColor = Color.white;
+            cb.disabledColor = new Color(0.5f, 0.5f, 0.5f, 0.5f);
+            cb.fadeDuration = 0.08f;
+            b.colors = cb;
 
             if (onClick != null)
             {
                 b.onClick.AddListener(() => onClick());
             }
 
-            Text t = MakeText(go.transform, label, 20, TextAnchor.MiddleCenter, Vector2.zero, size);
+            Text t = MakeText(go.transform, label, 20, align, Vector2.zero, size);
+            t.color = kind == BtnKind.Primary ? UiStyle.OnAccent : UiStyle.Text;
+
             RectTransform trt = t.GetComponent<RectTransform>();
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
-            trt.offsetMin = Vector2.zero;
-            trt.offsetMax = Vector2.zero;
+            if (align == TextAnchor.MiddleCenter)
+            {
+                trt.offsetMin = Vector2.zero;
+                trt.offsetMax = Vector2.zero;
+            }
+            else
+            {
+                trt.offsetMin = new Vector2(18f, 0f);
+                trt.offsetMax = new Vector2(-18f, 0f);
+            }
 
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -703,7 +826,9 @@ namespace BelowZeroMultiplayer
             go.transform.SetParent(parent, false);
 
             Image bg = go.AddComponent<Image>();
-            bg.color = new Color(1f, 1f, 1f, 0.10f);
+            bg.sprite = UiStyle.Rounded;
+            bg.type = Image.Type.Sliced;
+            bg.color = UiStyle.FieldBg;
 
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -712,8 +837,10 @@ namespace BelowZeroMultiplayer
             rt.anchoredPosition = anchoredPos;
             rt.sizeDelta = size;
 
+            AddOutline(go.transform);
+
             Text ph = MakeText(go.transform, placeholder, 18, TextAnchor.MiddleLeft, Vector2.zero, size);
-            ph.color = new Color(1f, 1f, 1f, 0.35f);
+            ph.color = UiStyle.TextDim;
             Stretch(ph.GetComponent<RectTransform>(), 12f);
 
             Text txt = MakeText(go.transform, "", 18, TextAnchor.MiddleLeft, Vector2.zero, size);

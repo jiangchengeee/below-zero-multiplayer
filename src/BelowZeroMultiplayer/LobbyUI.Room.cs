@@ -63,6 +63,7 @@ namespace BelowZeroMultiplayer
             // ---- 左边：房间信息 ----
             _roomInfoText = MakeText(_roomPage.transform, "", 22, TextAnchor.MiddleLeft,
                 new Vector2(-250f, 200f), new Vector2(460f, 40f));
+            _roomInfoText.color = UiStyle.Accent;
 
             _roomMembersText = MakeText(_roomPage.transform, "", 20, TextAnchor.UpperLeft,
                 new Vector2(-250f, 110f), new Vector2(460f, 150f));
@@ -71,7 +72,7 @@ namespace BelowZeroMultiplayer
 
             _pendingLabel = MakeText(_roomPage.transform, "", 20, TextAnchor.MiddleLeft,
                 new Vector2(-250f, 10f), new Vector2(460f, 30f));
-            _pendingLabel.color = new Color(1f, 0.85f, 0.4f, 1f);
+            _pendingLabel.color = UiStyle.Warn;
 
             // 申请队列容器（每行：名字 + 批准 + 拒绝）
             GameObject pendingRoot = new GameObject("PendingList");
@@ -96,11 +97,12 @@ namespace BelowZeroMultiplayer
                 () => { if (Sender != null) Sender("ROOM_LEAVE", new string[0]); });
 
             MakeButton(_roomPage.transform, "解散房间", new Vector2(-200f, -270f), new Vector2(160f, 44f),
-                () => { if (Sender != null) Sender("ROOM_DISSOLVE", new string[0]); });
+                () => { if (Sender != null) Sender("ROOM_DISSOLVE", new string[0]); }, BtnKind.Danger);
 
             // ---- 右边：聊天 ----
-            MakeText(_roomPage.transform, "聊天", 22, TextAnchor.MiddleLeft,
+            Text chatTitle = MakeText(_roomPage.transform, "聊天", 22, TextAnchor.MiddleLeft,
                 new Vector2(250f, 200f), new Vector2(400f, 40f));
+            chatTitle.color = UiStyle.Accent;
 
             _chatText = MakeText(_roomPage.transform, "", 18, TextAnchor.LowerLeft,
                 new Vector2(250f, 100f), new Vector2(420f, 170f));
@@ -111,7 +113,7 @@ namespace BelowZeroMultiplayer
                 new Vector2(200f, -20f), new Vector2(300f, 44f));
 
             MakeButton(_roomPage.transform, "发送", new Vector2(420f, -20f), new Vector2(90f, 44f),
-                SendChat);
+                SendChat, BtnKind.Primary);
         }
 
         private void BuildToast()
@@ -128,10 +130,15 @@ namespace BelowZeroMultiplayer
             rt.sizeDelta = new Vector2(460f, 56f);
 
             Image bg = _toastGo.AddComponent<Image>();
-            bg.color = new Color(0f, 0f, 0f, 0.75f);
+            bg.sprite = UiStyle.Rounded;
+            bg.type = Image.Type.Sliced;
+            bg.color = UiStyle.PanelBg;
+
+            AddOutline(_toastGo.transform);
 
             _toastText = MakeText(_toastGo.transform, "", 18, TextAnchor.MiddleLeft,
                 Vector2.zero, new Vector2(440f, 52f));
+            _toastText.color = UiStyle.Accent;
 
             RectTransform trt = _toastText.GetComponent<RectTransform>();
             trt.anchorMin = Vector2.zero;
@@ -416,7 +423,7 @@ namespace BelowZeroMultiplayer
                 le.preferredHeight = 36f;
 
                 Button ok = MakeButton(row.transform, "批准", Vector2.zero, new Vector2(80f, 36f),
-                    () => Approve(pid));
+                    () => Approve(pid), BtnKind.Primary);
                 LayoutElement le2 = ok.gameObject.AddComponent<LayoutElement>();
                 le2.preferredWidth = 80f;
                 le2.preferredHeight = 36f;
