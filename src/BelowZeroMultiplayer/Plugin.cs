@@ -29,8 +29,39 @@ namespace BelowZeroMultiplayer
         // ---------------- 网络配置 ----------------
         private const string ServerHost = "127.0.0.1";
         private const int ServerPort = 7888;
-        private const int PlayerId = 1;                  // 先固定，M4 按连接分配
         private const int SendIntervalMs = 100;          // 10 Hz（每 100ms 发一次）
+
+        // ---------------- 玩家身份 ----------------
+        /// <summary>服务器分配的玩家 id（连上之后收到 WELCOME 才知道；0 = 还没拿到）。</summary>
+        private volatile int _playerId;
+
+        /// <summary>
+        /// 玩家名字。
+        ///
+        /// 游戏本身**没有**"玩家名"这个概念 —— 它是单机游戏，没有账号系统。
+        /// 但联机必须有：聊天要知道是谁说的，房间要知道谁是房主。
+        /// 所以这个名字是联机系统自己加上去的，默认取 Steam 昵称
+        /// （游戏自带 Steamworks.NET），拿不到就先用"玩家"。
+        /// </summary>
+        private string _playerName;
+
+        /// <summary>从 Steam 昵称拿一个默认名字。拿不到就回退。</summary>
+        private static string DetectPlayerName()
+        {
+            try
+            {
+                string n = Steamworks.SteamFriends.GetPersonaName();
+                if (!string.IsNullOrEmpty(n))
+                {
+                    return n.Trim();
+                }
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("BZM: 读 Steam 昵称失败（不影响联机）: " + e.Message);
+            }
+            return "玩家";
+        }
 
         // ---------------- 插值参数 ----------------
         /// <summary>
@@ -180,6 +211,10 @@ namespace BelowZeroMultiplayer
         {
             Log = Logger;
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
+
+            _playerName = DetectPlayerName();
+            Log.LogInfo("BZM: 玩家名 = " + _playerName);
+
             CreateUI();
             StartNetworking();
         }
@@ -344,6 +379,9 @@ namespace BelowZeroMultiplayer
                         };
                         recvThread.Start();
 
+                        // 先报名字：服务器回 WELCOME <playerId>，之后才知道自己是谁
+                        SendHello(stream);
+
                         // 本线程：负责发送自己的坐标
                         while (_running && client.Connected)
                         {
@@ -355,12 +393,13 @@ namespace BelowZeroMultiplayer
                                 hasPos = _hasPos;
                             }
 
-                            if (hasPos)
+                            int pid = _playerId;
+                            if (hasPos && pid != 0)
                             {
                                 string line = string.Format(
                                     CultureInfo.InvariantCulture,
                                     "POS {0} {1:F1} {2:F1} {3:F1}\n",
-                                    PlayerId, pos.x, pos.y, pos.z);
+                                    pid, pos.x, pos.y, pos.z);
                                 byte[] bytes = Encoding.UTF8.GetBytes(line);
                                 stream.Write(bytes, 0, bytes.Length);
                             }
@@ -404,23 +443,69 @@ namespace BelowZeroMultiplayer
             }
         }
 
-        /// <summary>解析一行：POS &lt;id&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</summary>
+        /// <summary>报名字。服务器回 WELCOME &lt;playerId&gt;。</summary>
+        private void SendHello(NetworkStream stream)
+        {
+            string name = string.IsNullOrEmpty(_playerName) ? "玩家" : _playerName;
+            string line = "HELLO " + Uri.EscapeDataString(name) + "\n";
+            byte[] bytes = Encoding.UTF8.GetBytes(line);
+            stream.Write(bytes, 0, bytes.Length);
+        }
+
+        /// <summary>
+        /// 收一行，按消息类型分发。
+        ///
+        /// 协议是 "TYPE arg1 arg2 ..."，所有参数都做过 URL 编码
+        /// （名字、房间名、聊天内容可能含空格和换行）。
+        /// </summary>
         private void HandleLine(string line)
         {
             string[] p = line.Split(' ');
-            if (p.Length < 5 || p[0] != "POS")
+            if (p.Length == 0)
             {
                 return;
             }
 
+            switch (p[0])
+            {
+                case "WELCOME":
+                    OnWelcome(p);
+                    return;
+                case "ERROR":
+                    Log.LogInfo("BZM: 服务器说: " + (p.Length >= 2 ? Uri.UnescapeDataString(p[1]) : ""));
+                    return;
+                case "POS":
+                    OnPos(p);
+                    return;
+                default:
+                    return;   // 房间相关的消息等大厅界面做完再处理
+            }
+        }
+
+        private void OnWelcome(string[] p)
+        {
+            int id;
+            if (p.Length < 2 || !int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
+            {
+                return;
+            }
+
+            _playerId = id;
+            Log.LogInfo($"BZM: 服务器分配了 playerId = {id}（名字: {_playerName}）");
+        }
+
+        /// <summary>POS &lt;id&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</summary>
+        private void OnPos(string[] p)
+        {
             int id;
             float x, y, z;
+            if (p.Length < 5) return;
             if (!int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out id)) return;
             if (!float.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
             if (!float.TryParse(p[3], NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
             if (!float.TryParse(p[4], NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return;
 
-            if (id == PlayerId)
+            if (id == _playerId)
             {
                 return;   // 自己的不用画
             }
