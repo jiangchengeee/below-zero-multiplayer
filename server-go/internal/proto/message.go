@@ -22,7 +22,12 @@ const (
 	TypeError   = "ERROR"   // S→C: ERROR <原因>（给客户端看的）
 
 	// 位置
-	TypePos = "POS" // 双向: POS <playerId> <x> <y> <z>
+	TypePos = "POS" // 双向: POS <playerId> <x> <y> <z> <yaw>
+
+	// 动画参数（动作同步）
+	// 双向: ANIM <playerId> <名字=值> <名字=值> ...
+	// 只发"变了的"（delta）；值统一用字符串，接收端按参数类型解析
+	TypeAnim = "ANIM"
 
 	// 房间
 	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>

@@ -155,6 +155,8 @@ namespace BelowZeroMultiplayer
             public Vector3 LastPos;                                      // 上一帧位置（算速度用）
             public double LastTime;
             public Vector3 Smoothed;                                     // 平滑后的本地速度（动画用）
+            public bool GotAnim;                                         // 收到过发送者的 ANIM 参数
+            public Dictionary<string, AnimatorControllerParameterType> ParamTypes;
             public readonly List<Snapshot> Snapshots = new List<Snapshot>();   // 按时间递增
 
             /// <summary>新到一个样本：放进缓冲，必要时清掉太老的。</summary>
@@ -425,6 +427,12 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        private float _animTimer;
+        private readonly System.Collections.Generic.Dictionary<string, string> _lastAnimSent =
+            new System.Collections.Generic.Dictionary<string, string>();
+        private readonly System.Collections.Generic.Dictionary<int, List<string>> _pendingAnim =
+            new System.Collections.Generic.Dictionary<int, List<string>>();
+
         private readonly System.Collections.Generic.Dictionary<int, int> _posRx =
             new System.Collections.Generic.Dictionary<int, int>();
         private float _posRxTimer;
@@ -440,6 +448,7 @@ namespace BelowZeroMultiplayer
 
             HandleHotkey();
             PumpNetwork();
+            SendAnimState();
 
             // F9：让游戏自己截个屏（写文件到 /tmp/bzm_shot.png）—— 用来检查对方模型长啥样
             if (Input.GetKeyDown(KeyCode.F9))
@@ -563,9 +572,22 @@ namespace BelowZeroMultiplayer
                     if (rp.Animator == null)
                     {
                         rp.Animator = FindBodyAnimator(rp.Go);
+
+                        if (rp.Animator != null)
+                        {
+                            // 之前先到、还没法套的 ANIM 参数，现在补上
+                            List<string> pending;
+                            if (_pendingAnim.TryGetValue(kv.Key, out pending))
+                            {
+                                ApplyAnimValues(rp, pending.ToArray(), 0);
+                                _pendingAnim.Remove(kv.Key);
+                            }
+                        }
                     }
-                    if (rp.Animator != null)
+
+                    if (rp.Animator != null && !rp.GotAnim)
                     {
+                        // 还没收到发送者的 ANIM → 先用我们自己算的移动速度（兜底）
                         float speed = rp.Smoothed.magnitude;
                         rp.Animator.SetFloat("move_speed", speed);
                         rp.Animator.SetFloat("move_speed_x", rp.Smoothed.x);
@@ -843,9 +865,19 @@ namespace BelowZeroMultiplayer
                     case "POS":
                         OnPos(msg);
                         break;
+                    case "ANIM":
+                        OnAnim(msg);
+                        break;
                     case "WELCOME":
                         break;   // Net 已经处理过了（分配 playerId）
                     default:
+                        // 有新人进来 → 清掉上次发的缓存，下一次会把全部参数重发一遍
+                        // （不然新来的人只能收到之后变化的参数，看不到当前状态）
+                        if (msg.Type == "ROOM_JOINED" || msg.Type == "ROOM_MEMBER" || msg.Type == "ROOM_CREATED")
+                        {
+                            _lastAnimSent.Clear();
+                        }
+
                         // ERROR 和房间相关的消息都交给大厅界面
                         if (_ui != null)
                         {
@@ -854,6 +886,173 @@ namespace BelowZeroMultiplayer
                         break;
                 }
             }
+        }
+
+        // ---------------- 动画参数同步（ANIM） ----------------
+
+        /// <summary>
+        /// 每 0.1s 把自己 Animator 的参数值和上次发过的比一比，**变了才发**
+        /// （ANIM name=value name=value ...）。
+        /// 这样挥刀/用工具/跳跃/开 PDA/进载具 这些动作都会跟着同步。
+        /// Trigger 类型读不出当前值（是一次性事件）→ 先跳过。
+        /// </summary>
+        private void SendAnimState()
+        {
+            if (_net == null)
+            {
+                return;
+            }
+
+            Player p = Player.main;
+            if (p == null)
+            {
+                return;
+            }
+
+            Animator a = p.playerAnimator;
+            if (a == null)
+            {
+                return;
+            }
+
+            _animTimer += Time.unscaledDeltaTime;
+            if (_animTimer < 0.1f)
+            {
+                return;
+            }
+            _animTimer = 0f;
+
+            AnimatorControllerParameter[] ps = a.parameters;
+            List<string> changed = null;
+
+            for (int i = 0; i < ps.Length; i++)
+            {
+                AnimatorControllerParameter q = ps[i];
+                if (q.type == AnimatorControllerParameterType.Trigger)
+                {
+                    continue;
+                }
+
+                string v;
+                switch (q.type)
+                {
+                    case AnimatorControllerParameterType.Float:
+                        v = a.GetFloat(q.name).ToString("F2", CultureInfo.InvariantCulture);
+                        break;
+                    case AnimatorControllerParameterType.Int:
+                        v = a.GetInteger(q.name).ToString(CultureInfo.InvariantCulture);
+                        break;
+                    default:
+                        v = a.GetBool(q.name) ? "1" : "0";
+                        break;
+                }
+
+                string old;
+                if (!_lastAnimSent.TryGetValue(q.name, out old) || old != v)
+                {
+                    _lastAnimSent[q.name] = v;
+                    if (changed == null)
+                    {
+                        changed = new List<string>();
+                    }
+                    changed.Add(q.name + "=" + v);
+                }
+            }
+
+            if (changed != null)
+            {
+                _net.Send("ANIM", changed.ToArray());
+            }
+        }
+
+        private void OnAnim(NetMessage msg)
+        {
+            if (msg.Args.Length < 2)
+            {
+                return;
+            }
+
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId)
+            {
+                return;
+            }
+
+            RemotePlayer rp;
+            if (_remotePlayers.TryGetValue(id, out rp) && rp.Go != null && rp.Animator != null)
+            {
+                ApplyAnimValues(rp, msg.Args, 1);
+            }
+            else
+            {
+                // 模型还没建出来（或还没找到 Animator）→ 先存着
+                List<string> list;
+                if (!_pendingAnim.TryGetValue(id, out list))
+                {
+                    list = new List<string>();
+                    _pendingAnim[id] = list;
+                }
+                for (int i = 1; i < msg.Args.Length; i++)
+                {
+                    list.Add(msg.Args[i]);
+                }
+            }
+        }
+
+        /// <summary>把 "name=value" 列表套到某个远程玩家的 Animator 上（按参数类型解析）。</summary>
+        private static void ApplyAnimValues(RemotePlayer rp, string[] args, int start)
+        {
+            if (rp.ParamTypes == null)
+            {
+                rp.ParamTypes = new Dictionary<string, AnimatorControllerParameterType>();
+                AnimatorControllerParameter[] ps = rp.Animator.parameters;
+                for (int i = 0; i < ps.Length; i++)
+                {
+                    rp.ParamTypes[ps[i].name] = ps[i].type;
+                }
+            }
+
+            for (int i = start; i < args.Length; i++)
+            {
+                string s = args[i];
+                int eq = s.IndexOf('=');
+                if (eq <= 0)
+                {
+                    continue;
+                }
+
+                string name = s.Substring(0, eq);
+                string val = s.Substring(eq + 1);
+
+                AnimatorControllerParameterType type;
+                if (!rp.ParamTypes.TryGetValue(name, out type))
+                {
+                    continue;   // 不是这个动画器的参数
+                }
+
+                switch (type)
+                {
+                    case AnimatorControllerParameterType.Float:
+                        float f;
+                        if (float.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out f))
+                        {
+                            rp.Animator.SetFloat(name, f);
+                        }
+                        break;
+                    case AnimatorControllerParameterType.Int:
+                        int n;
+                        if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
+                        {
+                            rp.Animator.SetInteger(name, n);
+                        }
+                        break;
+                    case AnimatorControllerParameterType.Bool:
+                        rp.Animator.SetBool(name, val == "1");
+                        break;
+                }
+            }
+
+            rp.GotAnim = true;
         }
 
         /// <summary>每 5 秒打一行：我是谁、收到谁的 POS 多少个、画了几个球。带 PID 区分两个实例。</summary>

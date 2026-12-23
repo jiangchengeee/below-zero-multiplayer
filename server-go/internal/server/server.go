@@ -139,6 +139,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleRename(c, msg)
 	case proto.TypePos:
 		s.handlePos(c, msg)
+	case proto.TypeAnim:
+		s.handleAnim(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
@@ -238,6 +240,20 @@ func (s *Server) handlePos(c *hub.Client, msg proto.Message) {
 	yaw := msg.Arg(4)
 	out := proto.Build(proto.TypePos,
 		strconv.Itoa(c.PlayerID), msg.Arg(1), msg.Arg(2), msg.Arg(3), yaw)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleAnim：动画参数同步。跟位置一样只在"同一个房间"里转发，
+// 并且 playerId 一律用服务器记的那个（防止冒充）。
+func (s *Server) handleAnim(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 {
+		return
+	}
+
+	args := make([]string, 0, len(msg.Args))
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args[1:]...)
+	out := proto.Build(proto.TypeAnim, args...)
 	c.Room.Broadcast(out, c.PlayerID)
 }
 
