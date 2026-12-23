@@ -1066,12 +1066,17 @@ namespace BelowZeroMultiplayer
 
             try
             {
+                // 这个 prefab 是"世界里的拾取物"版本 —— 带 Rigidbody 会往下掉，删掉它
+                foreach (Rigidbody rb in go.GetComponentsInChildren<Rigidbody>(true)) Destroy(rb);
                 foreach (Collider c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
 
                 Transform socket = FindHandSocket(rp.Go);
+                ModelPlug plug = go.GetComponent<ModelPlug>();
+                Log.LogInfo("BZM: 手持模型 " + tech + " 载入 go=" + go.name
+                    + " plug=" + (plug != null) + " socket=" + (socket != null ? socket.name : "null"));
+
                 if (socket != null)
                 {
-                    ModelPlug plug = go.GetComponent<ModelPlug>();
                     if (plug != null) ModelPlug.PlugIntoSocket(plug, socket);
                     else go.transform.SetParent(socket, false);
                 }
