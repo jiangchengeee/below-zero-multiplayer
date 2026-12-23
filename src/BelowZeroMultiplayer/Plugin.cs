@@ -363,6 +363,47 @@ namespace BelowZeroMultiplayer
         private bool _dumpedHierarchy;
 
         /// <summary>临时诊断：把 Player.main 的层级打出来（找有没有可用的玩家模型）。</summary>
+        /// <summary>临时诊断：打一下玩家动画器的参数（后面做远程玩家的动作要驱动这些）。</summary>
+        private void DumpAnimatorParams()
+        {
+            try
+            {
+                Player p = Player.main;
+                Animator a = p != null ? p.playerAnimator : null;
+                if (a == null)
+                {
+                    Log.LogInfo("BZM-ANIM: playerAnimator 是 null");
+                    return;
+                }
+
+                string s = "";
+                AnimatorControllerParameter[] ps = a.parameters;
+                for (int i = 0; i < ps.Length; i++)
+                {
+                    AnimatorControllerParameter q = ps[i];
+                    string def = "";
+                    switch (q.type)
+                    {
+                        case AnimatorControllerParameterType.Float: def = q.defaultFloat.ToString("F2"); break;
+                        case AnimatorControllerParameterType.Int: def = q.defaultInt.ToString(); break;
+                        case AnimatorControllerParameterType.Bool: def = q.defaultBool.ToString(); break;
+                        case AnimatorControllerParameterType.Trigger: def = "trigger"; break;
+                    }
+                    s += q.name + "(" + q.type + "=" + def + ") ";
+                }
+                Log.LogInfo("BZM-ANIM 参数[" + ps.Length + "]: " + s);
+
+                AnimatorClipInfo[] clips = a.GetCurrentAnimatorClipInfo(0);
+                string cn = "";
+                for (int i = 0; i < clips.Length; i++) cn += clips[i].clip.name + " ";
+                Log.LogInfo("BZM-ANIM 当前clip: " + cn + "  speed=" + a.speed);
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("BZM-ANIM 失败: " + e.Message);
+            }
+        }
+
         private void DumpPlayerHierarchy(Transform t, int depth, ref string sb)
         {
             if (depth > 3) return;
@@ -396,6 +437,20 @@ namespace BelowZeroMultiplayer
             HandleHotkey();
             PumpNetwork();
 
+            // F9：让游戏自己截个屏（写文件到 /tmp/bzm_shot.png）—— 用来检查对方模型长啥样
+            if (Input.GetKeyDown(KeyCode.F9))
+            {
+                try
+                {
+                    ScreenCapture.CaptureScreenshot("/tmp/bzm_shot.png");
+                    Log.LogInfo("BZM: 截图 → /tmp/bzm_shot.png");
+                }
+                catch (Exception e)
+                {
+                    Log.LogWarning("BZM: 截图失败: " + e.Message);
+                }
+            }
+
             // 1) 读自己的位置
             Player player = Player.main;
             if (player != null)
@@ -406,6 +461,7 @@ namespace BelowZeroMultiplayer
                     string sb = "";
                     DumpPlayerHierarchy(player.transform, 0, ref sb);
                     Log.LogInfo("BZM-HIER 玩家层级:" + sb);
+                    DumpAnimatorParams();
                 }
 
                 Vector3 pos = player.transform.position;

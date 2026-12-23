@@ -61,6 +61,12 @@
       <Private>false</Private>
     </Reference>
 
+    <!-- ScreenCapture.CaptureScreenshot：游戏自己截屏 -->
+    <Reference Include="UnityEngine.ScreenCaptureModule">
+      <HintPath>$(ManagedDir)/UnityEngine.ScreenCaptureModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
     <!-- Animator 在这个模块里（克隆玩家模型时要跳过它） -->
     <Reference Include="UnityEngine.AnimationModule">
       <HintPath>$(ManagedDir)/UnityEngine.AnimationModule.dll</HintPath>
