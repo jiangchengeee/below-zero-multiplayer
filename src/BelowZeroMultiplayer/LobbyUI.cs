@@ -367,7 +367,20 @@ namespace BelowZeroMultiplayer
             else if (Player.main != null)
             {
                 _inputGroup.Deselect();   // 把光标/移动/视角还给游戏
-                GrabCursor();
+
+                // 只有"没有别的界面在接管输入"时，才把光标锁回游戏视角。
+                // 反例：弹窗开着的时候按了 ESC（暂停菜单），那时输入权已经被
+                // 游戏抢走了（lastGroup 变成暂停菜单的组）。
+                // 这时候再把 lockCursor 设成 true，ESC 菜单就点不动了 —— 鼠标不见了。
+                bool otherGroupActive = FPSInputModule.current != null
+                                        && FPSInputModule.current.lastGroup != null
+                                        && FPSInputModule.current.lastGroup != _inputGroup;
+
+                if (!otherGroupActive)
+                {
+                    GrabCursor();
+                }
+
                 if (Player.main.playerController != null)
                 {
                     Player.main.playerController.inputEnabled = true;
