@@ -353,8 +353,14 @@ namespace BelowZeroMultiplayer
             // else: 已经在游戏里、又没有房间 → 没反应
         }
 
+        private readonly System.Collections.Generic.Dictionary<int, int> _posRx =
+            new System.Collections.Generic.Dictionary<int, int>();
+        private float _posRxTimer;
+
         private void Update()
         {
+            DiagPosRx();
+
             if (!_nameFromSteam)
             {
                 TryResolveName();
@@ -410,11 +416,20 @@ namespace BelowZeroMultiplayer
             // 2) 每帧画出"InterpDelay 之前"那一刻，每个人在哪
             double renderTime = now - InterpDelay;
 
+            List<int> dead = null;
+
             foreach (KeyValuePair<int, RemotePlayer> kv in _remotePlayers)
             {
                 RemotePlayer rp = kv.Value;
                 if (rp.Go == null)
                 {
+                    // 球被销毁了（切场景 / 被删）→ 记下来，等下从字典里移除，
+                    // 这样下一个包会重新建一个
+                    if (dead == null)
+                    {
+                        dead = new List<int>();
+                    }
+                    dead.Add(kv.Key);
                     continue;
                 }
 
@@ -425,6 +440,15 @@ namespace BelowZeroMultiplayer
                 {
                     rp.Go.transform.position = pos;
                 }
+            }
+
+            if (dead != null)
+            {
+                for (int i = 0; i < dead.Count; i++)
+                {
+                    _remotePlayers.Remove(dead[i]);
+                }
+                Log.LogInfo("BZM: 清掉 " + dead.Count + " 个已销毁的球（下一个包会重建）");
             }
         }
 
@@ -472,6 +496,15 @@ namespace BelowZeroMultiplayer
         private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene,
             UnityEngine.SceneManagement.LoadSceneMode mode)
         {
+            // 切场景会把我们建的球一起销毁（它们是建在场景里的普通物体）。
+            // 所以这里清空记录，等下一个 POS 包来了重新建 ——
+            // 不清的话字典里还留着"Go == null"的僵尸条目，就再也不会重建了。
+            if (_remotePlayers.Count > 0)
+            {
+                _remotePlayers.Clear();
+                Log.LogInfo("BZM: 切场景，清空远程玩家（等新包重建）");
+            }
+
             Log.LogInfo($"BZM: 场景 = {scene.name}  ui={(_ui != null)}  " +
                         $"playerMain={(Player.main != null)}  " +
                         $"inRoom={(_ui != null && _ui.InRoom)}  isOpen={(_ui != null && _ui.IsOpen)}");
@@ -530,6 +563,33 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        /// <summary>每 5 秒打一行：我是谁、收到谁的 POS 多少个、画了几个球。带 PID 区分两个实例。</summary>
+        private void DiagPosRx()
+        {
+            _posRxTimer += Time.unscaledDeltaTime;
+            if (_posRxTimer < 5f)
+            {
+                return;
+            }
+            _posRxTimer = 0f;
+
+            string counts = "";
+            foreach (System.Collections.Generic.KeyValuePair<int, int> kv in _posRx)
+            {
+                counts += "id" + kv.Key + "=" + kv.Value + " ";
+            }
+
+            int pid = 0;
+            try { pid = System.Diagnostics.Process.GetCurrentProcess().Id; } catch { }
+
+            Log.LogInfo("BZM-DIAG pid=" + pid
+                + " myId=" + (_net != null ? _net.PlayerId : 0)
+                + " inRoom=" + (_ui != null && _ui.InRoom)
+                + " 收到POS[" + counts + "]"
+                + " 球数=" + _remotePlayers.Count);
+            _posRx.Clear();
+        }
+
         /// <summary>POS &lt;id&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</summary>
         private void OnPos(NetMessage msg)
         {
@@ -543,6 +603,12 @@ namespace BelowZeroMultiplayer
             if (!float.TryParse(msg.Arg(1), NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
             if (!float.TryParse(msg.Arg(2), NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
             if (!float.TryParse(msg.Arg(3), NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return;
+
+            if (!_posRx.ContainsKey(id))
+            {
+                _posRx[id] = 0;
+            }
+            _posRx[id]++;
 
             if (_net != null && id == _net.PlayerId)
             {
