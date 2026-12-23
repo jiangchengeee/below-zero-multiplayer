@@ -125,6 +125,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 	switch msg.Type {
 	case proto.TypeHello:
 		s.handleHello(c, msg)
+	case proto.TypeRename:
+		s.handleRename(c, msg)
 	case proto.TypePos:
 		s.handlePos(c, msg)
 	case proto.TypeRoomCreate:
@@ -175,6 +177,28 @@ func (s *Server) handleHello(c *hub.Client, msg proto.Message) {
 
 	c.SendMessage(proto.Build(proto.TypeWelcome, strconv.Itoa(id)))
 	log.Printf("[上线] %s（playerId=%d）", name, id)
+}
+
+// handleRename 改名字。
+//
+// 为什么要单独一条：插件加载时 Steamworks 还没初始化，拿不到 Steam 昵称，
+// 只能先叫"玩家"；等 Steam 好了再补发一次改名。
+func (s *Server) handleRename(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 {
+		return
+	}
+	name := msg.Arg(0)
+	if name == "" || name == c.Name {
+		return
+	}
+
+	c.Name = name
+	log.Printf("[改名] playerId=%d → %s", c.PlayerID, name)
+
+	// 在房间里的话，通知同房间的人更新成员名
+	if c.Room != nil {
+		c.Room.Broadcast(proto.Build(proto.TypeRoomMember, strconv.Itoa(c.PlayerID), name), 0)
+	}
 }
 
 // ---------------- 位置 ----------------

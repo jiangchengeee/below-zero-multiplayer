@@ -43,7 +43,7 @@ namespace BelowZeroMultiplayer
         private string _playerName;
 
         /// <summary>从 Steam 昵称拿一个默认名字。拿不到就回退。</summary>
-        private static string DetectPlayerName()
+        private static string TryGetSteamName()
         {
             try
             {
@@ -53,11 +53,40 @@ namespace BelowZeroMultiplayer
                     return n.Trim();
                 }
             }
-            catch (Exception e)
+            catch
             {
-                Log.LogWarning("BZM: 读 Steam 昵称失败（不影响联机）: " + e.Message);
+                // Steam 还没初始化好：不要报错，等一会儿再试
             }
-            return "玩家";
+            return null;
+        }
+
+        /// <summary>Steam 昵称拿到没有。</summary>
+        private bool _nameFromSteam;
+
+        /// <summary>
+        /// Steam 昵称通常要晚一点才拿得到 —— 插件加载（Awake）比 Steamworks 初始化更早。
+        /// 所以这里每帧试一次，拿到就改名字并告诉服务器。
+        /// </summary>
+        private void TryResolveName()
+        {
+            string n = TryGetSteamName();
+            if (string.IsNullOrEmpty(n))
+            {
+                return;
+            }
+
+            _nameFromSteam = true;
+            _playerName = n;
+            Log.LogInfo("BZM: 拿到 Steam 昵称 = " + n);
+
+            if (_net != null)
+            {
+                _net.PlayerName = n;
+                if (_net.PlayerId != 0)
+                {
+                    _net.Send("RENAME", n);
+                }
+            }
         }
 
         // ---------------- 插值参数 ----------------
@@ -207,8 +236,10 @@ namespace BelowZeroMultiplayer
             Log = Logger;
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
 
-            _playerName = DetectPlayerName();
-            Log.LogInfo("BZM: 玩家名 = " + _playerName);
+            string steamName = TryGetSteamName();
+            _nameFromSteam = steamName != null;
+            _playerName = steamName ?? "玩家";
+            Log.LogInfo("BZM: 玩家名 = " + _playerName + (_nameFromSteam ? "" : "（Steam 昵称还没拿到，稍后重试）"));
 
             CreateUI();
             StartNetworking();
@@ -308,6 +339,11 @@ namespace BelowZeroMultiplayer
 
         private void Update()
         {
+            if (!_nameFromSteam)
+            {
+                TryResolveName();
+            }
+
             HandleHotkey();
             PumpNetwork();
 

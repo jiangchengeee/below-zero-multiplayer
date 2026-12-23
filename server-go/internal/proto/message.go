@@ -18,6 +18,7 @@ const (
 	// 连接与身份
 	TypeHello   = "HELLO"   // C→S: HELLO <名字>
 	TypeWelcome = "WELCOME" // S→C: WELCOME <playerId> <服务器分配>
+	TypeRename  = "RENAME"  // C→S: RENAME <新名字>（Steam 昵称晚于插件加载才拿到时用）
 	TypeError   = "ERROR"   // S→C: ERROR <原因>（给客户端看的）
 
 	// 位置

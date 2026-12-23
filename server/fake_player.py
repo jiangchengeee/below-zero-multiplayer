@@ -92,9 +92,12 @@ if m is not None and m[0] == "ERROR":
     print(f"【假玩家】已创建房间，服务器分配的 ID = {new_id}")
 elif m is not None and m[0] == "ROOM_PENDING":
     print(f"【假玩家】房间 {ROOM_ID} 是申请制，已申请，等房主批准…")
-    m = read_until({"ROOM_JOINED"}, timeout=60)
+    m = read_until({"ROOM_JOINED", "ERROR"}, timeout=120)
     if m is None:
         print("【假玩家】没等到批准，退出")
+        sys.exit(1)
+    if m[0] == "ERROR":
+        print(f"【假玩家】被拒绝了: {m[1] if len(m) > 1 else ''}")
         sys.exit(1)
     print(f"【假玩家】已加入房间 {ROOM_ID}")
 elif m is not None:
