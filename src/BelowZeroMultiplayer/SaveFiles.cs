@@ -216,15 +216,40 @@ namespace BelowZeroMultiplayer
                 return null;
             }
 
+            // 固定写 saved_<房间id>，每次覆盖（不然存一次多一个副本，越堆越多）
             string name = "saved_" + roomId;
-            int n = 2;
-            while (Directory.Exists(Path.Combine(Root, name)))
-            {
-                name = "saved_" + roomId + "_" + n;
-                n++;
-            }
-
             return WriteSlot(name, paths, sizes, blob) ? name : null;
+        }
+
+        /// <summary>
+        /// 一个存档目录的"指纹"：所有文件的 大小+修改时间 加起来。
+        /// 用来判断游戏有没有往这个槽里保存过（保存会改写文件）。
+        /// 没有这个槽就返回 0。
+        /// </summary>
+        public static long Fingerprint(string slot)
+        {
+            try
+            {
+                string dir = Path.Combine(Root, slot);
+                if (!Directory.Exists(dir))
+                {
+                    return 0;
+                }
+
+                long sum = 0;
+                string[] files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    FileInfo fi = new FileInfo(files[i]);
+                    sum += fi.Length;
+                    sum += fi.LastWriteTimeUtc.Ticks % 100000;
+                }
+                return sum == 0 ? 1 : sum;
+            }
+            catch
+            {
+                return 0;
+            }
         }
 
         /// <summary>
