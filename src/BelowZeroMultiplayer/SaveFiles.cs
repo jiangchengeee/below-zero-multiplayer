@@ -196,6 +196,62 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        /// <summary>存档的游玩时长（秒）。读不到返回 0。</summary>
+        public static long GameTimeSeconds(string slot)
+        {
+            try
+            {
+                string path = Path.Combine(Root, slot, "gameinfo.json");
+                return File.Exists(path) ? FindLong(File.ReadAllText(path), "\"gameTime\":") : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>存档的最后保存时间（.NET ticks）。读不到返回 0。</summary>
+        public static long SaveDateTicks(string slot)
+        {
+            try
+            {
+                string path = Path.Combine(Root, slot, "gameinfo.json");
+                return File.Exists(path) ? FindLong(File.ReadAllText(path), "\"dateTicks\":") : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// 跟游戏自己的存档列表一样的一句话：'生存 · 17 小时 26 分钟 · 09-04'。
+        /// 不显示 slot0000 这种内部槽名。
+        /// </summary>
+        public static string Friendly(string slot)
+        {
+            string mode = ModeName(slot);
+            string desc = FriendlyTime(slot);
+            if (mode.Length > 0 && desc.Length > 0) return mode + "  ·  " + desc;
+            if (mode.Length > 0) return mode;
+            if (desc.Length > 0) return desc;
+            return slot;
+        }
+
+        /// <summary>'时长 · 日期'（用游戏自己的格式化函数）。</summary>
+        public static string FriendlyTime(string slot)
+        {
+            try
+            {
+                int gt = (int)GameTimeSeconds(slot);
+                long ticks = SaveDateTicks(slot);
+                string len = gt > 0 ? Utils.PrettifyTime(gt) : "";
+                string date = ticks > 0 ? Utils.PrettifyDate(ticks) : "";
+                if (len.Length > 0 && date.Length > 0) return len + "  ·  " + date;
+                if (len.Length > 0) return len;
+                if (date.Length > 0) return date;
+            }
+            catch
+            {
+                // 语言没加载好 → 退回自己的格式
+            }
+            return DescribeSlotInfo(slot);
+        }
+
         /// <summary>难度名（gameModePresetId 对应的中文）。</summary>
         public static string ModeName(string slot)
         {

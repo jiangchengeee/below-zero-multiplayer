@@ -68,7 +68,7 @@ namespace BelowZeroMultiplayer
             }
             _saveDescText.text = string.IsNullOrEmpty(_saveSlot)
                 ? "新游戏 · 从零开始"
-                : SaveFiles.DescribeSlot(_saveSlot);
+                : SaveFiles.Friendly(_saveSlot);
         }
 
         // ---------------- 选择存档页（带截图，可滚动）----------------
@@ -165,17 +165,18 @@ namespace BelowZeroMultiplayer
             for (int i = 0; i < slots.Length; i++)
             {
                 string slot = slots[i];
-                string info = SaveFiles.DescribeSlotInfo(slot);
+
+                // 跟游戏自己的存档列表一样：只显示 难度 + 时长 + 日期（不显示 slot0000）
                 string mode = SaveFiles.ModeName(slot);
-                string desc = mode.Length > 0 && info.Length > 0 ? mode + "  ·  " + info
-                            : (mode.Length > 0 ? mode : info);
+                string title = mode.Length > 0 ? mode : "存档";
+                string desc = SaveFiles.FriendlyTime(slot);
 
                 Texture2D shot = SaveFiles.LoadScreenshot(slot);
                 if (shot != null)
                 {
                     _savePickTextures.Add(shot);
                 }
-                AddPickRow(slot, slot, desc, shot);
+                AddPickRow(slot, title, desc, shot);
             }
         }
 
@@ -210,7 +211,7 @@ namespace BelowZeroMultiplayer
             });
 
             LayoutElement le = row.AddComponent<LayoutElement>();
-            le.preferredHeight = shot != null ? 96f : 56f;
+            le.preferredHeight = shot != null ? 96f : 64f;
             le.minHeight = le.preferredHeight;
 
             float textLeft = 20f;
@@ -238,7 +239,7 @@ namespace BelowZeroMultiplayer
             RectTransform trt = t.GetComponent<RectTransform>();
             trt.anchorMin = trt.anchorMax = new Vector2(0f, 0.5f);
             trt.pivot = new Vector2(0f, 0.5f);
-            trt.anchoredPosition = new Vector2(textLeft, shot != null ? 14f : 0f);
+            trt.anchoredPosition = new Vector2(textLeft, 14f);
             trt.sizeDelta = new Vector2(420f, 26f);
             t.color = selected ? UiStyle.OnAccent : UiStyle.Text;
 
