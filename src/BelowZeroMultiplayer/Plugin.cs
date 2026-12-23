@@ -134,6 +134,7 @@ namespace BelowZeroMultiplayer
         private struct Snapshot
         {
             public Vector3 Pos;
+            public float Yaw;        // 朝向（度）
             public double Time;      // 距 Clock 启动的秒数
         }
 
@@ -142,6 +143,7 @@ namespace BelowZeroMultiplayer
         {
             public int Id;
             public Vector3 Pos;
+            public float Yaw;
             public double Time;
         }
 
@@ -165,7 +167,7 @@ namespace BelowZeroMultiplayer
                     }
                 }
 
-                Snapshots.Add(new Snapshot { Pos = s.Pos, Time = s.Time });
+                Snapshots.Add(new Snapshot { Pos = s.Pos, Yaw = s.Yaw, Time = s.Time });
 
                 // 这个玩家第一次出现：直接摆到位，别从原点滑过来
                 if (Snapshots.Count == 1 && Go != null)
@@ -193,12 +195,13 @@ namespace BelowZeroMultiplayer
             /// 取"时间轴在 renderTime 这一刻"的位置。
             /// 返回 false = 还没有数据（缓冲是空的）。
             /// </summary>
-            public bool Sample(double renderTime, out Vector3 pos)
+            public bool Sample(double renderTime, out Vector3 pos, out float yaw)
             {
                 int n = Snapshots.Count;
                 if (n == 0)
                 {
                     pos = default(Vector3);
+                    yaw = 0f;
                     return false;
                 }
 
@@ -206,11 +209,13 @@ namespace BelowZeroMultiplayer
                 if (renderTime <= Snapshots[0].Time)
                 {
                     pos = Snapshots[0].Pos;
+                    yaw = Snapshots[0].Yaw;
                     return true;
                 }
                 if (renderTime >= Snapshots[n - 1].Time)
                 {
                     pos = Snapshots[n - 1].Pos;
+                    yaw = Snapshots[n - 1].Yaw;
                     return true;
                 }
 
@@ -224,11 +229,13 @@ namespace BelowZeroMultiplayer
                         double span = b.Time - a.Time;
                         float t = span > 1e-6 ? (float)((renderTime - a.Time) / span) : 1f;
                         pos = Vector3.Lerp(a.Pos, b.Pos, t);
+                        yaw = Mathf.LerpAngle(a.Yaw, b.Yaw, t);   // 角度要按最短弧插值
                         return true;
                     }
                 }
 
                 pos = Snapshots[n - 1].Pos;
+                yaw = Snapshots[n - 1].Yaw;
                 return true;
             }
         }
@@ -464,9 +471,11 @@ namespace BelowZeroMultiplayer
                 rp.Prune(now);
 
                 Vector3 pos;
-                if (rp.Sample(renderTime, out pos))
+                float yaw;
+                if (rp.Sample(renderTime, out pos, out yaw))
                 {
                     rp.Go.transform.position = pos;
+                    rp.Go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);   // 模型朝向
                 }
             }
 
@@ -504,8 +513,10 @@ namespace BelowZeroMultiplayer
 
                     StripRemoteComponents(go);
 
-                    // 模型原点是脚底还是腰，克隆后位置可能偏一点；先按原样摆，
-                    // 偏了在 UpdateRemotePlayers 里用 modelOffset 调。
+                    // 游戏把"本地玩家的头"藏起来了（SetHeadVisible(false)）——
+                    // 克隆会把"藏起来"这个状态一起带过来，所以要重新打开。
+                    RestoreRemoteHead(go);
+
                     go.transform.SetParent(null, true);
                 }
             }
@@ -539,6 +550,50 @@ namespace BelowZeroMultiplayer
             }
 
             return go;
+        }
+
+        /// <summary>克隆出来的模型上没有头 → 把游戏藏起来的 staticHead / riggedHead 打开。</summary>
+        private void RestoreRemoteHead(GameObject clone)
+        {
+            try
+            {
+                Player src = Player.main;
+                if (src == null)
+                {
+                    return;
+                }
+
+                string n1 = src.staticHead != null ? src.staticHead.gameObject.name : "";
+                string n2 = src.riggedHead != null ? src.riggedHead.name : "";
+
+                int found = 0;
+                Transform[] all = clone.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    Transform t = all[i];
+                    if ((n1.Length > 0 && t.name == n1) || (n2.Length > 0 && t.name == n2))
+                    {
+                        t.gameObject.SetActive(true);
+                        found++;
+
+                        // 藏头的时候把 shadowCastingMode 设成了 ShadowsOnly（只投影不显示）
+                        SkinnedMeshRenderer smr = t.GetComponent<SkinnedMeshRenderer>();
+                        if (smr != null)
+                        {
+                            smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                        }
+                    }
+                }
+
+                if (found == 0)
+                {
+                    Log.LogWarning("BZM: 克隆模型里没找到头（staticHead=" + n1 + " riggedHead=" + n2 + "）");
+                }
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("BZM: 恢复头部失败: " + e.Message);
+            }
         }
 
         /// <summary>把克隆出来的玩家模型上"会用"的组件都剥掉（只留渲染和骨架）。</summary>
@@ -610,9 +665,21 @@ namespace BelowZeroMultiplayer
                 Port = _serverPort,
                 PlayerName = _playerName,
                 SendIntervalMs = SendIntervalMs,
-                GetPosition = ReadMyPosition
+                GetPosition = ReadMyPosition,
+                GetYaw = ReadMyYaw
             };
             _net.Start();
+        }
+
+        /// <summary>给 Net 用：我现在的朝向（度）。</summary>
+        private float ReadMyYaw()
+        {
+            Player p = Player.main;
+            if (p == null)
+            {
+                return 0f;
+            }
+            return p.transform.eulerAngles.y;
         }
 
         /// <summary>给 Net 用：网络线程每 100ms 调它拿一次自己的位置。</summary>
@@ -694,6 +761,12 @@ namespace BelowZeroMultiplayer
             if (!float.TryParse(msg.Arg(2), NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
             if (!float.TryParse(msg.Arg(3), NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return;
 
+            float yaw = 0f;
+            if (msg.Args.Length >= 5)
+            {
+                float.TryParse(msg.Arg(4), NumberStyles.Float, CultureInfo.InvariantCulture, out yaw);
+            }
+
             if (!_posRx.ContainsKey(id))
             {
                 _posRx[id] = 0;
@@ -709,6 +782,7 @@ namespace BelowZeroMultiplayer
             {
                 Id = id,
                 Pos = new Vector3(x, y, z),
+                Yaw = yaw,
                 Time = msg.RecvTime   // 用"收到那一刻"的时间，不是处理时刻
             });
         }

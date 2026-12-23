@@ -234,8 +234,10 @@ func (s *Server) handlePos(c *hub.Client, msg proto.Message) {
 		return
 	}
 
+	// 第 5 个字段是朝向（yaw）——老客户端不带就传空
+	yaw := msg.Arg(4)
 	out := proto.Build(proto.TypePos,
-		strconv.Itoa(c.PlayerID), msg.Arg(1), msg.Arg(2), msg.Arg(3))
+		strconv.Itoa(c.PlayerID), msg.Arg(1), msg.Arg(2), msg.Arg(3), yaw)
 	c.Room.Broadcast(out, c.PlayerID)
 }
 

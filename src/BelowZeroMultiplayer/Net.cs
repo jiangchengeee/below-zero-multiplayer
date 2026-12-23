@@ -92,6 +92,9 @@ namespace BelowZeroMultiplayer
         /// <summary>位置来源。返回 null = 还没拿到位置，先不发。</summary>
         public Func<Vector3?> GetPosition;
 
+        /// <summary>朝向来源（度）。返回 0 就朝北。</summary>
+        public Func<float> GetYaw;
+
         // ---- 状态 ----
         private readonly ConcurrentQueue<NetMessage> _inbox = new ConcurrentQueue<NetMessage>();
         private readonly object _writeLock = new object();
@@ -242,10 +245,12 @@ namespace BelowZeroMultiplayer
                         if (p.HasValue)
                         {
                             Vector3 v = p.Value;
+                            float yaw = GetYaw != null ? GetYaw() : 0f;
                             Send("POS", _playerId.ToString(),
                                 v.x.ToString("F1", CultureInfo.InvariantCulture),
                                 v.y.ToString("F1", CultureInfo.InvariantCulture),
-                                v.z.ToString("F1", CultureInfo.InvariantCulture));
+                                v.z.ToString("F1", CultureInfo.InvariantCulture),
+                                yaw.ToString("F1", CultureInfo.InvariantCulture));
                         }
                     }
                 }
