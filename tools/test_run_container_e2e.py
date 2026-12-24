@@ -58,6 +58,22 @@ class ReportComparisonTests(unittest.TestCase):
             errors,
         )
 
+    def test_battery_charge_mismatch_is_reported(self):
+        host = report("host", [])
+        guest = report("guest", [])
+        host["energy"] = [{
+            "owner": "vehicle", "index": 0, "battery": "battery",
+            "tech": 42, "charge": 0.75,
+        }]
+        guest["energy"] = [{
+            "owner": "vehicle", "index": 0, "battery": "battery",
+            "tech": 42, "charge": 0.50,
+        }]
+        self.assertEqual(
+            ["电池槽 vehicle|0 状态不一致"],
+            run_container_e2e.compare_reports(host, guest),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

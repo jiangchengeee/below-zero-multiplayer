@@ -10,6 +10,7 @@ namespace BelowZeroMultiplayer
     public partial class Plugin
     {
         private ContainerReplication _containerReplication;
+        private EnergyReplication _energyReplication;
         private ContainerTestDriver _containerTestDriver;
 
         internal bool CanReplicateContainers
@@ -105,6 +106,24 @@ namespace BelowZeroMultiplayer
         {
             if (_instance != null && _instance._containerReplication != null)
                 _instance._containerReplication.NotifyEquipmentRemoved(equipment, slot, item);
+        }
+
+        internal static void EnergyAdded(EnergyMixin mixin, InventoryItem item)
+        {
+            if (_instance != null && _instance._energyReplication != null)
+                _instance._energyReplication.NotifyAdded(mixin, item);
+        }
+
+        internal static void EnergyRemoved(EnergyMixin mixin, InventoryItem item)
+        {
+            if (_instance != null && _instance._energyReplication != null)
+                _instance._energyReplication.NotifyRemoved(mixin, item);
+        }
+
+        internal static void BatteryChargeChanged(Battery battery, float value)
+        {
+            if (_instance != null && _instance._energyReplication != null)
+                _instance._energyReplication.NotifyCharge(battery, value);
         }
     }
 }

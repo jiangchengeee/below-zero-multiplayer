@@ -57,6 +57,17 @@ const (
 	TypeContSyncBegin = "CONT_SYNC_BEGIN" // 仅房主：<generation>；服务器开始暂存容器增量
 	TypeContSyncEnd   = "CONT_SYNC_END"   // 仅房主：<generation>；服务器先广播它，再放行暂存增量
 
+	// EnergyMixin 电池槽：
+	// ENERGY_SET   <ownerUid> <componentIndex> <batteryUid> <techType> <charge 0..1>
+	// ENERGY_CLEAR <ownerUid> <componentIndex>
+	// ENERGY_SNAPSHOT <generation> <ownerUid> <componentIndex> <batteryUid|""> <techType> <charge>
+	// ENERGY_SYNC_BEGIN/END 与容器快照相同，由房主发起并暂存期间的电池增量。
+	TypeEnergySet       = "ENERGY_SET"
+	TypeEnergyClear     = "ENERGY_CLEAR"
+	TypeEnergySnapshot  = "ENERGY_SNAPSHOT"
+	TypeEnergySyncBegin = "ENERGY_SYNC_BEGIN"
+	TypeEnergySyncEnd   = "ENERGY_SYNC_END"
+
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 
 	// 基地快照：双向: BASE <playerId> <key> <base64 protobuf>

@@ -28,6 +28,7 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly Plugin _plugin;
         private readonly LobbyUI _ui;
         private readonly ContainerReplication _containers;
+        private readonly EnergyReplication _energy;
         private readonly string _role;
         private readonly string _directory;
         private readonly string _scenario;
@@ -49,11 +50,12 @@ namespace BelowZeroMultiplayer.WorldState
         private bool _reported;
 
         private ContainerTestDriver(Plugin plugin, LobbyUI ui,
-            ContainerReplication containers, string role)
+            ContainerReplication containers, EnergyReplication energy, string role)
         {
             _plugin = plugin;
             _ui = ui;
             _containers = containers;
+            _energy = energy;
             _role = role.ToLowerInvariant();
             _directory = Env("BZM_E2E_DIR", "");
             _scenario = Env("BZM_E2E_SCENARIO", "snapshot").ToLowerInvariant();
@@ -69,7 +71,7 @@ namespace BelowZeroMultiplayer.WorldState
         }
 
         public static ContainerTestDriver Create(Plugin plugin, LobbyUI ui,
-            ContainerReplication containers)
+            ContainerReplication containers, EnergyReplication energy)
         {
             string role = Env("BZM_E2E_ROLE", "");
             if (string.IsNullOrEmpty(role)) return null;
@@ -78,7 +80,8 @@ namespace BelowZeroMultiplayer.WorldState
                 Plugin.Log.LogWarning("BZM-E2E 已设置 ROLE 但没有 BZM_E2E_DIR，测试驱动不启动");
                 return null;
             }
-            ContainerTestDriver driver = new ContainerTestDriver(plugin, ui, containers, role);
+            ContainerTestDriver driver = new ContainerTestDriver(
+                plugin, ui, containers, energy, role);
             driver.PrepareDirectory();
             Plugin.Log.LogInfo("BZM-E2E 启动 role=" + driver._role
                 + " scenario=" + driver._scenario + " dir=" + driver._directory);
@@ -193,6 +196,18 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "battery")
+            {
+                _actionResult = _energy.DebugAdjustCharge(-0.25f);
+                if (string.IsNullOrEmpty(_actionResult))
+                {
+                    Fail("真实世界里没有找到带电池的共享 EnergyMixin");
+                    return;
+                }
+                Plugin.Log.LogInfo("BZM-E2E 已调整电池电量: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
             Fail("未知 BZM_E2E_ACTION: " + _action);
         }
 
@@ -246,6 +261,24 @@ namespace BelowZeroMultiplayer.WorldState
                     json.Append(",\"slot\":").Append(Quote(items[i].Slot)).Append('}');
                 }
                 json.Append("]}");
+            }
+            json.Append("\n  ],\n  \"energy\": [");
+            List<SyncEnergySlot> energy = _energy.CaptureDebugState();
+            energy.Sort(delegate(SyncEnergySlot a, SyncEnergySlot b)
+            {
+                return string.CompareOrdinal(a.Key, b.Key);
+            });
+            for (int i = 0; i < energy.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                SyncEnergySlot slot = energy[i];
+                json.Append("\n    {\"owner\":").Append(Quote(slot.OwnerUid));
+                json.Append(",\"index\":").Append(slot.ComponentIndex);
+                json.Append(",\"battery\":").Append(Quote(slot.BatteryUid));
+                json.Append(",\"tech\":").Append(slot.TechType);
+                json.Append(",\"charge\":")
+                    .Append(slot.Charge.ToString("R", CultureInfo.InvariantCulture))
+                    .Append('}');
             }
             json.Append("\n  ]\n}\n");
             WriteAtomic(Path.Combine(_directory, "result-" + _role + ".json"), json.ToString());

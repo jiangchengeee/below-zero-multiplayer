@@ -33,7 +33,8 @@ SERVER_DIR = REPO / "server-go"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenario", choices=["snapshot", "move"], default="snapshot")
+    parser.add_argument(
+        "--scenario", choices=["snapshot", "move", "battery"], default="snapshot")
     parser.add_argument("--actor", choices=["host", "guest"], default="guest")
     parser.add_argument("--slot", default="slot0000", help="测试存档槽位（房主读取）")
     parser.add_argument("--port", type=int, default=0, help="0 = 自动选择空闲端口")
@@ -127,7 +128,10 @@ def launch_game(
         "BZM_E2E_ROLE": role,
         "BZM_E2E_DIR": str(run_dir),
         "BZM_E2E_SCENARIO": args.scenario,
-        "BZM_E2E_ACTION": "move" if args.scenario == "move" and args.actor == role else "none",
+        "BZM_E2E_ACTION": (
+            args.scenario if args.scenario in {"move", "battery"} and args.actor == role
+            else "none"
+        ),
         "BZM_E2E_ACTOR": args.actor,
         "BZM_E2E_ROOM_NAME": "BZM E2E",
         "BZM_E2E_SLOT": args.slot,
@@ -194,6 +198,18 @@ def canonical_containers(report: dict[str, Any]) -> dict[str, dict[str, tuple[in
     return result
 
 
+def canonical_energy(report: dict[str, Any]) -> dict[str, tuple[str, int, int]]:
+    result: dict[str, tuple[str, int, int]] = {}
+    for slot in report.get("energy", []):
+        key = f"{slot['owner']}|{slot['index']}"
+        result[key] = (
+            str(slot.get("battery", "")),
+            int(slot.get("tech", -1)),
+            round(float(slot.get("charge", 0.0)) * 1000),
+        )
+    return result
+
+
 def compare_reports(host: dict[str, Any], guest: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     if not host.get("ok"):
@@ -222,6 +238,29 @@ def compare_reports(host: dict[str, Any], guest: dict[str, Any]) -> list[str]:
             errors.append(f"host 独有容器 {uid}")
         elif host_state[uid] != guest_state[uid]:
             errors.append(f"容器 {uid} 内容不一致")
+
+    for role, report_data in (("host", host), ("guest", guest)):
+        installed: dict[str, str] = {}
+        for slot in report_data.get("energy", []):
+            battery = str(slot.get("battery", ""))
+            if not battery:
+                continue
+            location = f"{slot['owner']}|{slot['index']}"
+            previous = installed.get(battery)
+            if previous is not None:
+                errors.append(
+                    f"{role} 电池 {battery} 同时出现在 {previous} 和 {location}")
+            installed[battery] = location
+
+    host_energy = canonical_energy(host)
+    guest_energy = canonical_energy(guest)
+    for key in sorted(set(host_energy) | set(guest_energy)):
+        if key not in host_energy:
+            errors.append(f"guest 独有电池槽 {key}")
+        elif key not in guest_energy:
+            errors.append(f"host 独有电池槽 {key}")
+        elif host_energy[key] != guest_energy[key]:
+            errors.append(f"电池槽 {key} 状态不一致")
     return errors
 
 

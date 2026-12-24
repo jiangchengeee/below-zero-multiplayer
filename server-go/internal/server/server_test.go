@@ -125,6 +125,48 @@ func TestContainerSnapshotBarrierReplaysDeltasAfterEnd(t *testing.T) {
 	}
 }
 
+func TestEnergySnapshotBarrierReplaysChargeAfterEnd(t *testing.T) {
+	srv := New(false)
+	registry := room.NewRegistry()
+	host := &hub.Client{PlayerID: 1, Name: "host", Send: make(chan []byte, 16)}
+	guest := &hub.Client{PlayerID: 2, Name: "guest", Send: make(chan []byte, 16)}
+	r, err := registry.Create("ROOM", "room", "host", "save", host.PlayerID, 4,
+		room.JoinOpen, true, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddMember(guest.PlayerID, guest.Name, guest, false); err != nil {
+		t.Fatal(err)
+	}
+	host.Room = r
+	guest.Room = r
+
+	srv.handleEnergySyncBegin(host, proto.Message{Args: []string{"energy-1"}})
+	assertNextMessage(t, host, "ENERGY_SYNC_BEGIN 1 energy-1")
+	assertNextMessage(t, guest, "ENERGY_SYNC_BEGIN 1 energy-1")
+
+	srv.handleEnergy(host, proto.Message{
+		Type: proto.TypeEnergySnapshot,
+		Args: []string{"energy-1", "vehicle", "0", "battery", "42", "0.8000"},
+	})
+	assertNextMessage(t, host, "ENERGY_SNAPSHOT 1 energy-1 vehicle 0 battery 42 0.8000")
+	assertNextMessage(t, guest, "ENERGY_SNAPSHOT 1 energy-1 vehicle 0 battery 42 0.8000")
+
+	srv.handleEnergy(guest, proto.Message{
+		Type: proto.TypeEnergySet,
+		Args: []string{"vehicle", "0", "battery", "42", "0.5000"},
+	})
+	if len(host.Send) != 0 || len(guest.Send) != 0 {
+		t.Fatal("电池快照未结束时，电量增量不应提前广播")
+	}
+
+	srv.handleEnergySyncEnd(host, proto.Message{Args: []string{"energy-1"}})
+	for _, client := range []*hub.Client{host, guest} {
+		assertNextMessage(t, client, "ENERGY_SYNC_END 1 energy-1")
+		assertNextMessage(t, client, "ENERGY_SET 2 vehicle 0 battery 42 0.5000")
+	}
+}
+
 func assertNextMessage(t *testing.T, client *hub.Client, want string) {
 	t.Helper()
 	select {
@@ -134,5 +176,51 @@ func assertNextMessage(t *testing.T, client *hub.Client, want string) {
 		}
 	default:
 		t.Fatalf("没有收到消息 %q", want)
+	}
+}
+
+func TestValidEnergyMessage(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  proto.Message
+		want bool
+	}{
+		{
+			name: "set",
+			msg:  proto.Message{Type: proto.TypeEnergySet, Args: []string{"vehicle", "0", "battery", "42", "0.75"}},
+			want: true,
+		},
+		{
+			name: "clear",
+			msg:  proto.Message{Type: proto.TypeEnergyClear, Args: []string{"vehicle", "1"}},
+			want: true,
+		},
+		{
+			name: "empty snapshot slot",
+			msg:  proto.Message{Type: proto.TypeEnergySnapshot, Args: []string{"gen", "vehicle", "0", "", "-1", "0"}},
+			want: true,
+		},
+		{
+			name: "charge out of range",
+			msg:  proto.Message{Type: proto.TypeEnergySet, Args: []string{"vehicle", "0", "battery", "42", "1.2"}},
+			want: false,
+		},
+		{
+			name: "negative component index",
+			msg:  proto.Message{Type: proto.TypeEnergyClear, Args: []string{"vehicle", "-1"}},
+			want: false,
+		},
+		{
+			name: "snapshot missing charge",
+			msg:  proto.Message{Type: proto.TypeEnergySnapshot, Args: []string{"gen", "vehicle", "0", "battery", "42"}},
+			want: false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := validEnergyMessage(test.msg); got != test.want {
+				t.Fatalf("validEnergyMessage() = %v, want %v", got, test.want)
+			}
+		})
 	}
 }

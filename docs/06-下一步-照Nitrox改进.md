@@ -59,7 +59,7 @@ Nitrox 参考文件（`/tmp/Nitrox_ref`）：
    - `Exosuit.storageContainer.container`（海虾号储物，6×4，`VehicleStorageModule` 会 `UpdateStorageSize`）
    - `SeaTruckStorageModule`（海蛟号储物车厢）
    - ~~`SeaTruckUpgrades`（海蛟号升级控制台 equipment）、`Exosuit.modules`、`Hoverbike` 的升级槽~~ 已由 `Equipment` 独立快照和增量覆盖。
-   - 电池/能量槽：Nitrox `BroadcastBatteryAdd` ← `EnergyMixin`；我们已有电量 VEHH 但没做「电池物品在槽里」的同步（待做）
+   - 电池/能量槽：已增加 `EnergyMixin` 的电池 UID/TechType、安装/卸下、归一化电量和房主快照事务，详见 `07-大世界状态同步.md`。
 3. 注意：`ItemsContainer` 是**普通类**不是 Unity Object（不能 FindObjectsOfTypeAll），所以找容器只能用 uid → UniqueIdentifier → 反射组件字段（我们的做法）或按 owner 类型试
 
 ### B. 基地

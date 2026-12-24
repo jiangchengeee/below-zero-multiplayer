@@ -77,6 +77,7 @@ type Server struct {
 	// 容器快照事务期间暂存的增量：roomID → 快照屏障。
 	// 受 dispatchMu 保护，不另加锁。
 	containerSyncs map[string]*containerSyncState
+	energySyncs    map[string]*containerSyncState
 }
 
 func New(verbose bool) *Server {
@@ -87,6 +88,7 @@ func New(verbose bool) *Server {
 		clients:        make(map[int]*hub.Client),
 		saves:          make(map[string]*roomSave),
 		containerSyncs: make(map[string]*containerSyncState),
+		energySyncs:    make(map[string]*containerSyncState),
 	}
 }
 
@@ -321,6 +323,16 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleContSyncBegin(c, msg)
 	case proto.TypeContSyncEnd:
 		s.handleContSyncEnd(c, msg)
+	case proto.TypeEnergySet:
+		s.handleEnergy(c, msg)
+	case proto.TypeEnergyClear:
+		s.handleEnergy(c, msg)
+	case proto.TypeEnergySnapshot:
+		s.handleEnergy(c, msg)
+	case proto.TypeEnergySyncBegin:
+		s.handleEnergySyncBegin(c, msg)
+	case proto.TypeEnergySyncEnd:
+		s.handleEnergySyncEnd(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -636,6 +648,109 @@ func (s *Server) abortContainerSync(r *room.Room, state *containerSyncState) {
 
 func validContainerGeneration(msg proto.Message) bool {
 	return len(msg.Args) == 1 && msg.Arg(0) != "" && len(msg.Arg(0)) <= 64
+}
+
+// ---------------- EnergyMixin 电池槽 ----------------
+
+func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || !validEnergyMessage(msg) {
+		return
+	}
+	args := append([]string{strconv.Itoa(c.PlayerID)}, msg.Args...)
+	out := proto.Build(msg.Type, args...)
+
+	if msg.Type == proto.TypeEnergySnapshot {
+		state := s.energySyncs[c.Room.ID]
+		if state == nil || state.hostID != c.PlayerID || state.generation != msg.Arg(0) {
+			return
+		}
+		c.Room.Broadcast(out, 0)
+		return
+	}
+
+	if state := s.energySyncs[c.Room.ID]; state != nil {
+		if len(state.buffered) >= maxBufferedContainerMessages {
+			s.abortEnergySync(c.Room, state)
+		} else {
+			state.buffered = append(state.buffered, out)
+			log.Printf("[电池] %s/%s 被快照屏障暂存（%d 条）",
+				c.Name, msg.Type, len(state.buffered))
+			return
+		}
+	}
+
+	c.Room.Broadcast(out, 0)
+	log.Printf("[电池] %s/%s → 房间 %s", c.Name, msg.Type, c.Room.ID)
+}
+
+func (s *Server) handleEnergySyncBegin(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || !c.Room.IsHost(c.PlayerID) ||
+		!validContainerGeneration(msg) {
+		return
+	}
+	if old := s.energySyncs[c.Room.ID]; old != nil {
+		s.flushEnergySync(c.Room, old)
+	}
+	state := &containerSyncState{generation: msg.Arg(0), hostID: c.PlayerID}
+	s.energySyncs[c.Room.ID] = state
+	c.Room.Broadcast(proto.Build(proto.TypeEnergySyncBegin,
+		strconv.Itoa(c.PlayerID), state.generation), 0)
+	log.Printf("[电池] %s 开始快照 %s（房间 %s）", c.Name, state.generation, c.Room.ID)
+}
+
+func (s *Server) handleEnergySyncEnd(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || !c.Room.IsHost(c.PlayerID) ||
+		!validContainerGeneration(msg) {
+		return
+	}
+	state := s.energySyncs[c.Room.ID]
+	if state == nil || state.hostID != c.PlayerID || state.generation != msg.Arg(0) {
+		return
+	}
+	delete(s.energySyncs, c.Room.ID)
+	c.Room.Broadcast(proto.Build(proto.TypeEnergySyncEnd,
+		strconv.Itoa(c.PlayerID), state.generation), 0)
+	for _, buffered := range state.buffered {
+		c.Room.Broadcast(buffered, 0)
+	}
+	log.Printf("[电池] %s 结束快照 %s，放行 %d 条增量",
+		c.Name, state.generation, len(state.buffered))
+}
+
+func (s *Server) flushEnergySync(r *room.Room, state *containerSyncState) {
+	for _, buffered := range state.buffered {
+		r.Broadcast(buffered, 0)
+	}
+	delete(s.energySyncs, r.ID)
+}
+
+func (s *Server) abortEnergySync(r *room.Room, state *containerSyncState) {
+	log.Printf("[电池] 房间 %s 的暂存增量超过 %d 条，放弃本次快照并放行增量",
+		r.ID, maxBufferedContainerMessages)
+	s.flushEnergySync(r, state)
+}
+
+func validEnergyMessage(msg proto.Message) bool {
+	indexValid := func(value string) bool {
+		index, err := strconv.Atoi(value)
+		return err == nil && index >= 0 && index < 1024
+	}
+	chargeValid := func(value string) bool {
+		charge, err := strconv.ParseFloat(value, 64)
+		return err == nil && charge >= 0 && charge <= 1
+	}
+	switch msg.Type {
+	case proto.TypeEnergySet:
+		return len(msg.Args) == 5 && msg.Arg(0) != "" && indexValid(msg.Arg(1)) &&
+			msg.Arg(2) != "" && chargeValid(msg.Arg(4))
+	case proto.TypeEnergyClear:
+		return len(msg.Args) == 2 && msg.Arg(0) != "" && indexValid(msg.Arg(1))
+	case proto.TypeEnergySnapshot:
+		return len(msg.Args) == 6 && msg.Arg(0) != "" && msg.Arg(1) != "" &&
+			indexValid(msg.Arg(2)) && chargeValid(msg.Arg(5))
+	default:
+		return false
+	}
 }
 
 // validContainerMessage keeps malformed container traffic off the room
@@ -1116,6 +1231,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 		s.clearRoomRefs(r)
 		s.dropSave(r.ID)
 		delete(s.containerSyncs, r.ID)
+		delete(s.energySyncs, r.ID)
 		log.Printf("[解散] 房间 %q（%s）", r.ID, why)
 		return
 	}
