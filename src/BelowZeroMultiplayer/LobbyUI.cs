@@ -835,13 +835,10 @@ namespace BelowZeroMultiplayer
             foreach (RoomEntry r in _rooms)
             {
                 RoomEntry captured = r;
-                string sv = r.SaveReady ? Loc.T("· 存档已就绪 ", "· Save ready ")
-                          : r.SaveTotal > 0 ? Loc.T("· 存档上传中 ", "· Save uploading ")
-                          : "";
                 string label = string.Format("{0}   [{1}]   {2}/{3}   {4}   {5}   {6}",
                     r.Name, r.Id, r.Count, r.Max, r.HostName,
                     r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"),
-                    sv + (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private")));
+                    r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"));
 
                 Button b = MakeButton(_roomListRoot, label, Vector2.zero, new Vector2(820f, 46f),
                     () => OnClickRoom(captured), BtnKind.Normal, TextAnchor.MiddleLeft);
