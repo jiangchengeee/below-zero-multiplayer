@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using UnityEngine;
 
@@ -535,6 +536,29 @@ namespace BelowZeroMultiplayer
         public static string B64(byte[] data)
         {
             return Convert.ToBase64String(data).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        }
+
+        public static byte[] Gzip(byte[] data)
+        {
+            using (MemoryStream ms = new MemoryStream())
+            {
+                using (GZipStream gz = new GZipStream(ms, CompressionLevel.Optimal, true))
+                {
+                    gz.Write(data, 0, data.Length);
+                }
+                return ms.ToArray();
+            }
+        }
+
+        public static byte[] Gunzip(byte[] data)
+        {
+            using (MemoryStream ms = new MemoryStream(data))
+            using (GZipStream gz = new GZipStream(ms, CompressionMode.Decompress))
+            using (MemoryStream outMs = new MemoryStream())
+            {
+                gz.CopyTo(outMs);
+                return outMs.ToArray();
+            }
         }
 
         public static byte[] UnB64(string s)

@@ -668,11 +668,28 @@ namespace BelowZeroMultiplayer
             Vector3 rp;
             try { rp = p.GetRespawnPosition(); } catch { return; }
             if (rp.sqrMagnitude < 0.001f) return;
+
+            // 没有“床/复活舱”时 GetRespawnPosition() 会退到剧情检查点（海面上的点）→ 不能当床位用！
+            bool hasBed = false;
+            try
+            {
+                var mi = typeof(Player).GetMethod("GetRespawnInterior",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (mi != null)
+                {
+                    object o = mi.Invoke(p, null);
+                    hasBed = o != null && !(o is UnityEngine.Object && (UnityEngine.Object)o == null);
+                }
+            }
+            catch { }
             _net.Send("RESPAWN",
                 rp.x.ToString("F1", CultureInfo.InvariantCulture),
                 rp.y.ToString("F1", CultureInfo.InvariantCulture),
-                rp.z.ToString("F1", CultureInfo.InvariantCulture));
+                rp.z.ToString("F1", CultureInfo.InvariantCulture),
+                hasBed ? "1" : "0");
         }
+
+        private readonly Dictionary<int, bool> _remoteRespawnBed = new Dictionary<int, bool>();
 
         private void OnRespawn(NetMessage msg)
         {
@@ -681,6 +698,7 @@ namespace BelowZeroMultiplayer
             if (_net != null && id == _net.PlayerId) return;
             _remoteRespawn[id] = new Vector3(PF(msg.Arg(1)), PF(msg.Arg(2)), PF(msg.Arg(3)));
             _remoteRespawnAt[id] = Time.unscaledTime;
+            _remoteRespawnBed[id] = msg.Args.Length >= 5 && msg.Arg(4) == "1";
         }
 
         /// <summary>海蛟号整列最前面那节（跟 SeaTruckSegment.GetFirstSegment 一样的走法：朝 front 找 isFrontConnected==false）。</summary>
@@ -813,10 +831,13 @@ namespace BelowZeroMultiplayer
             // 优先：房主的「死亡后复活点」（Player.GetRespawnPosition：基地的床/救生舱）
             Vector3 rpPos;
             float rpAt;
+            bool bedOk;
+            _remoteRespawnBed.TryGetValue(host, out bedOk);
             bool useRespawn = _remoteRespawn.TryGetValue(host, out rpPos)
                 && _remoteRespawnAt.TryGetValue(host, out rpAt)
                 && Time.unscaledTime - rpAt < 5f
-                && rpPos.sqrMagnitude > 0.001f;
+                && rpPos.sqrMagnitude > 0.001f
+                && bedOk;   // 只认真正的床/复活舱；没有时是剧情检查点（海面），不能用
             if (useRespawn) target = rpPos;
 
             // 房主在海蛟号里（正在开/坐着）→ 别直接传到车里面（会卡在车里/穿模）。
@@ -1827,6 +1848,7 @@ namespace BelowZeroMultiplayer
             _remoteVitals.Clear();
             _remoteRespawn.Clear();
             _remoteRespawnAt.Clear();
+            _remoteRespawnBed.Clear();
             // 切场景后 10 秒内看到的基地当作“读档自带的”（只记录不发）；
             // 10 秒后新冒出来的才是玩家新建的。之前用“第一次扫就算初始化”，
             // 但读档时第一次扫可能基地还没生成 → 已有基地会被误判成新基地发出去。

@@ -343,6 +343,11 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
+            // gzip 压缩（实测这存档只小 ~5%：数据本身已是高熵的；聊胜于无）
+            int rawLen = blob.Length;
+            try { blob = SaveFiles.Gzip(blob); } catch { }
+            Plugin.Log.LogInfo("BZM: 存档 gzip " + rawLen + " → " + blob.Length);
+
             _uploadBlob = blob;
             _uploadTotal = blob.Length;
             _uploadNextChunk = 0;
@@ -660,7 +665,14 @@ namespace BelowZeroMultiplayer
             _downloading = false;
 
             string slot = SaveFiles.NewSlotName(_roomId);
-            bool ok = SaveFiles.WriteSlot(slot, _downPaths, _downSizes, _downBuf);
+            byte[] rawBuf = _downBuf;
+            try
+            {
+                byte[] gun = SaveFiles.Gunzip(_downBuf);
+                if (gun != null && gun.Length > 0) rawBuf = gun;
+            }
+            catch { }
+            bool ok = SaveFiles.WriteSlot(slot, _downPaths, _downSizes, rawBuf);
             if (!ok)
             {
                 _hint.text = Loc.T("存档写入失败（数据不完整）", "Save write failed (incomplete data)");
