@@ -55,3 +55,6 @@
   - E2E identity override（仅 BZM_E2E_ROLE）区分同机双开 host/guest
   - `persistent-handoff` 在 guest ready 后杀 host；实测 handoff player1→2 epoch2，guest 发布 33/6 并搬运，reopen PASS
   - 新增 P-75/P-76、R-37、D-32
+- 2026-12-24 深夜 · 最终复验：
+  - 当前 HEAD 上 `persistent-world` 完整三进程命令退出码 0（33/33/33 containers，6/6/6 energy）
+  - `persistent-newgame`、`persistent-handoff` 同样退出码 0；协议 E2E 仍为 revision 14 秒级回归
