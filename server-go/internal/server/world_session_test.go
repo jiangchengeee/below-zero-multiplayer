@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -247,6 +248,42 @@ func TestStaleActiveWorldIsReclaimedByFirstReconnectingMember(t *testing.T) {
 	record, err := f.manager.GetForMember(f.guest, f.record.ID)
 	if err != nil || record.Coordinator != f.guest || record.Status != world.StatusActive {
 		t.Fatalf("reclaimed record = %#v, %v", record, err)
+	}
+}
+
+func TestWorldRuntimeAcceptsFourMembersAndRejectsFifth(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+
+	for index := 3; index <= 5; index++ {
+		actor, err := identity.Development("capacity-" + strconv.Itoa(index))
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := &hub.Client{
+			PlayerID: index, Name: "member-" + strconv.Itoa(index),
+			PersistentID: string(actor), Send: make(chan []byte, 32),
+		}
+		f.server.clients[index] = client
+		_, joinErr := f.manager.Join(actor, f.record.ID)
+		if index <= 4 && joinErr != nil {
+			t.Fatalf("join member %d: %v", index, joinErr)
+		}
+		if index == 5 && joinErr == nil {
+			t.Fatal("fifth persistent member was accepted")
+		}
+		if index <= 4 {
+			f.server.handleWorldJoin(client, proto.Message{Args: []string{f.record.ID}})
+			opened := assertSessionMessage(t, client, "")
+			if opened.Type != proto.TypeWorldOpened ||
+				sessionInt(t, opened, 4) != f.host.PlayerID {
+				t.Fatalf("member %d open = %#v", index, opened)
+			}
+		}
+	}
+	if f.host.Room == nil || f.host.Room.Count() != 4 {
+		t.Fatalf("runtime room count = %d", f.host.Room.Count())
 	}
 }
 

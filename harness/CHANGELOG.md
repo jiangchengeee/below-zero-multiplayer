@@ -62,3 +62,5 @@
   - `persistent-conflict` 修正为等待 33 个服务器 GRANTED 后才放行 guest
   - 实测两次 busy deny、`lease_denials=2`、materialized restore、33/6 收敛、restart+reopen PASS
   - 新增 P-77、R-38、D-33
+- 2026-12-25 · 四成员容量边界：
+  - Go runtime 单测加入 3/4 号不同 identity，room count=4、同一 host；第 5 个持久成员被拒绝
