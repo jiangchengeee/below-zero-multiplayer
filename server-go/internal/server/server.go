@@ -166,6 +166,10 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleGhostGone(c, msg)
 	case proto.TypeBuilding:
 		s.handleBuilding(c, msg)
+	case proto.TypeItemPick:
+		s.handleItemPick(c, msg)
+	case proto.TypeItemDrop:
+		s.handleItemDrop(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
@@ -452,6 +456,29 @@ func (s *Server) handleHand(c *hub.Client, msg proto.Message, seq uint32) {
 		s.sendLossy(c, seq, out)
 		return
 	}
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// ---------------- 世界物品 ----------------
+
+// handleItemPick：有人捡起了地上的物品（uid）。同房间转发，playerId 用服务器记的。
+func (s *Server) handleItemPick(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 || msg.Arg(0) == "" {
+		return
+	}
+	out := proto.Build(proto.TypeItemPick, strconv.Itoa(c.PlayerID), msg.Arg(0))
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleItemDrop：有人丢下了物品（uid + techType + 位姿）。同房间转发。
+func (s *Server) handleItemDrop(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 9 || msg.Arg(0) == "" {
+		return
+	}
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	out := proto.Build(proto.TypeItemDrop, args...)
 	c.Room.Broadcast(out, c.PlayerID)
 }
 

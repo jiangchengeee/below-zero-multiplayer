@@ -53,6 +53,12 @@ const (
 	// “正在建造”心跳：S→C: BUILDING <playerId>（C→S 无参数）
 	TypeBuilding = "BUILDING"
 
+	// 世界物品：有人捡起/丢下了一个 Pickupable（按 UniqueIdentifier.Id）
+	// C→S: ITEM_PICK <uid>                     S→C: ITEM_PICK <playerId> <uid>
+	// C→S: ITEM_DROP <uid> <techType> <x y z> <qx qy qz qw>   S→C 前面加 <playerId>
+	TypeItemPick = "ITEM_PICK"
+	TypeItemDrop = "ITEM_DROP"
+
 	// 房间
 	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
 	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>

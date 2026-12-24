@@ -542,6 +542,189 @@ namespace BelowZeroMultiplayer
             return false;
         }
 
+        // ---------------- 物品 / 库存同步（拾取 / 掉落） ----------------
+        //
+        // 身份用游戏自己的 UniqueIdentifier.Id（同一份存档两边一样）。
+        // 拾取：本地 Inventory.Pickup 成功 → 发 ITEM_PICK <uid> → 对面把同一个 uid 的
+        //       Pickupable 也 Pickup(false)（变成“不在世界里”的状态）
+        // 掉落：本地 Pickupable.Drop 之后 → 发 ITEM_DROP <uid> <techType> <pos> <rot>
+        //       → 对面找 uid：找得到就让它原地 Drop 回来；找不到（比如刚造出来的新物品）
+        //         就用 TechType 实例化一个、把 uid 设回去。
+
+        private bool _applyingRemoteItem;
+        private readonly HashSet<string> _itemMissingLogged = new HashSet<string>();
+        public static bool InPlaceTool;
+
+        private static string ItemUid(Pickupable p)
+        {
+            if (p == null) return "";
+            UniqueIdentifier ui = p.GetComponent<UniqueIdentifier>();
+            if (ui == null) ui = p.GetComponentInParent<UniqueIdentifier>();
+            return ui != null ? ui.Id : "";
+        }
+
+        public static void NotifyLocalItemPicked(Pickupable p)
+        {
+            Plugin inst = _instance;
+            if (inst == null || inst._applyingRemoteItem || inst._net == null || p == null) return;
+            string uid = ItemUid(p);
+            if (string.IsNullOrEmpty(uid))
+            {
+                if (inst._itemMissingLogged.Add("pick:" + p.name))
+                    Log.LogWarning("BZM-ITEM 捡起的物品没有 UniqueIdentifier: " + p.name + "（跳过同步）");
+                return;
+            }
+            inst._net.Send("ITEM_PICK", uid);
+            Log.LogInfo("BZM-ITEM 本地捡起 → uid=" + uid + " " + p.GetTechType());
+        }
+
+        public static void NotifyLocalItemDropped(Pickupable p)
+        {
+            Plugin inst = _instance;
+            if (inst == null || InPlaceTool || inst._applyingRemoteItem || inst._net == null || p == null) return;
+            string uid = ItemUid(p);
+            if (string.IsNullOrEmpty(uid))
+            {
+                if (inst._itemMissingLogged.Add("drop:" + p.name))
+                    Log.LogWarning("BZM-ITEM 丢下的物品没有 UniqueIdentifier: " + p.name + "（跳过同步）");
+                return;
+            }
+            Vector3 pos = p.transform.position;
+            Quaternion rot = p.transform.rotation;
+            inst._net.Send("ITEM_DROP", uid,
+                ((int)p.GetTechType()).ToString(CultureInfo.InvariantCulture),
+                pos.x.ToString("R", CultureInfo.InvariantCulture),
+                pos.y.ToString("R", CultureInfo.InvariantCulture),
+                pos.z.ToString("R", CultureInfo.InvariantCulture),
+                rot.x.ToString("R", CultureInfo.InvariantCulture),
+                rot.y.ToString("R", CultureInfo.InvariantCulture),
+                rot.z.ToString("R", CultureInfo.InvariantCulture),
+                rot.w.ToString("R", CultureInfo.InvariantCulture));
+            Log.LogInfo("BZM-ITEM 本地丢下 → uid=" + uid + " " + p.GetTechType());
+        }
+
+        private static Pickupable FindPickupableByUid(string uid)
+        {
+            UniqueIdentifier ui;
+            if (UniqueIdentifier.TryGetIdentifier(uid, out ui) && ui != null)
+            {
+                Pickupable p = ui.GetComponent<Pickupable>();
+                if (p == null) p = ui.GetComponentInParent<Pickupable>();
+                if (p != null) return p;
+            }
+            // 拾取后 gameObject 被 SetActive(false)，TryGetIdentifier 可能找不到 → 全扫一遍
+            Pickupable[] all = UnityEngine.Resources.FindObjectsOfTypeAll<Pickupable>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                Pickupable p = all[i];
+                if (p == null) continue;
+                if (!p.gameObject.scene.IsValid()) continue;
+                UniqueIdentifier u = p.GetComponent<UniqueIdentifier>();
+                if (u == null) u = p.GetComponentInParent<UniqueIdentifier>();
+                if (u != null && u.Id == uid) return p;
+            }
+            return null;
+        }
+
+        private void OnItemPick(NetMessage msg)
+        {
+            if (msg.Args.Length < 2) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            string uid = msg.Arg(1);
+
+            Pickupable p = FindPickupableByUid(uid);
+            if (p == null)
+            {
+                Log.LogInfo("BZM-ITEM 对面捡起，但本地找不到 uid=" + uid);
+                return;
+            }
+            if (!p.gameObject.activeInHierarchy) return;   // 本地也已经不在世界里了
+
+            _applyingRemoteItem = true;
+            try { p.Pickup(false); }
+            catch (Exception e) { Log.LogWarning("BZM-ITEM 应用拾取失败: " + e.Message); }
+            finally { _applyingRemoteItem = false; }
+            Log.LogInfo("BZM-ITEM 对面捡起 → 本地移除 uid=" + uid + " " + p.GetTechType());
+        }
+
+        private void OnItemDrop(NetMessage msg)
+        {
+            if (msg.Args.Length < 10) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            string uid = msg.Arg(1);
+            TechType tt = (TechType)msg.IntArg(2);
+            float x, y, z, qx, qy, qz, qw;
+            if (!float.TryParse(msg.Arg(3), NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return;
+            if (!float.TryParse(msg.Arg(4), NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return;
+            if (!float.TryParse(msg.Arg(5), NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return;
+            if (!float.TryParse(msg.Arg(6), NumberStyles.Float, CultureInfo.InvariantCulture, out qx)) return;
+            if (!float.TryParse(msg.Arg(7), NumberStyles.Float, CultureInfo.InvariantCulture, out qy)) return;
+            if (!float.TryParse(msg.Arg(8), NumberStyles.Float, CultureInfo.InvariantCulture, out qz)) return;
+            if (!float.TryParse(msg.Arg(9), NumberStyles.Float, CultureInfo.InvariantCulture, out qw)) return;
+            Vector3 pos = new Vector3(x, y, z);
+            Quaternion rot = new Quaternion(qx, qy, qz, qw);
+
+            Pickupable p = FindPickupableByUid(uid);
+            if (p != null)
+            {
+                ApplyRemoteDrop(p, pos, rot);
+            }
+            else
+            {
+                StartCoroutine(SpawnDroppedItem(uid, tt, pos, rot));
+            }
+        }
+
+        private void ApplyRemoteDrop(Pickupable p, Vector3 pos, Quaternion rot)
+        {
+            _applyingRemoteItem = true;
+            try
+            {
+                p.transform.position = pos;
+                p.transform.rotation = rot;
+                p.Drop(pos, Vector3.zero, false);
+            }
+            catch (Exception e) { Log.LogWarning("BZM-ITEM 应用掉落失败: " + e.Message); }
+            finally { _applyingRemoteItem = false; }
+            Log.LogInfo("BZM-ITEM 对面丢下 → 本地掉落 uid=" + ItemUid(p));
+        }
+
+        private System.Collections.IEnumerator SpawnDroppedItem(string uid, TechType tt, Vector3 pos, Quaternion rot)
+        {
+            TaskResult<GameObject> result = new TaskResult<GameObject>();
+            yield return CraftData.InstantiateFromPrefabAsync(tt, result, false);
+
+            GameObject go = null;
+            try { go = result.Get(); } catch { }
+            if (go == null)
+            {
+                Log.LogWarning("BZM-ITEM 掉落物实例化失败 " + tt);
+                yield break;
+            }
+
+            go.transform.position = pos;
+            go.transform.rotation = rot;
+
+            UniqueIdentifier ui = go.GetComponent<UniqueIdentifier>();
+            if (ui == null) ui = go.GetComponentInChildren<UniqueIdentifier>(true);
+            if (ui == null) ui = go.AddComponent<UniqueIdentifier>();
+            ui.Id = uid;
+
+            try
+            {
+                if (LargeWorld.main != null && LargeWorld.main.streamer != null
+                    && LargeWorld.main.streamer.cellManager != null)
+                {
+                    LargeWorld.main.streamer.cellManager.RegisterEntity(go);
+                }
+            }
+            catch { }
+
+            Log.LogInfo("BZM-ITEM 对面丢下的物品 → 本地生成 uid=" + uid + " " + tt);
+        }
+
         private void OnBuilding(NetMessage msg)
         {
             if (msg.Args.Length < 1) return;
@@ -1117,6 +1300,12 @@ namespace BelowZeroMultiplayer
                         break;
                     case "BUILDING":
                         OnBuilding(msg);
+                        break;
+                    case "ITEM_PICK":
+                        OnItemPick(msg);
+                        break;
+                    case "ITEM_DROP":
+                        OnItemDrop(msg);
                         break;
                     case "WELCOME":
                         // Net 已经处理过了（分配 playerId）。
