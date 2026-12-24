@@ -49,6 +49,8 @@ type Info struct {
 	Name       string
 	SaveName   string
 	HostID     int
+	HostName   string
+	Icons      string // 存档里有什么：逗号分隔的 icon key（SavedSeatruck,SavedSnowfox,SavedExo）
 	MaxPlayers int
 	Count      int
 	JoinMode   JoinMode
@@ -72,6 +74,7 @@ type Room struct {
 	SaveName   string
 	HostID     int
 	HostName   string
+	Icons      string
 	MaxPlayers int
 	JoinMode   JoinMode
 	Public     bool
@@ -259,6 +262,8 @@ func (r *Room) Info() Info {
 		Name:       r.Name,
 		SaveName:   r.SaveName,
 		HostID:     r.HostID,
+		HostName:   r.HostName,
+		Icons:      r.Icons,
 		MaxPlayers: r.MaxPlayers,
 		Count:      len(r.members),
 		JoinMode:   r.JoinMode,

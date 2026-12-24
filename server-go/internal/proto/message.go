@@ -78,6 +78,9 @@ const (
 	TypeRoomList      = "ROOM_LIST"      // C→S: （无参数）
 	TypeRoomItem      = "ROOM_ITEM"      // S→C: <id> <房间名> <人数> <上限> <加入方式> <是否公开> <存档名>
 	TypeRoomListEnd   = "ROOM_LIST_END"  // S→C: （无参数）
+	TypeRoomPeek      = "ROOM_PEEK"        // C→S: <roomId>（详情页要成员名字）
+	TypeRoomPeekMember = "ROOM_PEEK_MEMBER" // S→C: <playerId> <名字> <是否房主>
+	TypeRoomPeekEnd   = "ROOM_PEEK_END"   // S→C: <roomId>
 	TypeRoomJoin      = "ROOM_JOIN"      // C→S: <id>
 	TypeRoomJoined    = "ROOM_JOINED"    // S→C: <id> <自己的playerId> <房主id> <房主名> <人数> <上限>
 	TypeRoomPending   = "ROOM_PENDING"   // S→C: 你的申请已发给房主，等批准

@@ -16,6 +16,11 @@ namespace BelowZeroMultiplayer
         public string JoinMode;
         public bool Public;
         public string SaveName;
+        public string HostName;
+        public string Icons;
+        public bool SaveReady;
+        public int SaveTotal;
+        public int SaveFiles;
     }
 
     /// <summary>
@@ -51,6 +56,12 @@ namespace BelowZeroMultiplayer
         private Text _title;
         private Text _status;
         private Text _hint;
+
+        private GameObject _detailPage;
+        private Text _detailName, _detailBody, _detailMembers;
+        private GameObject _detailIconsRoot;
+        private RoomEntry _detailRoom;
+        private readonly List<string> _detailMemberLines = new List<string>();
 
         private GameObject _lobbyPage;
         private GameObject _createPage;
@@ -221,6 +232,7 @@ namespace BelowZeroMultiplayer
             BuildCreatePage();
             BuildSavePickPage();
             BuildRoomPage();
+            BuildDetailPage();
             BuildToast();
             ShowPage(_lobbyPage);
         }
@@ -450,8 +462,16 @@ namespace BelowZeroMultiplayer
             {
                 _savePickPage.SetActive(page == _savePickPage);
             }
+            if (_detailPage != null)
+            {
+                _detailPage.SetActive(page == _detailPage);
+            }
 
-            if (page == _createPage)
+            if (page == _detailPage)
+            {
+                _title.text = Loc.T("房间详情", "Room details");
+            }
+            else if (page == _createPage)
             {
                 _title.text = Loc.T("创建房间", "Create room");
             }
@@ -705,13 +725,19 @@ namespace BelowZeroMultiplayer
 
             _hint.text = Loc.T("正在创建…", "Creating…");
             // 房间 id 由服务器分配（不用传）；存档名是本地槽位名
+            string iconsCsv = "";
+            if (!string.IsNullOrEmpty(_saveSlot))
+            {
+                try { iconsCsv = string.Join(",", SaveFiles.Badges(_saveSlot)); } catch { }
+            }
             Sender("ROOM_CREATE", new[]
             {
                 name,
                 _createMax.ToString(),
                 _createApply ? "apply" : "open",
                 _createPublic ? "1" : "0",
-                _saveSlot ?? ""
+                _saveSlot ?? "",
+                iconsCsv
             });
         }
 
@@ -732,12 +758,25 @@ namespace BelowZeroMultiplayer
                             JoinMode = msg.Arg(4),
                             Public = msg.BoolArg(5),
                             SaveName = msg.Arg(6),
+                            HostName = msg.Arg(7),
+                            Icons = msg.Arg(8),
+                            SaveReady = msg.BoolArg(9),
+                            SaveTotal = msg.IntArg(10),
+                            SaveFiles = msg.IntArg(11),
                         });
                     }
                     break;
 
                 case "ROOM_LIST_END":
                     RebuildRoomList();
+                    break;
+
+                case "ROOM_PEEK_MEMBER":
+                    OnRoomPeekMember(msg);
+                    break;
+
+                case "ROOM_PEEK_END":
+                    OnRoomPeekEnd(msg);
                     break;
 
                 case "ERROR":
@@ -779,10 +818,13 @@ namespace BelowZeroMultiplayer
             foreach (RoomEntry r in _rooms)
             {
                 RoomEntry captured = r;
-                string label = string.Format("{0}    {1}    {2}/{3}    {4}    {5}",
-                    r.Id, r.Name, r.Count, r.Max,
+                string sv = r.SaveReady ? Loc.T("· 存档已就绪 ", "· Save ready ")
+                          : r.SaveTotal > 0 ? Loc.T("· 存档上传中 ", "· Save uploading ")
+                          : "";
+                string label = string.Format("{0}   [{1}]   {2}/{3}   {4}   {5}   {6}",
+                    r.Name, r.Id, r.Count, r.Max, r.HostName,
                     r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"),
-                    r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"));
+                    sv + (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private")));
 
                 Button b = MakeButton(_roomListRoot, label, Vector2.zero, new Vector2(820f, 46f),
                     () => OnClickRoom(captured), BtnKind.Normal, TextAnchor.MiddleLeft);
@@ -791,12 +833,127 @@ namespace BelowZeroMultiplayer
 
         private void OnClickRoom(RoomEntry r)
         {
-            if (Sender == null)
+            ShowRoomDetail(r);
+        }
+
+        // ---------------- 房间详情页 ----------------
+
+        private void ShowRoomDetail(RoomEntry r)
+        {
+            _detailRoom = r;
+            _detailMemberLines.Clear();
+            _detailName.text = r.Name + "   ·   " + r.Id;
+
+            string saveStatus;
+            if (r.SaveReady)
             {
-                return;
+                saveStatus = string.Format("{0} · {1:0.0} MB · {2} {3}",
+                    Loc.T("已上传", "Ready"), r.SaveTotal / 1048576.0, r.SaveFiles, Loc.T("个文件", "files"));
             }
-            _hint.text = Loc.T("正在加入: ", "Joining: ") + r.Name;
-            Sender("ROOM_JOIN", new[] { r.Id });
+            else if (r.SaveTotal > 0) saveStatus = Loc.T("上传中…", "Uploading…");
+            else saveStatus = Loc.T("无存档", "No save");
+
+            _detailBody.text =
+                Loc.T("房间 ID：", "Room ID: ") + r.Id + "\n" +
+                Loc.T("房主：", "Host: ") + r.HostName + "\n" +
+                Loc.T("人数：", "Players: ") + r.Count + " / " + r.Max + "\n" +
+                Loc.T("加入方式：", "Join: ") + (r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open")) + "\n" +
+                Loc.T("可见性：", "Visibility: ") + (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private")) + "\n" +
+                Loc.T("存档：", "Save: ") + (string.IsNullOrEmpty(r.SaveName) ? "-" : r.SaveName) + "\n" +
+                Loc.T("存档状态：", "Save status: ") + saveStatus;
+
+            _detailMembers.text = Loc.T("正在读取成员…", "Loading members…");
+            RebuildDetailIcons(r);
+            ShowPage(_detailPage);
+            if (Sender != null) Sender("ROOM_PEEK", new[] { r.Id });
+        }
+
+        private void RebuildDetailIcons(RoomEntry r)
+        {
+            for (int i = _detailIconsRoot.transform.childCount - 1; i >= 0; i--)
+            {
+                DestroyImmediate(_detailIconsRoot.transform.GetChild(i).gameObject);
+            }
+            if (string.IsNullOrEmpty(r.Icons)) return;
+
+            string[] keys = r.Icons.Split(',');
+            float x = 0f;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (string.IsNullOrEmpty(keys[i])) continue;
+                Sprite sp = SaveIcons.Get(keys[i]);
+                if (sp == null) continue;
+
+                GameObject ic = new GameObject("Icon_" + keys[i]);
+                ic.transform.SetParent(_detailIconsRoot.transform, false);
+                Image im = ic.AddComponent<Image>();
+                im.sprite = sp;
+                im.raycastTarget = false;
+                im.preserveAspect = true;
+
+                RectTransform irt = ic.GetComponent<RectTransform>();
+                irt.anchorMin = irt.anchorMax = new Vector2(0f, 0.5f);
+                irt.pivot = new Vector2(0f, 0.5f);
+                irt.anchoredPosition = new Vector2(x, 0f);
+                irt.sizeDelta = new Vector2(24f, 24f);
+                x += 28f;
+            }
+        }
+
+        private void BuildDetailPage()
+        {
+            _detailPage = new GameObject("DetailPage");
+            _detailPage.transform.SetParent(_panel.transform, false);
+            RectTransform rt = _detailPage.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            _detailName = MakeText(_detailPage.transform, "", 28, TextAnchor.MiddleLeft,
+                new Vector2(-220f, 195f), new Vector2(600f, 40f));
+            _detailName.color = UiStyle.Accent;
+
+            _detailBody = MakeText(_detailPage.transform, "", 20, TextAnchor.UpperLeft,
+                new Vector2(-250f, 40f), new Vector2(470f, 260f));
+            _detailBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _detailBody.verticalOverflow = VerticalWrapMode.Overflow;
+
+            _detailMembers = MakeText(_detailPage.transform, "", 20, TextAnchor.UpperLeft,
+                new Vector2(190f, 40f), new Vector2(320f, 260f));
+            _detailMembers.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _detailMembers.verticalOverflow = VerticalWrapMode.Overflow;
+
+            _detailIconsRoot = new GameObject("Icons");
+            _detailIconsRoot.transform.SetParent(_detailPage.transform, false);
+            RectTransform irt = _detailIconsRoot.AddComponent<RectTransform>();
+            irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
+            irt.pivot = new Vector2(0.5f, 0.5f);
+            irt.anchoredPosition = new Vector2(-250f, -200f);
+            irt.sizeDelta = new Vector2(440f, 26f);
+
+            MakeButton(_detailPage.transform, Loc.T("← 返回", "← Back"), new Vector2(-400f, 210f), new Vector2(130f, 44f),
+                () => ShowPage(_lobbyPage));
+
+            MakeButton(_detailPage.transform, Loc.T("加入房间", "Join room"), new Vector2(0f, -250f), new Vector2(260f, 56f),
+                OnClickJoinDetail, BtnKind.Primary);
+        }
+
+        private void OnClickJoinDetail()
+        {
+            if (_detailRoom == null || Sender == null) return;
+            _hint.text = Loc.T("正在加入: ", "Joining: ") + _detailRoom.Name;
+            Sender("ROOM_JOIN", new[] { _detailRoom.Id });
+        }
+
+        private void OnRoomPeekMember(NetMessage msg)
+        {
+            _detailMemberLines.Add((msg.BoolArg(2) ? "★ " : "· ") + msg.Arg(1));
+        }
+
+        private void OnRoomPeekEnd(NetMessage msg)
+        {
+            _detailMembers.text = string.Join("\n", _detailMemberLines.ToArray());
         }
 
         // ================= 造界面 =================

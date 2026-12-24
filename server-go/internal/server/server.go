@@ -180,6 +180,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
 		s.handleRoomList(c, msg)
+	case proto.TypeRoomPeek:
+		s.handleRoomPeek(c, msg)
 	case proto.TypeRoomJoin:
 		s.handleRoomJoin(c, msg)
 	case proto.TypeRoomLeave:
@@ -561,6 +563,7 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
 		return
 	}
+	r.Icons = msg.Arg(5)   // 存档小图标（SavedSeatruck,SavedSnowfox,SavedExo）
 	c.Room = r
 
 	c.SendMessage(proto.Build(proto.TypeRoomCreated, r.ID))
@@ -574,7 +577,7 @@ func (s *Server) handleRoomList(c *hub.Client, msg proto.Message) {
 	if search != "" {
 		// 按 id 精确搜：公开不公开都能搜到 —— 不公开的房间就是靠这个进的
 		if r, ok := s.reg.Get(search); ok {
-			c.SendMessage(roomItemLine(r.Info()))
+			c.SendMessage(s.roomItemLine(r.Info()))
 		}
 		c.SendMessage(proto.Build(proto.TypeRoomListEnd))
 		return
@@ -585,9 +588,24 @@ func (s *Server) handleRoomList(c *hub.Client, msg proto.Message) {
 		if !info.Public {
 			continue
 		}
-		c.SendMessage(roomItemLine(info))
+		c.SendMessage(s.roomItemLine(info))
 	}
 	c.SendMessage(proto.Build(proto.TypeRoomListEnd))
+}
+
+// handleRoomPeek：进房间之前先看房间里的成员名字（详情页用）。
+func (s *Server) handleRoomPeek(c *hub.Client, msg proto.Message) {
+	id := msg.Arg(0)
+	r, ok := s.reg.Get(id)
+	if !ok {
+		c.SendMessage(proto.Build(proto.TypeError, "No such room: "+id))
+		return
+	}
+	for _, m := range r.Members() {
+		c.SendMessage(proto.Build(proto.TypeRoomPeekMember,
+			strconv.Itoa(m.PlayerID), m.Name, boolWord(m.IsHost)))
+	}
+	c.SendMessage(proto.Build(proto.TypeRoomPeekEnd, id))
 }
 
 func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
@@ -818,11 +836,23 @@ func (s *Server) clientOf(playerID int) (*hub.Client, bool) {
 	return c, ok
 }
 
-func roomItemLine(i room.Info) []byte {
+func (s *Server) roomItemLine(i room.Info) []byte {
+	// 存档状态：有没有上传完 / 大小 / 文件数
+	s.saveMu.Lock()
+	sv := s.saves[i.ID]
+	ready, total, files := false, 0, 0
+	if sv != nil {
+		ready = sv.ready
+		total = sv.total
+		files = len(sv.files)
+	}
+	s.saveMu.Unlock()
+
 	return proto.Build(proto.TypeRoomItem,
 		i.ID, i.Name,
 		strconv.Itoa(i.Count), strconv.Itoa(i.MaxPlayers),
-		string(i.JoinMode), boolWord(i.Public), i.SaveName)
+		string(i.JoinMode), boolWord(i.Public), i.SaveName,
+		i.HostName, i.Icons, boolWord(ready), strconv.Itoa(total), strconv.Itoa(files))
 }
 
 func joinedLine(r *room.Room, selfID int) []byte {

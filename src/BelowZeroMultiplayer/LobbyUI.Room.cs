@@ -249,6 +249,7 @@ namespace BelowZeroMultiplayer
                     // 先把成员表清掉，等 ROOM_INFO 回来填
                     _members.Clear();
                     RequestRoomInfo();
+                    if (_isOpen) ShowPage(_roomPage);   // 从详情页/大厅点进来 → 切到房间页
                     break;
 
                 case "ROOM_PENDING":
