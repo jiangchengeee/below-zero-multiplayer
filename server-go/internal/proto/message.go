@@ -64,7 +64,7 @@ const (
 	// uid 是玩家所在车厢的 UniqueIdentifier.Id，"-" = 不在海蛟号里
 	TypeTruckIn = "TRUCK_IN"
 
-	// 玩家状态（血量/食物/水/氧气）：C→S: PSTAT <hp> <maxhp> <food> <water> <o2> <maxo2>
+	// 玩家状态（血量/食物/水/氧气/体温）：C→S: PSTAT <hp> <maxhp> <food> <water> <o2> <maxo2> <bodyheat> <maxbodyheat>
 	// S→C 前面加 <playerId>
 	TypePStat = "PSTAT"
 

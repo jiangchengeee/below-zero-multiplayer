@@ -488,7 +488,7 @@ func (s *Server) handleItemDrop(c *hub.Client, msg proto.Message) {
 
 // handlePStat：玩家血量/食物/水/氧气。同房间转发，带服务器记的 playerId。
 func (s *Server) handlePStat(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 6 {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 8 {
 		return
 	}
 	args := make([]string, 0, len(msg.Args)+1)

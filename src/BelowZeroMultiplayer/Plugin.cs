@@ -155,8 +155,6 @@ namespace BelowZeroMultiplayer
         {
             public GameObject Go;                                        // 克隆的玩家模型
             public Animator Animator;                                    // 它身上的动画器
-            public RemoteVitalsHud Vitals;                               // 头顶的血/氧/食/水 圆环（仿 Nitrox）
-            public bool VitalsTried;
             public FullBodyBipedIK IK;                                   // 只用来做驾驶座“双手扶舵”的 IK
             public Vector3 LastPos;                                      // 上一帧位置（算速度用）
             public double LastTime;
@@ -294,6 +292,7 @@ namespace BelowZeroMultiplayer
             }
 
             CreateUI();
+            TeamVitalsHud.Create();
             StartNetworking();
 
             // 场景切换的"心跳"：看插件在切场景之后还活着没有
@@ -548,7 +547,7 @@ namespace BelowZeroMultiplayer
 
         private class PlayerVitals
         {
-            public float Health, MaxHealth, Food, Water, Oxygen, MaxOxygen;
+            public float Health, MaxHealth, Food, Water, Oxygen, MaxOxygen, Temp, MaxTemp;
             public float At;
         }
         private readonly Dictionary<int, PlayerVitals> _remoteVitals = new Dictionary<int, PlayerVitals>();
@@ -565,18 +564,23 @@ namespace BelowZeroMultiplayer
             Survival sv = p.GetComponent<Survival>();
             float food = sv != null ? sv.food : 0f;
             float water = sv != null ? sv.water : 0f;
+            BodyTemperature bt = p.GetComponent<BodyTemperature>();
+            float heat = bt != null ? bt.currentBodyHeatValue : 0f;
+            float maxHeat = bt != null ? bt.maxBodyHeatValue : 100f;
             _net.Send("PSTAT",
                 p.liveMixin.health.ToString("F1", CultureInfo.InvariantCulture),
                 p.liveMixin.maxHealth.ToString("F1", CultureInfo.InvariantCulture),
                 food.ToString("F1", CultureInfo.InvariantCulture),
                 water.ToString("F1", CultureInfo.InvariantCulture),
                 p.oxygenMgr.GetOxygenAvailable().ToString("F1", CultureInfo.InvariantCulture),
-                p.oxygenMgr.GetOxygenCapacity().ToString("F1", CultureInfo.InvariantCulture));
+                p.oxygenMgr.GetOxygenCapacity().ToString("F1", CultureInfo.InvariantCulture),
+                heat.ToString("F1", CultureInfo.InvariantCulture),
+                maxHeat.ToString("F1", CultureInfo.InvariantCulture));
         }
 
         private void OnPStat(NetMessage msg)
         {
-            if (msg.Args.Length < 7) return;
+            if (msg.Args.Length < 9) return;
             int id = msg.IntArg(0);
             if (_net != null && id == _net.PlayerId) return;
             PlayerVitals v = new PlayerVitals
@@ -587,10 +591,62 @@ namespace BelowZeroMultiplayer
                 Water = PF(msg.Arg(4)),
                 Oxygen = PF(msg.Arg(5)),
                 MaxOxygen = PF(msg.Arg(6)),
+                Temp = PF(msg.Arg(7)),
+                MaxTemp = PF(msg.Arg(8)),
                 At = Time.unscaledTime
             };
             _remoteVitals[id] = v;
             if (_ui != null) _ui.MarkRoomPageDirty();
+        }
+
+        public struct VitalsEntry
+        {
+            public int Id;
+            public string Name;
+            public float Health, MaxHealth, Food, Water, Oxygen, MaxOxygen, Temp, MaxTemp;
+        }
+
+        /// <summary>左上角队伍面板用的数据：自己在最前，然后是有 PSTAT 的远程玩家。</summary>
+        public static List<VitalsEntry> GetVitalsEntries()
+        {
+            List<VitalsEntry> list = new List<VitalsEntry>();
+            Plugin inst = _instance;
+            if (inst == null || inst._ui == null || !inst._ui.InRoom) return list;
+            if (Player.main == null) return list;
+
+            int my = inst._net != null ? inst._net.PlayerId : 0;
+            if (my != 0)
+            {
+                Player p = Player.main;
+                Survival sv = p.GetComponent<Survival>();
+                BodyTemperature bt = p.GetComponent<BodyTemperature>();
+                VitalsEntry e = new VitalsEntry();
+                e.Id = my;
+                e.Name = inst._playerName ?? "Me";
+                if (p.liveMixin != null) { e.Health = p.liveMixin.health; e.MaxHealth = p.liveMixin.maxHealth; }
+                if (p.oxygenMgr != null) { e.Oxygen = p.oxygenMgr.GetOxygenAvailable(); e.MaxOxygen = p.oxygenMgr.GetOxygenCapacity(); }
+                e.Food = sv != null ? sv.food : 0f;
+                e.Water = sv != null ? sv.water : 0f;
+                e.Temp = bt != null ? bt.currentBodyHeatValue : 0f;
+                e.MaxTemp = bt != null ? bt.maxBodyHeatValue : 100f;
+                list.Add(e);
+            }
+
+            foreach (KeyValuePair<int, PlayerVitals> kv in inst._remoteVitals)
+            {
+                PlayerVitals v = kv.Value;
+                if (Time.unscaledTime - v.At > 5f) continue;
+                VitalsEntry e = new VitalsEntry();
+                e.Id = kv.Key;
+                string nm = inst._ui.GetMemberName(kv.Key);
+                e.Name = string.IsNullOrEmpty(nm) ? ("#" + kv.Key) : nm;
+                e.Health = v.Health; e.MaxHealth = v.MaxHealth;
+                e.Food = v.Food; e.Water = v.Water;
+                e.Oxygen = v.Oxygen; e.MaxOxygen = v.MaxOxygen;
+                e.Temp = v.Temp; e.MaxTemp = v.MaxTemp;
+                list.Add(e);
+            }
+            return list;
         }
 
         /// <summary>给房间页成员列表用的一行：HP 80/100  O2 45/90  Food 60  Water 70。</summary>
@@ -620,21 +676,6 @@ namespace BelowZeroMultiplayer
             return "HP " + Mathf.RoundToInt(h) + "/" + Mathf.RoundToInt(mh)
                 + "  O2 " + Mathf.RoundToInt(o2) + "/" + Mathf.RoundToInt(mo2)
                 + "  Food " + Mathf.RoundToInt(food) + "  Water " + Mathf.RoundToInt(water);
-        }
-
-        private void UpdateRemoteVitalsHuds()
-        {
-            if (_remotePlayers.Count == 0) return;
-            foreach (KeyValuePair<int, RemotePlayer> kv in _remotePlayers)
-            {
-                RemotePlayer rp = kv.Value;
-                if (rp == null || rp.Vitals == null) continue;
-                PlayerVitals v;
-                if (_remoteVitals.TryGetValue(kv.Key, out v) && Time.unscaledTime - v.At <= 5f)
-                {
-                    rp.Vitals.SetValues(v.Health, v.MaxHealth, v.Oxygen, v.MaxOxygen, v.Food, v.Water);
-                }
-            }
         }
 
         // ---------------- 海蛟号“车里有人”状态（车厢拼接/分离/引导 的操作锁） ----------------
@@ -946,7 +987,6 @@ namespace BelowZeroMultiplayer
             SendVehicleState();
             PollTruckInside();
             PollPlayerVitals();
-            UpdateRemoteVitalsHuds();
             PollBaseSync();
 
             string trig;
@@ -1118,12 +1158,6 @@ namespace BelowZeroMultiplayer
                         if (rp.IK != null)
                         {
                             rp.IK.enabled = false;
-                        }
-
-                        if (!rp.VitalsTried)
-                        {
-                            rp.VitalsTried = true;
-                            rp.Vitals = RemoteVitalsHud.Create(rp.Go.transform);
                         }
 
                         if (rp.Animator != null)
