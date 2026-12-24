@@ -23,6 +23,7 @@
 | R-15 | 选存档必须显式：没选过点创建 → 提示 + 跳选择页，不许默认 slot0000 | ✅ |
 | R-16 | 客户端 TCP 要 `NoDelay = true`（关 Nagle） | ✅ |
 | R-17 | 进度以 `docs/15` 开头那节为准，改动后同步它 | ✅ |
+| R-18 | 提交前最少跑 Go race/vet、严格 dotnet build/test、E2E | ✅ |
 
 ## 踩坑（pitfalls.md）
 
@@ -66,6 +67,7 @@
 | D-06 | 位置/动画 30Hz，插值缓冲 66ms |
 | D-07 | ANIM 增量 + 2 秒全量重发 |
 | D-08 | HAND = 手持 TechType → 实例化对应 prefab |
+| D-09 | 测试用假玩家 + 双开窗口（后由 D-17 增加无 Unity 层） |
 
 ## 2026-12-24 晚 追加（存档传输 / 出生 / 载具状态）
 
@@ -107,3 +109,27 @@
 | D-13 | INWORLD 提示 | ✅ |
 | D-14 | 上传延后到读档完成 | ✅ |
 | D-15 | per-pid 诊断 | ✅ |
+
+## 2026-12-24 深夜 追加（持久 Session / checkpoint / 重启 E2E）
+
+| ID | 一句话 | 状态 |
+|---|---|---|
+| P-49 | `worldRuntime.isManaged` 漏 Unlock → Go 测试死锁 45s | ✅ 已修 |
+| P-50 | `WORLD_CLOSED` 早于 checkpoint → manifest 停在 cp0 | ✅ 已修 |
+| P-51 | 恢复完成前发 `INWORLD` → 旧 base 可能覆盖 delta | ✅ 已修 |
+| P-52 | 过早删旧 checkpoint 尾段 journal → 最新损坏无法恢复尾差 | ✅ 已修 |
+| P-53 | 新客户端直接 replay `CONT_MOVE` 不知道来源容器 → 分叉 | ✅ 设计期修正 |
+| P-54 | PTY 启动使 BepInEx 控制台初始化失败，World 面板不是没画出来 | ✅ 测试环境已识别 |
+| P-55 | 新 World 消息只改二级 switch、漏顶层白名单 → 永久等恢复 | ✅ 已修 |
+| P-56 | 新游戏 World 停在 CREATING、没有首存上传闭环 | ✅ 已修 |
+| R-25 | 先 journal/checkpoint/manifest，再广播成功或关闭 | ✅ |
+| R-26 | 持久 Session 进入顺序：base → delta restore → INWORLD | ✅ |
+| R-27 | 新协议必须贯通 Go、Plugin、LobbyUI 白名单、状态机和 E2E | ✅ |
+| R-28 | 持久化/恢复变更必须跑真实 Go 进程重启 E2E | ✅ |
+| D-16 | 恢复单位是 materialized entity，不回放业务 operation | ✅ |
+| D-17 | 秒级真实进程重启 E2E 作为持久协议主测试层 | ✅ |
+| D-18 | 单 World 单 runtime room；断线先冻结，主动交接另做状态机 | ✅ |
+| D-19 | 新游戏是异步 base 流程；上传后接管当前游戏不重载 | ✅ |
+| D-20 | 电池身份变化立即写，纯 charge 尾差最多合并 2 秒并正常关闭 flush | ✅ |
+| D-21 | 租约先申请后 mutation；核心完成，协议尚未接线 | ⚠️ |
+| D-22 | worldstore/worlddelta/worldPersistence/领域 adapter 分层 | ✅ |

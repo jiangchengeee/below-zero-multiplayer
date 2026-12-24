@@ -72,3 +72,24 @@ KCP 传大文件前先量基准（ssh、UDP bench）——这条线路 UDP 被 Q
 **R-23 读档期间禁止 KCP 超时重连**：`Plugin.IsLoadingScene`（=WaitScreen.IsWaiting）→ Net.cs 超时 20s→180s（P-37）。
 
 **R-24 URL-safe base64 一律 `SaveFiles.UnB64()`**，别用 `Convert.FromBase64String`（只认标准 `+/`）——否则异常被吞（P-26b）。
+
+---
+
+**R-25 持久化先落盘，再对外宣布成功。**
+写 mutation 的顺序是 **校验 lease → 写 journal/fsync → 更新内存/materialized → 广播**；
+关闭/解散的顺序是 **冻结 → flush/checkpoint → manifest 同步 → 才发 `WORLD_CLOSED` / `ROOM_DISSOLVED`**。
+绝不能让客户端先收到完成/关闭消息再去 checkpoint（P-50）。checkpoint 是加速恢复，journal 才是事实来源。
+
+**R-26 持久 World 进入顺序固定：base → materialized delta → `INWORLD`。**
+客户端必须应用 `WORLD_RESTORE_*` 并收到 `END` 后，`_worldRestoreReady` 才为 true；在此之前不能发 `INWORLD`、
+不能让协调者发布容器/电池/基地基线。否则旧 base 会生成一个新 revision 覆盖服务器恢复结果（P-51）。
+
+**R-27 新增持久协议必须逐层接线并全局搜索。**
+至少核对 Go `proto` + `dispatch/handler`、C# `Plugin.PumpNetwork`、`LobbyUI.OnServerMessage` 白名单、
+`OnWorldServerMessage` 状态机、恢复/会话清理、Python `world_restart_e2e.py`。
+只改其中一层会出现“服务端发了、UI 永远等”的假实现（P-55）。
+
+**R-28 持久化/恢复改动必须跑真实进程重启 E2E。**
+handler 单测只能证明内存分支；提交前必须跑
+`python3 server/world_restart_e2e.py`，它会真实启动、杀进程、重启 Go，并核对 manifest、checkpoint、
+revision 与恢复结果。容器/电池/基地/半成品恢复变化还要同步扩充该脚本（P-50/P-52/P-53）。

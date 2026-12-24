@@ -13,6 +13,7 @@
 想留：写 `saved_<房间ID>`（永久）；ESC 保存会自动镜像到它。
 房主在游戏里保存 → 自动重传，后来加入的人拿到最新。
 （这是 L1：同一起点各自演化，不是共享世界。后来被持久世界方案取代？见 docs/13-15。）
+状态：`superseded by D-16 / D-18`（仅持久 World 路线；旧房间下载/另存流程仍保留兼容）。
 
 **D-03 服务器地址放 BepInEx 配置**
 `BepInEx/config/com.jiangchengeee.bzm.cfg` 的 `[网络] ServerHost/ServerPort`（默认 8.148.11.139:7888）。
@@ -47,7 +48,6 @@ ANIM 节流也 0.033s。
 
 **D-10 存档 blob 走 TCP + gzip + 限速**
 `SAVE_TCP <roomId>` → `SDATA <idx> <b64>`；上传 `SAVE_UP_TCP <roomId> <total>` → `UDATA`。16KB 块、在途 32 块、3s 补发缺块；gzip（只省 5%）；服务器按字节 sleep 限速默认 2MB/s（env `BZM_SAVE_LIMIT_MBPS`）。元数据（SAVE_INFO/SAVE_FILE）仍 KCP。
-**
 
 **D-11 出生流程 = `Plugin.Spawn.cs` 状态机（partial Plugin）**
 规则：① 房主 RESPAWN 新鲜(5s) → `MovePlayerToRespawnPoint` ② 否则房主在海蛟号里 → 车旁安全点/出口 ③ 否则 → 房主旁边 1.2m。
@@ -60,3 +60,42 @@ ANIM 节流也 0.033s。
 **D-13 进世界提示用 `INWORLD`**：客户端加载完+出生完才发；房主发的 INWORLD 不弹 Toast。
 **D-14 上传延后到读档完成**：`_pendingUploadSlot` → `LobbyUI.Update` 等 `Player.main!=null && !WaitScreen.IsWaiting` 再 `StartUpload`。
 **D-15 诊断：`Diag()` 写每进程文件 + 关键节点（出生判定/队友出生）带毫秒时间戳。**
+
+---
+
+## 2026-12-24 深夜 · 持久 World 实现决策
+
+**D-16 World 的恢复单位是 materialized entity，不是业务操作回放**
+背景：新客户端从不可变 base 启动，原始 `CONT_MOVE` 只有目标容器，没有足够上下文重建来源；纯 operation replay 会让副本分叉（P-53）。
+决定：`worlddelta` 记录带 `revision/actionId/actor/epoch/checksum` 的原子 action；`worldPersistence` 同时把容器、电池、基地、半成品、运行状态归约成稳定 entity 的最新完整 payload。恢复发送当前 materialized state，不向客户端 replay 历史 action。
+后果：journal 继续负责审计、幂等和崩溃恢复；客户端协议可以简单且与 base 独立。服务器 reducer 必须严格复现客户端 mutation 语义，新增持久类型要补 reducer 测试。
+
+**D-17 测试金字塔增加“真实协议进程重启”层**
+背景：双开 Unity 每次要等加载，且难以反复验证 `kill -9`/checkpoint/重启；仅 handler 单测又发现不了 socket、journal、manifest 时序。
+决定：新增 `server/world_restart_e2e.py`，无 Unity，但真实构建并启动 Go、走 TCP/URL 编码、base 上传下载、双玩家修改、World close、停进程/重启、恢复断言。
+后果：每次持久协议改动先跑秒级进程 E2E；双游戏测试只负责 Unity adapter、UI 路由和真实游戏对象执行。当前脚本已验证到 revision 11。
+
+**D-18 一个 World 绑定一个 runtime room；协调者断线先冻结，不急着自动迁移**
+背景：World 是持久实体，Session 是临时运行实例；多个客户端必须加入同一仿真，不能各自建 ACTIVE。
+决定：首个打开者创建 runtime room 并成为当前 coordinator；其他 member Join 同一 room；普通 member 离开只退房不冻结；coordinator 主动关闭/断线则冻结、checkpoint、清 runtime；服务重启遗留的 ACTIVE 由首个重连 member reclaim。
+后果：房主不必永久在线，但当前 coordinator 断线会暂停世界。主动 `TransferHost` 必须后续作为独立原子状态机实现，不能塞进 disconnect handler 补丁。
+
+**D-19 新游戏创建是异步 base 生产流程，不要求二次手动上传/重载**
+背景：服务器没有 Unity，不能生成初始世界；`StartNewGame()` 也不保证同步产生槽位。
+决定：创建前记录本地槽基线，找新增且 `gameinfo.json` 完整的槽，连续稳定 1 秒后自动上传；完成导入后立即 `WORLD_OPEN`，用 `_adoptCurrentGameWorldID` 接管当前客户端，跳过下载/重读 base，只恢复 delta。
+后果：新游戏体验保持连续；必须清理断线/取消状态，并由真实 Unity 双游戏测试验证首存触发时机。
+
+**D-20 电池只对“电量尾差”合并，安装/卸下立即写**
+背景：电量按 0.5 秒上报会制造高频 journal；但电池 UID/slot 变化影响实体身份，不能延迟。
+决定：`ENERGY_SET/CLEAR` 改变存在性或电池 UID/TechType 时立即落 journal；仅 charge 数值变化在内存 dirty map 中最多合并 2 秒，正常退出前 `finish()` flush。恢复仍下发完整 materialized energy slot。
+后果：正常关闭不丢最后电量；`kill -9` 最多丢 2 秒内最后一次纯 charge 尾差。若以后要求零损失，应把节流状态加入 checkpoint 或缩短 flush 定时器，而不是把所有 0.5 秒 charge 都写 journal。
+
+**D-21 租约采用“先申请、后 mutation、操作后释放”，不在本地事件后假装回滚**
+背景：游戏 Harmony 事件发生时本地物品已经变化；若先广播再发现租约冲突，只能靠复杂撤销，容易分叉。
+决定：`worldlease` 是 Session 内存态，不进 journal；目标流程是客户端 mutation 先排队申请短 Transient/Exclusive lease，收到 `LEASE_GRANTED` 才发送动作，发送后释放；`LEASE_DENIED` 时请求 materialized delta 重新对齐。容器先接，再接基地/半成品。
+后果：租约冲突在写入前被拒绝；延迟增加一个 RTT。当前状态截至 `0bf7d96` 只有核心单测，协议和客户端队列尚未完成，不能写“已实现”。
+
+**D-22 持久化按职责拆包，不把领域逻辑继续塞进 `server.go`**
+背景：早期 `server.go` 同时承担连接、房间、广播和协议，持久世界如果继续平铺会迅速变成巨石。
+决定：`worldstore` 只负责不可变 base/manifest；`worlddelta` 只负责版本化 materialized entity、journal/checkpoint；`server/world_persistence.go` 负责 Session 生命周期与恢复编排；容器、电池、基地/半成品分别放 `world_persistence_*` adapter；通用租约独立为 `worldlease`。
+后果：`server.go` 只做协议路由和调用边界；新增领域写自己的 reducer/adapter/测试，不直接操作 journal 文件。跨层状态变化必须沿一个明确调用链，不能各 handler 各自补 setter。

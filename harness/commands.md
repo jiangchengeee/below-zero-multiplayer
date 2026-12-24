@@ -1,5 +1,11 @@
 # 命令 / 验证清单
 
+## Harness 自检
+```bash
+python3 harness/check.py
+# 期望：harness OK: R=.. · P=.. · D=..
+```
+
 ## 提交前最少验证（来自 docs/15）
 ```bash
 cd server-go && go test -race ./... && go vet ./...
@@ -7,6 +13,7 @@ cd .. && dotnet build src/BelowZeroMultiplayer/BelowZeroMultiplayer.csproj -c Re
 dotnet test tests/WorldSync.Core.Tests/WorldSync.Core.Tests.csproj -c Release
 python3 server/world_restart_e2e.py
 cd server && python3 -m unittest -v test_fake_player.py test_world_restart_e2e.py
+cd .. && python3 harness/check.py
 ```
 
 ## 环境变量（每开一个 shell 都要）
@@ -24,6 +31,9 @@ ssh root@8.148.11.139 "systemctl start bzm-server && systemctl is-active bzm-ser
 # 日志: ssh root@8.148.11.139 "journalctl -u bzm-server -n 20 --no-pager"
 ```
 
+注意：截至 2026-12-24 深夜，云端仍是旧二进制；新版持久 World 协议（World/restore/lease 等）只在本地验证过。
+部署前先备份 `/opt/bzm` 与 world-root；发布后确认客户端、服务端协议版本一致，不能只替换一边。
+
 ## 客户端 DLL
 ```bash
 dotnet build src/BelowZeroMultiplayer/BelowZeroMultiplayer.csproj -c Release
@@ -38,6 +48,23 @@ cd "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero"
 # …等 30 秒…
 ./run_bepinex.sh -screen-width 960 -screen-height 600 -screen-fullscreen 0 > /tmp/bzm2.log 2>&1 &
 ```
+
+### AI 自动化预览 UI 时不要给 BepInEx 分配 PTY
+BepInEx 5 在 PTY 环境里可能于 `LinuxConsoleDriver.Initialize` 抛 `CStreamWriter` `InvalidCastException`，
+结果是游戏正常 title screen、插件却完全没加载（P-54）。用 Python 非 TTY 启动并先看 `preloader_*.log`：
+```python
+subprocess.Popen(
+    [str(game_dir / "run_bepinex.sh")],
+    cwd=game_dir,
+    env=env,                         # 例如 BZM_UI_PREVIEW=world
+    stdin=subprocess.DEVNULL,
+    stdout=log_file,
+    stderr=subprocess.STDOUT,
+    start_new_session=True,
+)
+```
+验收前先确认 `LogOutput.log` 最新内容含 `BZM: Hello from Below Zero multiplayer!` 和
+`BZM-DIAG[打开面板]`，再截图；不要先去调 `Canvas.sortingOrder`。
 窗口摆位/激活：Swift + Accessibility（`/tmp/axplace2.swift`、`/tmp/axfocus.swift left|right`）——
 先 `NSRunningApplication.activate` 才拿得到 `kAXWindows`。
 

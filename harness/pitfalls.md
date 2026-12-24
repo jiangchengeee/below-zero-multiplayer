@@ -137,3 +137,94 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 **P-46 `SaveFiles.ModeName` 的 Survival 等硬编码英文** → `Loc.T("生存","Survival")` 等；切语言热切换用 `RebuildUiForLanguage()`。
 **P-47 uGUI `MakeText(pos,size)` 的 pos 是矩形中心**（左对齐文字从 rect 左边缘开始）→ 按“左边缘=坐标”算会裁到面板外。center = left + width/2。
 **P-48 非房主也能看到「解散房间」按钮**：服务器有 IsHost 拦截，但按钮对所有人显示 → 按 `MyId == _roomHostId` 才显示。
+
+---
+
+## 2026-12-24 深夜 · 持久 World Session / delta / 重启（P-49 起）
+
+**P-49 `go test` 卡 45 秒不退，SIGQUIT 栈停在 `worldRuntime.forget`** — ✅ 已修
+
+- 日期: 2026-12-24
+- commit: `488aab0`
+- 模块: 服务端 / Session
+- **症状**: `go test -race ./...` 不报失败但一直挂；SIGQUIT 显示测试 goroutine 等 `worldRuntime.mu`。
+- **原因**: `worldRuntime.isManaged()` `Lock()` 后漏了 `Unlock()`，随后 `leaveRoom -> forget()` 再锁同一把锁。
+- **修法**: 所有 early-return 的加锁 helper 第一行统一 `defer r.mu.Unlock()`；禁止只在函数尾部手写解锁。
+- **依据**: `server-go/internal/server/world_runtime.go:isManaged`；`488aab0`。
+- **验证**: `go test -race ./...` 2 秒内完成；再加超时测试时先看 SIGQUIT goroutine 栈，不要只重跑。
+
+**P-50 `WORLD_CLOSED` 已收到，但 checkpoint 还是 0 / 只留下 `.checkpoint-*`** — ✅ 已修
+
+- 日期: 2026-12-24
+- commit: `35d3ffd`
+- 模块: 服务端 / 持久化 / 协议时序
+- **症状**: 首次跑真实进程重启 E2E，manifest 为 `latest_revision=5, checkpoint_revision=0`，目录里有临时 checkpoint，测试收到 `WORLD_CLOSED` 后杀进程就丢结束 checkpoint。
+- **原因**: `handleWorldClose` 先把 `WORLD_CLOSED` 发给客户端，之后 `leaveRoom` 才调用 `worldPersistence.finish()`；客户端把关闭消息当成落盘完成凭证，立即停服务产生竞态。协调者断线时 `ROOM_DISSOLVED` 也有同类提前通知风险。
+- **修法**: 状态顺序固定为 **冻结 World → flush/journal checkpoint → manifest 同步 → 再发 `WORLD_CLOSED` / `ROOM_DISSOLVED`**。`handleWorldClose` 在发消息前 finish；`leaveRoom` 在广播解散前完成 freeze/finish。
+- **依据**: `server-go/internal/server/server.go:handleWorldClose/leaveRoom`；`server/world_restart_e2e.py` 首轮失败日志；`35d3ffd`。
+- **验证**: E2E 断言关闭后 `latest_revision == checkpoint_revision == 11`，随后杀进程重启仍恢复。
+
+**P-51 恢复 delta 前就发 `INWORLD`，旧 base 快照可能覆盖服务器新状态** — ✅ 已修
+
+- 日期: 2026-12-24
+- commit: `33e4cec`
+- 模块: 客户端 / 持久世界恢复
+- **症状/风险**: base 下载完成即可发 `INWORLD`，协调者会立刻发布本地容器快照；若 `WORLD_RESTORE_*` 尚未应用，这份“旧 base 状态”会被服务器当成新 revision，覆盖容器/电池 delta。
+- **原因**: “游戏已加载完”和“materialized delta 已应用完”是两个不同阶段，旧代码只检查前者。
+- **修法**: 新增 `_worldRestoreReady`；World Session 必须收到 `WORLD_RESTORE_END` 后 `MarkWorldRestoreComplete`，`TryAnnounceInWorld` 才允许发 `INWORLD` 和发布快照。`ResetWorldAnnounce` / 会话清理会复位它。
+- **依据**: `src/BelowZeroMultiplayer/Plugin.cs:_worldRestoreReady/TryAnnounceInWorld`；`33e4cec`。
+- **验证**: Go 重启 E2E 恢复 revision 11；真实 Unity 场景仍列入待做的 `persistent-world` 双游戏测试。
+
+**P-52 最新 checkpoint 损坏后只能回到一半；尾段 journal 太早被删** — ✅ 已修
+
+- 日期: 2026-12-24
+- commit: `33e4cec`
+- 模块: `worlddelta` / 崩溃恢复
+- **症状**: 单测把 revision 2 的最新 checkpoint 破坏后，期望从 revision 1 checkpoint + journal 恢复到 2，实际只有 revision 1。
+- **原因**: 每次 checkpoint 都删除上一段 journal，连“回退到上一份 checkpoint 后还需要 replay 的尾段”也删了。
+- **修法**: checkpoint retention=2；只删除起始 revision `<= 第二新 checkpoint` 的 journal segment，保留比 fallback checkpoint 新的段。原子写 checkpoint + SHA-256 envelope，最新损坏时降级到上一份再 replay。
+- **依据**: `server-go/internal/worlddelta/store.go:pruneJournalsLocked`；`store_test.go:TestCorruptLatestCheckpointFallsBack...`。
+- **验证**: `go test -race ./internal/worlddelta`；损坏最新 checkpoint 后恢复到 revision 2 且两个实体都在。
+
+**P-53 base save 上直接 replay `CONT_MOVE` 历史，新客户端不知道物品原来在哪个容器** — ✅ 设计期修正
+
+- 日期: 2026-12-24
+- commit: `33e4cec`
+- 模块: 持久化 / 恢复语义
+- **症状/风险**: 新客户端拿到原始 base + `CONT_MOVE(item, destination)`，只能把物品放到目标；`ContainerSyncCore` 的 desired state 还是空，来源容器不会被移除，局部恢复后会同时出现在两边。
+- **原因**: 增量 action 依赖作者当时的内存 baseline；只保存“操作历史”不等于新副本能从 base 独立重建，尤其 `MOVE` 线上只带目标不带完整来源。
+- **修法**: journal 保留 action，但会话同时维护 materialized entity state；容器快照/后续变化都落成该容器完整 `{items[]}`。恢复发送完整容器 snapshot，不向新客户端 replay 业务操作日志。
+- **依据**: `server-go/internal/server/world_persistence.go:applyContainerMutationLocked/containerChange`；`world_restart_e2e.py` 恢复 `source=[]`、`destination=[item-a]`。
+- **验证**: 杀进程重启后容器内容与 revision 11 完全一致。
+
+**P-54 BepInEx 没加载、World 面板怎么预览都不出现** — ✅ 测试环境问题
+
+- 日期: 2026-12-24
+- 模块: 自动测试 / macOS BepInEx
+- **症状**: 进程看起来启动了，但 title screen 正常而我们的 UGUI 面板没有；`LogOutput.log` 没更新，插件也没有 `BZM: Hello`。
+- **原因**: 在分配 PTY 的自动化终端直接跑 `run_bepinex.sh`，BepInEx `LinuxConsoleDriver.Initialize` 构造 `CStreamWriter` 抛 `InvalidCastException`，链加载器在插件启动前退出；这不是 UI 层级或 `Canvas.sortingOrder` 问题。
+- **修法**: 自动化启动必须无 TTY：Python `Popen(..., stdin=DEVNULL, stdout=log_file, stderr=STDOUT, start_new_session=True)`。先查最新 `preloader_*.log` 和 `LogOutput.log` 的 `BZM: Hello`，再谈界面。
+- **依据**: `preloader_20261224_224837_034.log` 的 `System.IO.CStreamWriter..ctor InvalidCastException`；可复用模式见 `tools/run_container_e2e.py:launch_game`。
+- **验证**: 改为非 TTY 启动后出现 `BZM: Hello`、`BZM-DIAG[打开面板]`，实际截图能看到 World Hub。
+
+**P-55 新 World 协议在 Plugin 里处理了，客户端却永远等不到恢复完成** — ✅ 已修
+
+- 日期: 2026-12-24
+- commit: `33e4cec`
+- 模块: 客户端 / 协议路由
+- **症状/风险**: 服务端发 `WORLD_RESTORE_BEGIN/END`，`OnWorldServerMessage` 有 case，但消息根本没进去；随后 `WORLD_RESTORE_END` 不触发、`_worldRestoreReady` 永远 false、`INWORLD` 不发。
+- **原因**: `LobbyUI.OnServerMessage` 还有一个顶层 World 类型白名单；只改 `LobbyUI.Worlds.cs` 的二级 switch 不够。同类消息还可能在 `Plugin.PumpNetwork` 被吞或转错层。
+- **修法**: 新协议必须逐层核对：`proto/message.go` → Go `dispatch/handler` → `Plugin.PumpNetwork`（需转换的消息）→ `LobbyUI.OnServerMessage` 白名单 → `LobbyUI.Worlds.cs` 状态机 → 恢复完成门闩。
+- **依据**: `src/BelowZeroMultiplayer/LobbyUI.cs:OnServerMessage` 与 `LobbyUI.Worlds.cs:OnWorldServerMessage`；`33e4cec`。
+- **验证**: grep 所有 `WORLD_RESTORE_`；Go 进程 E2E覆盖线路但不覆盖 C# 路由，因此下一步必须有真实双游戏 `persistent-world` 场景。
+
+**P-56 “创建新游戏”后 World 永远停在 CREATING，等玩家自己回来传存档** — ✅ 已修
+
+- 日期: 2026-12-24
+- commit: `33e4cec`
+- 模块: 客户端 / World UI / base 生命周期
+- **症状**: 新游戏入口只调用 `SaveLoader.StartNewGame()`，没有记录 World ID 与新槽位，也没有首存上传入口；服务器一直认为没有 base save。
+- **原因**: 把“新游戏”当成 UI 动作，没有当作异步 base 生产流程。
+- **修法**: 创建前记录 `SaveFiles.ListSlots()` 基线；每 0.5 秒找新增且含完整 `gameinfo.json` 的槽，连续稳定 1 秒后自动上传；`WORLD_IMPORT_DONE` 后发 `WORLD_OPEN` 并用 `_adoptCurrentGameWorldID` 接管当前游戏，不重新读盘。
+- **依据**: `src/BelowZeroMultiplayer/LobbyUI.Worlds.cs:TickNewGameWorldUpload/FinishWorldImport`；`33e4cec`。
+- **验证**: 编译通过；真实 Unity 新游戏首存仍需纳入双游戏验收，不能只靠协议重启脚本。

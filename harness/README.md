@@ -11,6 +11,7 @@
 4. `harness/commands.md` —— 构建 / 测试 / 部署命令
 5. `harness/decisions.md` —— 为什么这么做（ADR）
 6. `harness/INDEX.md` —— 所有条目总索引
+7. `harness/check.py` —— 机械检查 ID 唯一、INDEX 无漏项
 
 ## 目录
 
@@ -24,6 +25,7 @@
 | `INDEX.md` | 全部条目总索引（每次新增都要更新） |
 | `CHANGELOG.md` | 演化记录 |
 | `templates/entry.md` | 新条目模板 |
+| `check.py` | 检查 R/P/D 定义与 INDEX 是否一一对应 |
 
 ## 自进化规则（每次会话收尾必须做一步）
 
@@ -44,3 +46,4 @@
 - 做某模块前可以先 `grep -ri "关键词" harness/` 查坑
 - 规则数字不要重排；新条目用下一个编号
 - 这份目录本身也是「活的」：它的 CHANGELOG 就是项目的学习轨迹
+- 每次改完运行 `python3 harness/check.py`，再提交；它只检查机械一致性，不代替人工写清原因和依据
