@@ -125,3 +125,8 @@ ANIM 节流也 0.033s。
 背景：journal append/fsync 成功后 mutation 已提交；checkpoint 只是压缩加速。旧 `Apply` 把 checkpoint error 当整个 Apply error，破坏请求语义（P-67）。
 决定：`Apply` 的 error 只表示“未提交”；提交后只返回 revision/replayed。checkpoint 状态通过 `LastCheckpointError` 或服务器日志单独呈现。服务器每 128 action 主动 checkpoint，失败保留 journal 并在后续重试。
 后果：网络 handler 可安全广播已提交 mutation，不会因磁盘压缩问题诱发重试/actionId 混淆。若 journal 本身写/fsync 失败仍返回 error 并截断尾包。
+
+**D-28 Unity 精确坐标通过元数据通道 `ENTITY_CELLS` 覆盖 author-cell**
+背景：D-26 的 author cell 可闭环但有流式半径误差；给空间索引改整个业务 mutation envelope 成本高。
+决定：container/energy adapter 批量上报 `[uid x y z]`（每包≤8），服务器只更新 cell。未 materialize 的对象合并进后续 snapshot/mutation；已有 materialized payload 的 cell 变化写一个合并 `spatial-cells` action。索引仍用 64m CellKey，客户端只在 World restore 完成、发布基线、安装/修改实体时上报。
+后果：无需改变 `CONT_*`/`ENERGY_*` 业务语义，metadata 可独立演进；Unity exact report 的真实频率、Transform 时机和 cell 尺寸仍需双游戏性能/正确性验证。

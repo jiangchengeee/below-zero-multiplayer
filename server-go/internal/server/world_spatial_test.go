@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -127,5 +128,40 @@ func TestContainerInterestUsesAuthorCellAndRestoresOnEntry(t *testing.T) {
 	entered := assertSessionMessage(t, f.member, "")
 	if entered.Type != proto.TypeWorldRestoreCont || entered.Arg(2) != "far-box" {
 		t.Fatalf("far container restore = %#v", entered)
+	}
+}
+
+func TestExactEntityCellOverridesAuthorApproximation(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.server.handlePos(f.host, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "0", "0", "0", "0"},
+	}, 0)
+
+	f.server.handleContSyncBegin(f.host, proto.Message{Args: []string{"cell-gen"}})
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContSync,
+		Args: []string{"box", "cell-gen", "0", "1", "item", "42", ""},
+	})
+	f.server.handleContSyncEnd(f.host, proto.Message{Args: []string{"cell-gen"}})
+
+	// Author was at the origin, then the Unity adapter reports the object's
+	// real position in cell 7. This metadata update is durable.
+	f.server.handleEntityCells(f.host, proto.Message{
+		Type: proto.TypeEntityCells,
+		Args: []string{"container", "box", "500", "0", "0"},
+	})
+	record, err := f.manager.Get(f.record.ID)
+	if err != nil || record.LatestRevision != 2 {
+		t.Fatalf("manifest after exact cell = %#v, %v", record, err)
+	}
+	f.server.worldPersistence.mu.Lock()
+	state := f.server.worldPersistence.active[f.record.ID]
+	cell := state.containerCells["box"]
+	payload := string(state.store.Snapshot().Entities["container:box"].Payload)
+	f.server.worldPersistence.mu.Unlock()
+	if cell.X != 7 || !strings.Contains(payload, `"cell":"7:0:0"`) {
+		t.Fatalf("exact cell = %#v payload=%s", cell, payload)
 	}
 }

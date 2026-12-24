@@ -376,6 +376,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleIdentity(c, msg)
 	case proto.TypePos:
 		s.handlePos(c, msg, 0)
+	case proto.TypeEntityCells:
+		s.handleEntityCells(c, msg)
 	case proto.TypeAnim:
 		s.handleAnim(c, msg, 0)
 	case proto.TypeHand:

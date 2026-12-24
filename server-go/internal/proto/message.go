@@ -23,7 +23,8 @@ const (
 	TypeError    = "ERROR"    // S→C: ERROR <原因>（给客户端看的）
 
 	// 位置
-	TypePos = "POS" // 双向: POS <playerId> <x> <y> <z> <yaw>
+	TypePos         = "POS"          // 双向: POS <playerId> <x> <y> <z> <yaw>
+	TypeEntityCells = "ENTITY_CELLS" // C→S: <container|energy> [uid x y z]... (最多 8 个)
 
 	// 动画参数（动作同步）
 	// 双向: ANIM <playerId> <名字=值> <名字=值> ...

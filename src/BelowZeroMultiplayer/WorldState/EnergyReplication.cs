@@ -7,12 +7,14 @@ namespace BelowZeroMultiplayer.WorldState
 {
     internal sealed class EnergyReplication
     {
+        private readonly Plugin _plugin;
         private readonly UnityEnergyWorld _world;
         private readonly EnergySyncCore _core;
         private readonly PluginWorldSyncLog _log;
 
         public EnergyReplication(Plugin plugin)
         {
+            _plugin = plugin;
             _world = new UnityEnergyWorld(plugin);
             _log = new PluginWorldSyncLog("BZM-ENERGY", "energy");
             _core = new EnergySyncCore(
@@ -32,6 +34,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (!_world.DescribeForNotify(mixin, out ownerUid, out index)) return;
             string batteryUid = UnityContainerWorld.ItemUid(item.item);
             if (string.IsNullOrEmpty(batteryUid)) return;
+            ReportSlotPosition(ownerUid, index);
             IBattery battery = item.item.GetComponent<IBattery>();
             double charge = battery != null && battery.capacity > 0f
                 ? battery.charge / battery.capacity : mixin.GetBatteryChargeValue();
@@ -46,6 +49,7 @@ namespace BelowZeroMultiplayer.WorldState
             string ownerUid;
             int index;
             if (!_world.DescribeForNotify(mixin, out ownerUid, out index)) return;
+            ReportSlotPosition(ownerUid, index);
             _core.NotifyRemoved(ownerUid, index);
         }
 
@@ -64,8 +68,23 @@ namespace BelowZeroMultiplayer.WorldState
                 (int)pickupable.GetTechType(), newCharge / battery.capacity);
         }
 
-        public void RequestPublish(float delaySeconds) { _core.RequestPublish(delaySeconds); }
-        public void OnPeerEnteredWorld() { _core.RequestPublish(0.75); }
+        public void ReportEntityCells()
+        {
+            if (!_plugin.IsPersistentWorldSession) return;
+            _plugin.ReportEntityCells(_world.CaptureEntityPositions());
+        }
+
+        public void RequestPublish(float delaySeconds)
+        {
+            ReportEntityCells();
+            _core.RequestPublish(delaySeconds);
+        }
+
+        public void OnPeerEnteredWorld()
+        {
+            ReportEntityCells();
+            _core.RequestPublish(0.75);
+        }
         public void Update() { _core.Tick(); }
         public bool HandleNetworkMessage(NetMessage msg)
         {
@@ -102,6 +121,23 @@ namespace BelowZeroMultiplayer.WorldState
         {
             if (type == "ENERGY_SET" || type == "ENERGY_CLEAR")
                 _log.Info("发送 " + type + " " + string.Join(" ", args));
+        }
+
+        private void ReportSlotPosition(string ownerUid, int componentIndex)
+        {
+            if (!_plugin.IsPersistentWorldSession) return;
+            UnityEngine.Vector3 position;
+            if (!_world.TryCaptureEntityPosition(ownerUid, componentIndex, out position))
+                return;
+            _plugin.ReportEntityCells(new List<WorldEntityPosition>
+            {
+                new WorldEntityPosition
+                {
+                    Kind = "energy",
+                    Uid = ownerUid + "|" + componentIndex.ToString(CultureInfo.InvariantCulture),
+                    Position = position,
+                },
+            });
         }
     }
 }

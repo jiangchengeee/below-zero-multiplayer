@@ -875,6 +875,10 @@ namespace BelowZeroMultiplayer
                 _instance._worldLeaseReplication.ResetSession();
             _instance._worldRestoreReady = true;
             _instance._inWorldAnnounced = false;
+            if (_instance._containerReplication != null)
+                _instance._containerReplication.ReportEntityCells();
+            if (_instance._energyReplication != null)
+                _instance._energyReplication.ReportEntityCells();
         }
 
         private static Texture2D _newGameThumb;

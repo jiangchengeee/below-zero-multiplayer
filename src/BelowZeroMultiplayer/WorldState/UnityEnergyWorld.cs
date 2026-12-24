@@ -61,6 +61,42 @@ namespace BelowZeroMultiplayer.WorldState
             return result;
         }
 
+        internal List<WorldEntityPosition> CaptureEntityPositions()
+        {
+            Dictionary<string, EnergyTarget> unique =
+                new Dictionary<string, EnergyTarget>(StringComparer.Ordinal);
+            EnergyMixin[] mixins = Resources.FindObjectsOfTypeAll<EnergyMixin>();
+            for (int i = 0; i < mixins.Length; i++)
+            {
+                EnergyTarget target = Describe(mixins[i]);
+                if (target != null) unique[target.Key] = target;
+            }
+            List<WorldEntityPosition> result = new List<WorldEntityPosition>(unique.Count);
+            foreach (EnergyTarget target in unique.Values)
+            {
+                result.Add(new WorldEntityPosition
+                {
+                    Kind = "energy",
+                    Uid = target.Key,
+                    Position = target.Mixin.transform.position,
+                });
+            }
+            return result;
+        }
+
+        internal bool TryCaptureEntityPosition(
+            string ownerUid, int componentIndex, out Vector3 position)
+        {
+            EnergyTarget target = Resolve(ownerUid, componentIndex);
+            if (target == null)
+            {
+                position = default(Vector3);
+                return false;
+            }
+            position = target.Mixin.transform.position;
+            return true;
+        }
+
         public bool IsSlotLoaded(string ownerUid, int componentIndex)
         {
             return Resolve(ownerUid, componentIndex) != null;

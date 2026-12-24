@@ -34,3 +34,8 @@
   - `worlddelta.Apply` 区分 durable mutation 与 post-commit checkpoint 错误
   - 服务器每 128 个 action 自动 checkpoint+manifest，失败回退 journal 并在后续重试
   - 新增 P-67、D-27；补故意破坏 checkpoint 目录与自动 cadence 单测
+- 2026-12-24 深夜 · commit `990d8c0` 之后：Unity 精确 cell 上报
+  - 新增 `ENTITY_CELLS` 批量协议与 `spatial-cells` materialized 元数据更新
+  - Unity container/energy adapter 捕获 Owner Transform；restore 完成、发布基线和 mutation 时上报
+  - E2E 用 exact source cell 覆盖 author 近似，初始 restore 过滤并跨 cell 补发；revision 14
+  - 新增 P-68/P-69、R-33、D-28；真实 Unity 上报仍需双游戏验证

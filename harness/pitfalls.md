@@ -328,3 +328,22 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: journal 成功后 `Apply` 永远返回成功；自动 checkpoint 错误存到 `LastCheckpointError()` 单独观察。服务器另设 128-action cadence：先同步 manifest，再 checkpoint，失败只 log 并在下一 action 重试，不撤已提交状态。
 - **依据**: `server-go/internal/worlddelta/store.go:Apply/LastCheckpointError`；`world_persistence.go:recordMutationLocked`；`TestApplyDoesNotReportFailureAfterJournalWasDurable`、`TestLongSessionCheckpointsEveryMutationWindow`。
 - **验证**: 故意破坏 checkpoint 目录，Apply 仍返回 rev1、journal 可重开恢复；第 128 action 自动生成 checkpoint+manifest。
+
+**P-68 精确 cell 在 snapshot 完成前到达，没有单独产生 revision 并不是丢更新** — ✅ 预期行为
+
+- 日期: 2026-12-24
+- 模块: 空间元数据 / 事务边界
+- **症状/风险**: E2E 在收到 `CONT_SYNC` chunk 回显后立刻发 `ENTITY_CELLS`，但服务端要等 `CONT_SYNC_END` 才把容器写入 materialized map。起初测试期待多一个 revision，实际没有：cell 先更新到 Session map，END 时随容器 snapshot 一起落盘。
+- **修法**: cell 上报总是更新内存索引；只有已存在 materialized entity 的 cell 变化才写 `spatial-cells` action。若实体尚未 materialize，就由紧随其后的 snapshot/mutation 把最新 cell 写进 payload，避免无意义 revision 和“先写空实体”。
+- **依据**: `reportEntityCells` 的 persisted 判断；`observeContainerSnapshot` 提前记录 sender cell；E2E 最终 revision 14 且 source 被初始 restore 过滤。
+- **验证**: `TestExactEntityCellOverridesAuthorApproximation`（已 materialize 后上报产生 rev2）+ E2E snapshot 前上报并入同一 rev。
+
+**P-69 `ItemsContainer` 不是 Unity Component，不能直接取 `.transform.position`** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: Unity adapter / entity position
+- **症状**: 编译报 `CS0030 无法将 ItemsContainer 转换为 UnityEngine.Component`。
+- **原因**: `ResolveOnIdentifier` 是从 MonoBehaviour 的反射字段里找到容器对象，容器本身只是集合；Transform 属于找到它的 MonoBehaviour。
+- **修法**: `ContainerTarget` 记录 Owner Transform，创建 target 时用 `behaviour.transform`；位置上报取 `target.Owner.position`。Energy 的 `EnergyMixin` 是 Component，可直接取自身 Transform。
+- **依据**: `UnityContainerWorld.ResolveOnIdentifier/ContainerTarget.Owner`；`UnityEnergyWorld.CaptureEntityPositions`。
+- **验证**: TreatWarningsAsErrors 的 Release build + Core 18 项；真实坐标仍待双游戏验收。

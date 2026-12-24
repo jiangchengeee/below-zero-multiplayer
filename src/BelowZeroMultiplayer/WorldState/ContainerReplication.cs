@@ -9,6 +9,7 @@ namespace BelowZeroMultiplayer.WorldState
     /// </summary>
     internal sealed class ContainerReplication
     {
+        private readonly Plugin _plugin;
         private readonly UnityContainerWorld _world;
         private readonly ContainerSyncCore _core;
         private readonly WorldLeaseReplication _leases;
@@ -16,6 +17,7 @@ namespace BelowZeroMultiplayer.WorldState
 
         public ContainerReplication(Plugin plugin, WorldLeaseReplication leases)
         {
+            _plugin = plugin;
             _world = new UnityContainerWorld(plugin);
             _leases = leases;
             _log = new PluginWorldSyncLog("BZM-WORLD", "world");
@@ -35,9 +37,12 @@ namespace BelowZeroMultiplayer.WorldState
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(container);
             if (_world.RequireIds(itemUid, containerUid, item.item, "add"))
+            {
+                ReportContainerPosition(containerUid);
                 _leases.QueueMutation("container:" + containerUid, release =>
                     _core.NotifyMove(itemUid, containerUid,
                         (int)item.item.GetTechType(), release));
+            }
         }
 
         public void NotifyItemsContainerRemoved(ItemsContainer container, InventoryItem item)
@@ -48,8 +53,11 @@ namespace BelowZeroMultiplayer.WorldState
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(container);
             if (_world.RequireIds(itemUid, containerUid, item.item, "remove"))
+            {
+                ReportContainerPosition(containerUid);
                 _leases.QueueMutation("container:" + containerUid, release =>
                     _core.NotifyTake(itemUid, containerUid, release));
+            }
         }
 
         public void NotifyEquipmentAdded(Equipment equipment, string slot, InventoryItem item)
@@ -60,9 +68,12 @@ namespace BelowZeroMultiplayer.WorldState
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(equipment);
             if (_world.RequireIds(itemUid, containerUid, item.item, "equip"))
+            {
+                ReportContainerPosition(containerUid);
                 _leases.QueueMutation("container:" + containerUid, release =>
                     _core.NotifyEquip(itemUid, containerUid,
                         (int)item.item.GetTechType(), slot, release));
+            }
         }
 
         public void NotifyEquipmentRemoved(Equipment equipment, string slot, InventoryItem item)
@@ -73,12 +84,30 @@ namespace BelowZeroMultiplayer.WorldState
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(equipment);
             if (_world.RequireIds(itemUid, containerUid, item.item, "unequip"))
+            {
+                ReportContainerPosition(containerUid);
                 _leases.QueueMutation("container:" + containerUid, release =>
                     _core.NotifyUnequip(itemUid, containerUid, slot, release));
+            }
         }
 
-        public void RequestPublish(float delaySeconds) { _core.RequestPublish(delaySeconds); }
-        public void OnPeerEnteredWorld() { _core.RequestPublish(0.75); }
+        public void ReportEntityCells()
+        {
+            if (!_plugin.IsPersistentWorldSession) return;
+            _plugin.ReportEntityCells(_world.CaptureEntityPositions());
+        }
+
+        public void RequestPublish(float delaySeconds)
+        {
+            ReportEntityCells();
+            _core.RequestPublish(delaySeconds);
+        }
+
+        public void OnPeerEnteredWorld()
+        {
+            ReportEntityCells();
+            _core.RequestPublish(0.75);
+        }
 
         public void ResetSession()
         {
@@ -117,6 +146,20 @@ namespace BelowZeroMultiplayer.WorldState
         {
             if (!IsDelta(type)) return;
             _log.Info("发送 " + type + " item=" + Arg(args, 0) + " target=" + Arg(args, 1));
+        }
+
+        private void ReportContainerPosition(string containerUid)
+        {
+            if (!_plugin.IsPersistentWorldSession) return;
+            UnityEngine.Vector3 position;
+            if (!_world.TryCaptureEntityPosition(containerUid, out position)) return;
+            _plugin.ReportEntityCells(new List<WorldEntityPosition>
+            {
+                new WorldEntityPosition
+                {
+                    Kind = "container", Uid = containerUid, Position = position,
+                },
+            });
         }
 
         private static bool IsDelta(string type)

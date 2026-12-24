@@ -111,3 +111,7 @@ revision 与恢复结果。容器/电池/基地/半成品恢复变化还要同�
 容器/电池 mutation 的 sender 必须收到自己的可靠回显，不因距离被过滤（P-64）。
 搬运按 `CONT_TAKE(source) → CONT_MOVE(destination)` 两条事件分别路由；不能只拿 destination 判断谁需要看到移除（P-65）。
 未知实体 cell 时保守全发，禁止用空坐标直接丢包（P-66）。
+
+**R-33 `ENTITY_CELLS` 是元数据覆盖，不是业务 mutation。**
+未知/未 materialize 实体只更新 Session cell map，后续 snapshot/mutation 一起持久化；已 materialize 实体 cell 改变才写 `spatial-cells` action（P-68）。
+上报真实坐标必须来自拥有该对象的 Unity Owner Transform，不能把集合类强转 Component（P-69）。

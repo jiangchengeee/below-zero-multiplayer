@@ -51,6 +51,36 @@ namespace BelowZeroMultiplayer.WorldState
             return result;
         }
 
+        internal List<WorldEntityPosition> CaptureEntityPositions()
+        {
+            List<ContainerTarget> targets = FindLoadedSharedTargets();
+            List<WorldEntityPosition> result = new List<WorldEntityPosition>(targets.Count);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                ContainerTarget target = targets[i];
+                if (target.Owner == null) continue;
+                result.Add(new WorldEntityPosition
+                {
+                    Kind = "container",
+                    Uid = target.Uid,
+                    Position = target.Owner.position,
+                });
+            }
+            return result;
+        }
+
+        internal bool TryCaptureEntityPosition(string containerUid, out Vector3 position)
+        {
+            ContainerTarget target = ResolveContainer(containerUid);
+            if (target == null || target.Owner == null)
+            {
+                position = default(Vector3);
+                return false;
+            }
+            position = target.Owner.position;
+            return true;
+        }
+
         private List<ContainerTarget> FindLoadedSharedTargets()
         {
             Dictionary<string, ContainerTarget> byUid =
@@ -451,6 +481,7 @@ namespace BelowZeroMultiplayer.WorldState
                     ContainerTarget target = AsContainerTarget(value);
                     if (target == null || target.Uid != expectedUid || !seen.Add(value))
                         continue;
+                    target.Owner = behaviour.transform;
                     result.Add(target);
                 }
             }
@@ -624,6 +655,7 @@ namespace BelowZeroMultiplayer.WorldState
             public readonly string Uid;
             public readonly ItemsContainer Items;
             public readonly Equipment Equipment;
+            public Transform Owner;
 
             public ContainerTarget(string uid, ItemsContainer items, Equipment equipment)
             {

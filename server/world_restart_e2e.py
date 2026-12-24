@@ -324,6 +324,10 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.send("CONT_SYNC", "source", "restart-gen", 0, 1,
                   "item-a", 42, "")
         host.wait_for({"CONT_SYNC"})
+        # Exact Unity position overrides the author-cell approximation. Keep
+        # the source physically far so the initial restore must filter it.
+        host.send("ENTITY_CELLS", "container", "source", 500, 0, 0)
+        time.sleep(0.05)
         guest.acquire_lease("container:source")
         guest.acquire_lease("container:destination")
         guest.send("CONT_MOVE", "item-a", "destination", 42)
@@ -418,6 +422,8 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             raise RuntimeError("far base bypassed initial spatial interest")
         if "far-box" in restored.containers:
             raise RuntimeError("far container bypassed initial spatial interest")
+        if "source" in restored.containers:
+            raise RuntimeError("exact far source cell was not applied")
         if "owner-1|0" in restored.energy:
             raise RuntimeError("far battery slot bypassed initial spatial interest")
         # Crossing into the far cell materializes it without reopening World.
@@ -432,6 +438,11 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             predicate=lambda message: message[3] == "far-box",
         )
         restored.consume(entered_container)
+        entered_source = reopened.wait_for(
+            {"WORLD_RESTORE_CONTAINER"},
+            predicate=lambda message: message[3] == "source",
+        )
+        restored.consume(entered_source)
         entered_energy = reopened.wait_for(
             {"WORLD_RESTORE_ENERGY"},
             predicate=lambda message: message[3] == "owner-1",

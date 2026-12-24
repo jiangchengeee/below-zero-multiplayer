@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Globalization;
 using BelowZeroMultiplayer.WorldState;
 
 namespace BelowZeroMultiplayer
@@ -115,6 +117,33 @@ namespace BelowZeroMultiplayer
         internal void SendWorldState(string type, params string[] args)
         {
             if (_net != null) _net.SendReliable(type, args);
+        }
+
+        internal void ReportEntityCells(IList<WorldEntityPosition> positions)
+        {
+            if (!IsPersistentWorldSession || _net == null || positions == null
+                || positions.Count == 0)
+                return;
+
+            string currentKind = null;
+            List<string> args = null;
+            for (int i = 0; i < positions.Count; i++)
+            {
+                WorldEntityPosition sample = positions[i];
+                if (sample == null || string.IsNullOrEmpty(sample.Uid)) continue;
+                if (args == null || sample.Kind != currentKind || (args.Count - 1) / 4 >= 8)
+                {
+                    if (args != null) _net.SendReliable("ENTITY_CELLS", args.ToArray());
+                    currentKind = sample.Kind;
+                    args = new List<string>(33) { currentKind };
+                }
+                args.Add(sample.Uid);
+                args.Add(sample.Position.x.ToString("R", CultureInfo.InvariantCulture));
+                args.Add(sample.Position.y.ToString("R", CultureInfo.InvariantCulture));
+                args.Add(sample.Position.z.ToString("R", CultureInfo.InvariantCulture));
+            }
+            if (args != null && args.Count > 1)
+                _net.SendReliable("ENTITY_CELLS", args.ToArray());
         }
 
         internal static void ContainerAdded(ItemsContainer container, InventoryItem item)

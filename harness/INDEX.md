@@ -153,3 +153,7 @@
 | D-26 | 容器/电池 author-cell 索引；Unity 精确 ENTITY_CELL 为下一步 | ⚠️ |
 | P-67 | journal 已 fsync 后 checkpoint 失败被误报为 Apply 失败 | ✅ 已修 |
 | D-27 | durable mutation 与 checkpoint 两阶段结果；128-action 自动 checkpoint | ✅ |
+| P-68 | 精确 cell 早于 snapshot 持久化时并入同一 revision，不造空 action | ✅ |
+| P-69 | ItemsContainer 不是 Component，位置取 owner MonoBehaviour Transform | ✅ |
+| R-33 | ENTITY_CELLS 是元数据，不创建空实体；精确坐标取真实 Owner | ✅ |
+| D-28 | Unity 批量 ENTITY_CELLS 覆盖 author-cell，业务 mutation 不改 | ✅ |

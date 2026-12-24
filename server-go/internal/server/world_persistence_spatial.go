@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
@@ -230,6 +231,84 @@ func (p *worldPersistence) noteEntityDelivery(
 		state.interests[playerID] = interest
 	}
 	interest[entity] = true
+}
+
+func (p *worldPersistence) reportEntityCells(
+	worldID string, actor identity.ID, samples []reportedEntityCell,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil || len(samples) == 0 {
+		return nil
+	}
+	containerUpdates := make(map[string]worldspatial.CellKey)
+	energyUpdates := make(map[string]worldspatial.CellKey)
+	for _, sample := range samples {
+		cell := worldspatial.CellOf(sample.Position)
+		switch sample.Kind {
+		case "container":
+			containerUpdates[sample.UID] = cell
+		case "energy":
+			split := strings.LastIndexByte(sample.UID, '|')
+			if split <= 0 || split == len(sample.UID)-1 {
+				continue
+			}
+			if _, err := strconv.Atoi(sample.UID[split+1:]); err != nil {
+				continue
+			}
+			energyUpdates[sample.UID] = cell
+		}
+	}
+
+	changes := make([]worlddelta.Change, 0, len(containerUpdates)+len(energyUpdates))
+	for uid, cell := range containerUpdates {
+		if previous, exists := state.containerCells[uid]; exists && previous == cell {
+			continue
+		}
+		if items, persisted := state.containers[uid]; persisted {
+			changes = append(changes, containerChange(uid, items, cell, true))
+		}
+	}
+	updatedEnergy := make(map[string]persistedEnergySlot)
+	for key, cell := range energyUpdates {
+		if previous, exists := state.energyCells[key]; exists && previous == cell {
+			continue
+		}
+		if slot, persisted := state.energy[key]; persisted {
+			slot.Cell = cell.String()
+			updatedEnergy[key] = slot
+			payload, _ := json.Marshal(slot)
+			changes = append(changes, worlddelta.Change{
+				Entity: energyEntity(key), Kind: "energy.slot", Payload: payload,
+			})
+		}
+	}
+
+	var revision uint64
+	if len(changes) > 0 {
+		result, err := state.store.Apply(
+			state.nextActionID("spatial-cells"), actor, state.epoch, changes,
+		)
+		if err != nil {
+			return err
+		}
+		state.nextMutation++
+		revision = result.Revision
+	}
+	for uid, cell := range containerUpdates {
+		state.containerCells[uid] = cell
+	}
+	for key, cell := range energyUpdates {
+		state.energyCells[key] = cell
+	}
+	for key, slot := range updatedEnergy {
+		state.energy[key] = slot
+	}
+	if len(changes) > 0 {
+		return p.recordMutationLocked(worldID, state, revision)
+	}
+	return nil
 }
 
 func (s *Server) broadcastArtifact(
