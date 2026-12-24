@@ -783,6 +783,41 @@ namespace BelowZeroMultiplayer
             catch { return false; }
         }
 
+        private bool _bedDiagDone;
+
+        /// <summary>读档完打一次诊断：海蛟号在不在、有没有电、能不能当复活点（找 '为什么又出生在海面' 用）。</summary>
+        private void LogBedDiagOnce()
+        {
+            if (_bedDiagDone) return;
+            if (Player.main == null || WaitScreen.IsWaiting) return;
+            _bedDiagDone = true;
+            try
+            {
+                SeaTruckSegment[] segs = UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+                string s = "BZM-BED-DIAG trucks=" + segs.Length;
+                for (int i = 0; i < segs.Length && i < 10; i++)
+                {
+                    SeaTruckSegment sg = segs[i];
+                    if (sg == null) continue;
+                    bool pw = false, dock = false, valid = false;
+                    try { pw = sg.relay != null && sg.relay.IsPowered(); } catch { }
+                    try { dock = sg.isDocked; } catch { }
+                    try { valid = sg.IsValidForRespawn(); } catch { }
+                    s += " [" + sg.name + " main=" + sg.isMainCab + " powered=" + pw + " docked=" + dock + " valid=" + valid + "]";
+                }
+                Log.LogInfo(s);
+            }
+            catch (Exception e) { Log.LogWarning("BZM-BED-DIAG trucks 失败: " + e.Message); }
+            try { Log.LogInfo("BZM-BED-DIAG GetRespawnPosition=" + Player.main.GetRespawnPosition().ToString("F1")); } catch { }
+            try
+            {
+                var mi = typeof(Player).GetMethod("GetRespawnInterior", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                object o = mi != null ? mi.Invoke(Player.main, null) : null;
+                Log.LogInfo("BZM-BED-DIAG GetRespawnInterior=" + (o != null ? o.GetType().Name + " " + ((UnityEngine.Object)o).name : "null"));
+            }
+            catch (Exception e) { Log.LogWarning("BZM-BED-DIAG interior 失败: " + e.Message); }
+        }
+
         private bool _inWorldAnnounced;
 
         /// <summary>存档加载完、出生传送也做完 → 告诉房间里的人“我进世界了”。</summary>
@@ -1403,6 +1438,7 @@ namespace BelowZeroMultiplayer
             PollBaseSync();
             TrySpawnNearHost();
             TryAnnounceInWorld();
+            LogBedDiagOnce();
 
             string trig;
             while (TriggerQueue.TryDequeue(out trig))
@@ -1843,7 +1879,8 @@ namespace BelowZeroMultiplayer
             _entCacheTimer = 0f;
             _entTracks.Clear();
             _remoteTruckIn.Clear();
-            _seatruckLockAfter = Time.unscaledTime + 30f;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
+            _seatruckLockAfter = Time.unscaledTime + 30f;
+            _bedDiagDone = false;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
             _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
             _remoteRespawn.Clear();
