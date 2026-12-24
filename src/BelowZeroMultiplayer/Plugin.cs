@@ -860,6 +860,11 @@ namespace BelowZeroMultiplayer
             Player p = Player.main;
             if (p == null) return;   // 还在加载存档，等 Player.main 出来
             if (WaitScreen.IsWaiting) return;   // 还在加载/读盘 → 等加载真正结束再传
+            // 读档后海蛟号要 2 秒才能“上电”：PowerRelay.GetPower() 在 enableElectronics 后
+            // 2 秒线性爬升 → 这段时间 IsValidForRespawn()=false → 复活点暂时退回剧情检查点(海面)。
+            // 下载改 TCP 后读档变快，正好撞进这个窗口 → 出生到海面。等 5 秒再传。
+            if (_spawnAfterAt == 0f) _spawnAfterAt = Time.unscaledTime + 5f;
+            if (Time.unscaledTime < _spawnAfterAt) return;
             int host = _ui.RoomHostId;
             if (host == 0 || host == _net.PlayerId) { _spawnNearHost = false; return; }
 
@@ -1049,6 +1054,7 @@ namespace BelowZeroMultiplayer
         // 队友出生：加入的人加载完存档后，传送到房主**现在**的位置旁边
         private bool _spawnNearHost;
         private float _spawnNearHostUntil;
+        private float _spawnAfterAt;
         private float _spawnNearHostAt;
 
         public struct VitalsEntry
@@ -2046,6 +2052,7 @@ namespace BelowZeroMultiplayer
                         {
                             // 我是加入的一方 → 等存档加载完把玩家放到房主旁边（不再是存档里那个老出生点）
                             _spawnNearHost = true;
+                            _spawnAfterAt = 0f;
                             _spawnNearHostLogged = false;
                             _spawnNearHostAt = Time.unscaledTime;
                             _spawnNearHostUntil = Time.unscaledTime + 900f;   // 读档可能要几分钟，180 太短了
