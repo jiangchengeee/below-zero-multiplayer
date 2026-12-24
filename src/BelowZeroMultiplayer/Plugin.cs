@@ -826,6 +826,27 @@ namespace BelowZeroMultiplayer
             catch (Exception e) { Log.LogWarning("BZM-BED-DIAG interior 失败: " + e.Message); }
         }
 
+        private static string _diagFile;
+        private static readonly object _diagLock = new object();
+
+        /// <summary>两个实例共写同一个 LogOutput.log 会互相截断（同帧写入）→ 关键诊断另写自己 pid 的文件。</summary>
+        internal static void Diag(string s)
+        {
+            try
+            {
+                if (_diagFile == null)
+                {
+                    int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+                    _diagFile = System.IO.Path.Combine(Paths.BepInExRootPath, "bzm-diag-" + pid + ".log");
+                }
+                lock (_diagLock)
+                {
+                    System.IO.File.AppendAllText(_diagFile, DateTime.Now.ToString("HH:mm:ss.fff") + " " + s + "\n");
+                }
+            }
+            catch { }
+        }
+
         private bool _hostRescueDone;
         private float _hostRescueAt;
 
@@ -923,7 +944,7 @@ namespace BelowZeroMultiplayer
             float _dbgAge = -1f;
             float _dbgAt;
             if (_remoteRespawnAt.TryGetValue(host, out _dbgAt)) _dbgAge = Time.unscaledTime - _dbgAt;
-            Log.LogInfo("BZM: 出生判定 useRespawn=" + useRespawn + " age=" + _dbgAge.ToString("F1")
+            Diag("出生判定 useRespawn=" + useRespawn + " age=" + _dbgAge.ToString("F1")
                 + " bed=" + bedOk + " truckIn=" + _remoteTruckIn.ContainsKey(host)
                 + " rp=" + (useRespawn ? rpPos.ToString("F1") : "-"));
 
@@ -1058,7 +1079,7 @@ namespace BelowZeroMultiplayer
             if (!_spawnNearHostLogged)
             {
                 _spawnNearHostLogged = true;
-                Log.LogInfo("BZM: 队友出生 → 传送到" + (useRespawn ? "房主复活点" : "房主旁边") + " "
+                Diag("队友出生 → 传送到" + (useRespawn ? "房主复活点" : "房主旁边") + " "
                     + target.ToString("F1") + " (host=" + host
                     + " interior=" + (p.currentInterior != null ? "set" : "null") + ")");
             }
