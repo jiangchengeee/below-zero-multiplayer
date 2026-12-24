@@ -17,6 +17,7 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldlease"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldspatial"
 )
 
 const restoreChunkItems = 8
@@ -39,6 +40,11 @@ type persistentWorldState struct {
 	energyDirty    map[string]dirtyEnergySlot
 	energyWroteAt  map[string]time.Time
 	artifacts      map[string]persistedBase
+	artifactCells  map[string]worldspatial.CellKey
+	positions      map[int]worldspatial.Position
+	playerCells    map[int]worldspatial.CellKey
+	interests      map[int]map[string]bool
+	restored       map[int]bool
 }
 
 type persistedContainerItem struct {
@@ -114,6 +120,11 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		energyDirty:    make(map[string]dirtyEnergySlot),
 		energyWroteAt:  make(map[string]time.Time),
 		artifacts:      make(map[string]persistedBase),
+		artifactCells:  make(map[string]worldspatial.CellKey),
+		positions:      make(map[int]worldspatial.Position),
+		playerCells:    make(map[int]worldspatial.CellKey),
+		interests:      make(map[int]map[string]bool),
+		restored:       make(map[int]bool),
 	}
 	for entity, value := range snapshot.Entities {
 		switch value.Kind {
@@ -136,6 +147,11 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 				return fmt.Errorf("decode build artifact %q: %w", entity, err)
 			}
 			state.artifacts[entity] = artifact
+			if artifact.Present {
+				if cell, ok := buildArtifactCell(entity, artifact.Args); ok {
+					state.artifactCells[entity] = cell
+				}
+			}
 		}
 	}
 	if err := loadPersistedEnergy(snapshot, state); err != nil {
@@ -540,17 +556,26 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 		return
 	}
 	snapshot := state.store.Snapshot()
+	observer, hasPosition := state.positions[c.PlayerID]
 	p.mu.Unlock()
 
 	entities := make([]string, 0, len(snapshot.Entities))
 	for entity := range snapshot.Entities {
+		value := snapshot.Entities[entity]
+		if hasPosition && artifactOutsideInterest(entity, value, observer) {
+			continue
+		}
 		entities = append(entities, entity)
 	}
 	sort.Strings(entities)
+	deliveredArtifacts := make(map[string]bool)
 	c.SendMessage(proto.Build(proto.TypeWorldRestoreBegin, worldID,
 		strconv.FormatUint(snapshot.Revision, 10), strconv.Itoa(len(entities))))
 	for _, entity := range entities {
 		value := snapshot.Entities[entity]
+		if value.Kind == "base.snapshot" || value.Kind == "ghost.snapshot" {
+			deliveredArtifacts[entity] = true
+		}
 		switch {
 		case strings.HasPrefix(entity, "container:") && value.Kind == "container.snapshot":
 			var container persistedContainer
@@ -586,6 +611,12 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldRestoreEnd, worldID,
 		strconv.FormatUint(snapshot.Revision, 10)))
+	p.mu.Lock()
+	if current := p.active[worldID]; current != nil {
+		current.restored[c.PlayerID] = true
+		current.interests[c.PlayerID] = deliveredArtifacts
+	}
+	p.mu.Unlock()
 }
 
 func sendRestoreContainer(

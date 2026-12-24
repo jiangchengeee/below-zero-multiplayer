@@ -138,3 +138,7 @@
 | P-59 | GHOST 低进度后到会回滚服务器 materialized state | ✅ 已修 |
 | R-29 | 服务端到达时授权；客户端等真实发送 receipt 后再 release | ✅ |
 | D-23 | lease 只串行编辑，领域 reducer 仍负责 max/last-write/删除规则 | ✅ |
+| P-60 | 未完成 restore 的玩家可能先收到 live 空间 artifact → 增加 restored 门闩 | ✅ |
+| P-61 | 删除后无当前 cell，路由改用 materialized interest/tombstone | ✅ |
+| R-30 | 空间兴趣必须 restore-before-live；删除按最后兴趣路由 | ✅ |
+| D-24 | 64m 粗 cell/3×3×3；先 BASE/GHOST，容器电池仍全局 | ✅ |

@@ -255,3 +255,21 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `worldPersistence` 内存维护 build artifact materialized map；GHOST 的 present 快照只接受 progress 新最大值，低进度不产生 revision；完成/拆除标记仍正常落盘。基地完整对象暂时仍是顺序 last-write-wins，需后续实体级 delta。
 - **依据**: `world_persistence.go:artifacts`；`world_persistence_base.go:ghostProgress/applyBuildArtifact`。
 - **验证**: `TestGhostPersistenceKeepsHighestProgress` 断言 0.8 后到达的 0.5 不增加 revision；lease grant E2E 仍恢复 `ghost-a=0.5`、`ghost-b=removed`。
+
+**P-60 空间过滤后的 live BASE/GHOST 在初始 restore 前抢先到达** — ✅ 架构门闩
+
+- 日期: 2026-12-24
+- 模块: 空间兴趣 / 恢复顺序
+- **症状/风险**: 位置服务器已经知道（POS 先到），但客户端还没完成 `WORLD_RESTORE_END`；此时 live artifact 广播若按距离命中，会在客户端只有 base、甚至 adapter 未 ready 时单独应用，破坏 R-26 的恢复顺序。
+- **修法**: `shouldDeliverArtifact` 先查 `state.restored[playerID]`；未 restore 的玩家不接收逐个 live artifact，即将发送的完整 restore 会包含最新状态。restore 完成后才允许兴趣广播和跨 cell 补发。
+- **依据**: `server-go/internal/server/world_persistence_spatial.go:shouldDeliverArtifact`；`world_persistence.go:restore` 末尾写 restored/interests。
+- **验证**: `TestSpatialInterestFiltersArtifactsAndSendsOnCellEntry`；重启 E2E 先 POS→restore→跨 cell 补 `base-far`。
+
+**P-61 删除实体后下标已清空，空间路由器不知道谁曾订阅它** — ✅ 设计期修正
+
+- 日期: 2026-12-24
+- 模块: 空间兴趣 / 删除广播
+- **症状/风险**: `BASEGONE/GHOSTGONE` 落盘后会删除 `artifactCells[entity]`；若 route 只看当前坐标表，会得到“无位置”并错误广播给全世界，或保守地漏掉真正加载该对象的玩家。
+- **修法**: 每个玩家维护 materialized `interests`；live artifact 成功投递时记入该集合，跨 cell 更新时重算。删除没有坐标时用 previous interest 决定 recipient，广播后再保留 tombstone 到下一次兴趣重算。
+- **依据**: `world_persistence_spatial.go:shouldDeliverArtifact/noteArtifactDelivery/updatePosition`；`broadcastArtifact`。
+- **验证**: 空间单测在 far cell 收到 far base 更新与 `BASEGONE`；near-only 更新不会泄漏。

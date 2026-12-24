@@ -17,3 +17,7 @@
   - pitfalls P-57..P-59：snapshot barrier 授权边界、Core outbound 发送 receipt、GHOST 进度单调 reducer
   - hard-rule R-29；decision D-23；D-21 从“未接线”更新为容器/基地/半成品已接
   - 验证层：Go 租约/授权单测、Core 18 项、真实进程 E2E revision 11
+- 2026-12-24 深夜 · commit `4af1aab` 之后：空间兴趣第一版
+  - 新增 `worldspatial`：负坐标安全的 64m cell、3×3×3 邻域、无效位置拒绝
+  - BASE/GHOST restore/live/跨 cell 路由接入；E2E 验证初始过滤 `base-far`，进入 far cell 后补发，revision 12
+  - 新增 P-60/P-61、R-30、D-24；明确容器/电池仍是全局同步，不夸大完成度

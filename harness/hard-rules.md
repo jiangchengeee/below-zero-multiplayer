@@ -98,3 +98,7 @@ revision 与恢复结果。容器/电池/基地/半成品恢复变化还要同�
 服务端在 mutation **到达时**授权，快照屏障中的已授权动作标记为 authorized，不能在延迟提交时重新要求租约（P-57）。
 客户端必须等 mutation 真正交给可靠发送 sink 后才发 `LEASE_RELEASE`；Core 有 outbound 队列时用发送 receipt（P-58）。
 拒绝/超时后不再尝试逆运算，统一清队列并重新请求 materialized delta。
+
+**R-30 空间兴趣不能绕过 restore 基线。**
+未完成初始 `WORLD_RESTORE_END` 的玩家不接收逐个 live artifact；先完整恢复，再进入兴趣差量（P-60）。
+删除实体缺少当前坐标时，recipient 以该玩家最后一次 materialized interest 为准，不能广播全世界或漏掉已加载者（P-61）。

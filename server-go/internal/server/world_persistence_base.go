@@ -96,6 +96,15 @@ func (p *worldPersistence) applyBuildArtifact(
 	}
 	state.nextMutation++
 	state.artifacts[entity] = payload
+	if present {
+		if cell, ok := buildArtifactCell(entity, payload.Args); ok {
+			state.artifactCells[entity] = cell
+		} else {
+			delete(state.artifactCells, entity)
+		}
+	} else {
+		delete(state.artifactCells, entity)
+	}
 	_, err = p.manager.SyncRevisions(worldID, result.Revision, 0)
 	return err
 }

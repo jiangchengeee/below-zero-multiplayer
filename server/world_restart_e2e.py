@@ -347,6 +347,9 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.send("BASE", "base-b", 4, 5, 6, 0, 0, 0, 1, base_data)
         host.send("BASEGONE", "base-b")
         host.release_lease("base:base-b")
+        host.acquire_lease("base:base-far")
+        host.send("BASE", "base-far", 500, 0, 0, 0, 0, 0, 1, base_data)
+        host.release_lease("base:base-far")
         ghost_args = [
             "ghost-a", 42, "0.5", "10", "20", "30",
             "0", "0", "0", "1", "", "Z2hvc3QtYQ==", "Z2hvc3QtYmFzZQ==",
@@ -373,7 +376,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
     manifest_path = root / world_id / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    if manifest["latest_revision"] != 11 or manifest["checkpoint_revision"] != 11:
+    if manifest["latest_revision"] != 12 or manifest["checkpoint_revision"] != 12:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
     server = start_server(binary, root, port, work_dir / "server-2.log")
@@ -385,10 +388,21 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         opened = reopened.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
         if opened[0] == "WORLD_ERROR":
             raise RuntimeError(f"reopen failed: {opened[1:]}")
+        # The first restore is at the origin cell and filters the far base.
+        reopened.send("POS", "0", "0", "0", "0", "0")
         reopened.send("WORLD_RESTORE_REQ", world_id)
         restored = collect_restore(reopened, world_id)
+        if "base-far" in restored.bases:
+            raise RuntimeError("far base bypassed initial spatial interest")
+        # Crossing into the far cell materializes it without reopening World.
+        reopened.send("POS", "0", "500", "0", "0", "0")
+        entered = reopened.wait_for(
+            {"WORLD_RESTORE_BASE"},
+            predicate=lambda message: message[4] == "base-far",
+        )
+        restored.consume(entered)
         expected = {
-            "revision": 11,
+            "revision": 12,
             "containers": {
                 "destination": [["item-a", 42, ""]],
                 "source": [],
@@ -398,6 +412,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             "bases": {
                 "base-a": ["1", "2", "3", "0", "0", "0", "1", base_data],
                 "base-b": None,
+                "base-far": ["500", "0", "0", "0", "0", "0", "1", base_data],
             },
             "ghosts": {
                 "ghost-a": [str(value) for value in ghost_args[1:]],

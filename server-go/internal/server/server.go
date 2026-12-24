@@ -652,6 +652,15 @@ func (s *Server) handlePos(c *hub.Client, msg proto.Message, seq uint32) {
 	if c.PlayerID == 0 || c.Room == nil {
 		return
 	}
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		if position, ok := positionFromPosMessage(msg); ok {
+			for _, message := range s.worldPersistence.updatePosition(
+				c.Room.ID, c.PlayerID, position,
+			) {
+				c.SendMessage(message)
+			}
+		}
+	}
 
 	// 第 5 个字段是朝向（yaw）——老客户端不带就传空
 	yaw := msg.Arg(4)
@@ -1666,7 +1675,7 @@ func (s *Server) handleBase(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeBase, args...)
-	c.Room.Broadcast(out, c.PlayerID)
+	s.broadcastArtifact(c.Room, "base:"+msg.Arg(0), out, c.PlayerID)
 }
 
 // handleBaseGone：基地被拆空删掉了。同房间转发。
@@ -1689,7 +1698,7 @@ func (s *Server) handleBaseGone(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeBaseGone, args...)
-	c.Room.Broadcast(out, c.PlayerID)
+	s.broadcastArtifact(c.Room, "base:"+msg.Arg(0), out, c.PlayerID)
 }
 
 // handleBuilding：“正在建造”心跳。C→S 无参数 → 转发 S→C: BUILDING <playerId>。
@@ -1722,7 +1731,7 @@ func (s *Server) handleGhost(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeGhost, args...)
-	c.Room.Broadcast(out, c.PlayerID)
+	s.broadcastArtifact(c.Room, "ghost:"+msg.Arg(0), out, c.PlayerID)
 }
 
 // handleGhostGone：半成品没了（造完/拆掉）。同房间转发。
@@ -1745,7 +1754,7 @@ func (s *Server) handleGhostGone(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeGhostGone, args...)
-	c.Room.Broadcast(out, c.PlayerID)
+	s.broadcastArtifact(c.Room, "ghost:"+msg.Arg(0), out, c.PlayerID)
 }
 
 // handleHand：手持道具 TechType 的同步，同房间转发。
@@ -2103,6 +2112,9 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 	if worldBacked {
 		if actor, err := identity.Parse(c.PersistentID); err == nil {
 			s.worldLeases.ReleaseHolder(actor)
+		}
+		if s.worldPersistence != nil {
+			s.worldPersistence.forgetPlayer(r.ID, c.PlayerID)
 		}
 	}
 
