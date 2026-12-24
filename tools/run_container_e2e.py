@@ -45,6 +45,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--keep-plugin", action="store_true")
     parser.add_argument("--allow-running", action="store_true")
     parser.add_argument(
+        "--external-host", default="",
+        help="使用已部署服务器而不是启动本地服务器，例如 8.148.11.139")
+    parser.add_argument(
         "--game-dir",
         default=str(Path.home() / "Library/Application Support/Steam/steamapps/common/SubnauticaZero"),
     )
@@ -59,15 +62,15 @@ def choose_port(requested: int) -> int:
         return int(sock.getsockname()[1])
 
 
-def wait_port(port: int, timeout: float = 8.0) -> None:
+def wait_port(host: str, port: int, timeout: float = 8.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+            with socket.create_connection((host, port), timeout=1.0):
                 return
         except OSError:
             time.sleep(0.1)
-    raise RuntimeError(f"本地服务器没有监听 {port}")
+    raise RuntimeError(f"服务器 {host}:{port} 无法连接")
 
 
 def run_checked(command: list[str], cwd: Path) -> None:
@@ -117,6 +120,7 @@ def launch_game(
     run_dir: Path,
     role: str,
     args: argparse.Namespace,
+    server_host: str,
     port: int,
 ) -> subprocess.Popen[bytes]:
     run_script = game_dir / "run_bepinex.sh"
@@ -138,7 +142,7 @@ def launch_game(
         "BZM_E2E_SETTLE": str(args.settle),
         "BZM_E2E_AFTER_ACTION": str(args.after_action),
         "BZM_E2E_TIMEOUT": str(max(30.0, args.timeout - 20.0)),
-        "BZM_E2E_SERVER_HOST": "127.0.0.1",
+        "BZM_E2E_SERVER_HOST": server_host,
         "BZM_E2E_SERVER_PORT": str(port),
     })
     stdout_path = run_dir / f"game-{role}.log"
@@ -279,7 +283,9 @@ def main() -> int:
         print("检测到 SubnauticaZero 已在运行；先关闭旧实例，或传 --allow-running。", file=sys.stderr)
         return 2
 
-    port = choose_port(args.port)
+    server_host = args.external_host or "127.0.0.1"
+    port = args.port or (7888 if args.external_host else 0)
+    port = choose_port(port)
     run_dir = Path(tempfile.mkdtemp(prefix="bzm-e2e-"))
     server_binary = run_dir / "bzm-server"
     server_process: subprocess.Popen[bytes] | None = None
@@ -290,9 +296,10 @@ def main() -> int:
 
     try:
         if not args.skip_build:
-            run_checked(["go", "build", "-o", str(server_binary), "./cmd/bzm-server"], SERVER_DIR)
+            if not args.external_host:
+                run_checked(["go", "build", "-o", str(server_binary), "./cmd/bzm-server"], SERVER_DIR)
             run_checked(["dotnet", "build", "-c", "Release"], PLUGIN_PROJECT.parent)
-        else:
+        elif not args.external_host:
             built_server = SERVER_DIR / "bzm-server"
             if not built_server.exists():
                 raise RuntimeError("--skip-build 需要先构建 server-go/bzm-server")
@@ -301,16 +308,20 @@ def main() -> int:
             raise RuntimeError(f"找不到插件构建产物 {PLUGIN_BUILT}")
 
         plugin_target, plugin_backup = install_plugin(game_dir, run_dir)
-        server_log = (run_dir / "server.log").open("wb")
-        server_process = subprocess.Popen(
-            [str(server_binary), "-port", str(port), "-net", "tcp"],
-            cwd=run_dir,
-            stdout=server_log,
-            stderr=subprocess.STDOUT,
-        )
-        wait_port(port)
+        if args.external_host:
+            wait_port(server_host, port, timeout=15.0)
+            print(f"使用外部服务器：{server_host}:{port}", flush=True)
+        else:
+            server_log = (run_dir / "server.log").open("wb")
+            server_process = subprocess.Popen(
+                [str(server_binary), "-port", str(port), "-net", "tcp"],
+                cwd=run_dir,
+                stdout=server_log,
+                stderr=subprocess.STDOUT,
+            )
+            wait_port(server_host, port)
 
-        host_process = launch_game(game_dir, run_dir, "host", args, port)
+        host_process = launch_game(game_dir, run_dir, "host", args, server_host, port)
         room_file = run_dir / "room.txt"
         deadline = time.monotonic() + min(args.timeout, 180.0)
         while time.monotonic() < deadline and not room_file.exists():
@@ -321,7 +332,7 @@ def main() -> int:
             raise RuntimeError("等待房主建房超时")
         print(f"房主已建房：{room_file.read_text().strip()}", flush=True)
 
-        guest_process = launch_game(game_dir, run_dir, "guest", args, port)
+        guest_process = launch_game(game_dir, run_dir, "guest", args, server_host, port)
         host_result = run_dir / "result-host.json"
         guest_result = run_dir / "result-guest.json"
         deadline = time.monotonic() + args.timeout + 60.0
@@ -355,6 +366,8 @@ def main() -> int:
             "scenario": args.scenario,
             "actor": args.actor,
             "port": port,
+            "server_host": server_host,
+            "external_server": bool(args.external_host),
             "slot": args.slot,
             "run_dir": str(run_dir),
             "host": host_report,
@@ -370,7 +383,10 @@ def main() -> int:
             print(" -", error)
         print("报告：" + str(run_dir / "summary.json"))
         if errors:
-            for name in ["server.log", "game-host.log", "game-guest.log"]:
+            names = ["game-host.log", "game-guest.log"]
+            if not args.external_host:
+                names.insert(0, "server.log")
+            for name in names:
                 content = tail(run_dir / name)
                 if content:
                     print(f"\n--- {name} ---\n{content}")
