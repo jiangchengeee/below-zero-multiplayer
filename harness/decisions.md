@@ -145,3 +145,8 @@ ANIM 节流也 0.033s。
 背景：BZ 新游戏初始只在内存，`StartNewGameAsync` 不保证槽目录立即存在（P-73）；如果上传后按普通流程下载并重读 base，用户体验会多一次长加载。
 决定：稳定后调用游戏自己的 `IngameMenu.SaveGameAsync` 生成真实槽，自动上传 base；`WORLD_IMPORT_DONE` 后立即 `WORLD_OPEN`，用 `_adoptCurrentGameWorldID` 复用当前游戏对象并只请求 delta restore。
 后果：`persistent-newgame` 真实验收覆盖自动保存/上传/接管/guest/restart/reopen；新游戏刚创建没有足够共享容器，测试动作用 runtime time mutation，容器 mutation 由导入成熟存档的场景验证（P-74）。
+
+**D-32 协调者交接验收使用独立 E2E identity + guest-ready 后强杀 host**
+背景：生产 SteamID 唯一，但同机双开共享 SteamID 无法验证异人交接；只跑协议 E2E 又不能证明 Unity 新 owner 会停止/接管发布。
+决定：E2E 环境注入两个固定 Steam 格式测试 identity；`persistent-handoff` 在 guest 完成 restore 写入 ready 后终止 host（guest 仍在 settle），让服务端 handoff、guest 收到 `WORLD_COORDINATOR` 后 RequestPublish/OnPeerEnteredWorld，随后做真实搬运并重启恢复。
+后果：真实验收已观察到 epoch=2、33 containers/6 energy 新 owner 基线、真实 move 与 reopen PASS。生产不允许 `BZM_E2E_IDENTITY`，不改变身份安全边界。

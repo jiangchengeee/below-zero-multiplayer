@@ -51,3 +51,7 @@
   - 修复新游戏不落槽：进入游戏后调用原生 IngameMenu.SaveGameAsync，实测生成 213KB/7 文件
   - `persistent-newgame` 三阶段自动测试退出码 0；host time=0|30、guest 加入、restart+reopen 通过
   - 新增 P-73/P-74、R-36、D-31
+- 2026-12-24 深夜 · 真实协调者交接：
+  - E2E identity override（仅 BZM_E2E_ROLE）区分同机双开 host/guest
+  - `persistent-handoff` 在 guest ready 后杀 host；实测 handoff player1→2 epoch2，guest 发布 33/6 并搬运，reopen PASS
+  - 新增 P-75/P-76、R-37、D-32

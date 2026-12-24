@@ -126,3 +126,6 @@ World 下载槽用 `bzm_p<pid>_*`；清理只删除本进程可确定废弃或�
 
 **R-36 新游戏 World 不能假设 `StartNewGameAsync` 已创建槽。**
 进入世界并稳定 2 秒后必须触发一次游戏原生保存（当前 `SaveLoader.SaveCurrentGame → IngameMenu.SaveGameAsync`），再按新增槽稳定扫描上传；不要要求玩家手点保存（P-73）。
+
+**R-37 真实多客户端 E2E 必须使用不同测试 identity，但只在 E2E 开关下覆盖。**
+`BZM_E2E_IDENTITY` 只能伴随 `BZM_E2E_ROLE` 生效，生产仍使用 SteamID；否则同机双开永远测不到 coordinator handoff（P-75）。

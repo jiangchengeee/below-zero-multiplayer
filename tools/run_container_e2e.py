@@ -37,7 +37,7 @@ def parse_args() -> argparse.Namespace:
         "--scenario",
         choices=[
             "snapshot", "move", "battery", "runtime",
-            "persistent-world", "persistent-newgame",
+            "persistent-world", "persistent-newgame", "persistent-handoff",
         ],
         default="snapshot",
     )
@@ -134,13 +134,16 @@ def launch_game(
         raise RuntimeError(f"找不到 {run_script}")
 
     env = os.environ.copy()
-    persistent = args.scenario in {"persistent-world", "persistent-newgame"}
+    persistent = args.scenario in {
+        "persistent-world", "persistent-newgame", "persistent-handoff",
+    }
     if args.scenario == "persistent-newgame":
         action = "runtime" if role == "host" else "none"
         action_actor = "host"
     else:
         action = (
-            "move" if args.scenario == "persistent-world" and role == "guest"
+            "move" if args.scenario in {"persistent-world", "persistent-handoff"}
+            and role == "guest"
             else args.scenario if args.scenario in {"move", "battery", "runtime"} and args.actor == role
             else "none"
         )
@@ -158,6 +161,10 @@ def launch_game(
         "BZM_E2E_TIMEOUT": str(max(30.0, args.timeout - 20.0)),
         "BZM_E2E_SERVER_HOST": server_host,
         "BZM_E2E_SERVER_PORT": str(port),
+        "BZM_E2E_IDENTITY": (
+            "steam:76561199684220342" if role == "host"
+            else "steam:76561199684220343"
+        ),
     })
     stdout_path = run_dir / f"game-{role}.log"
     stdout_file = stdout_path.open("wb")
@@ -381,7 +388,9 @@ def tail(path: Path, lines: int = 60) -> str:
 
 def main() -> int:
     args = parse_args()
-    persistent = args.scenario in {"persistent-world", "persistent-newgame"}
+    persistent = args.scenario in {
+        "persistent-world", "persistent-newgame", "persistent-handoff",
+    }
     game_dir = Path(args.game_dir).expanduser()
     if plugin_processes_running() and not args.allow_running:
         print("检测到 SubnauticaZero 已在运行；先关闭旧实例，或传 --allow-running。", file=sys.stderr)
@@ -459,14 +468,30 @@ def main() -> int:
         print(f"房主已建房：{room_file.read_text().strip()}", flush=True)
 
         guest_process = launch_game(game_dir, run_dir, "guest", args, server_host, port)
+        if args.scenario == "persistent-handoff":
+            guest_ready = run_dir / "ready-guest.txt"
+            ready_deadline = time.monotonic() + args.timeout + 60.0
+            while time.monotonic() < ready_deadline and not guest_ready.exists():
+                if guest_process.poll() is not None:
+                    raise RuntimeError("成员游戏进程提前退出")
+                time.sleep(0.5)
+            if not guest_ready.exists():
+                raise RuntimeError("等待成员进入世界以测试协调者交接超时")
+            # Guest is in its settle phase (6s default), giving the server
+            # time to hand off before that member performs its real action.
+            stop_process(host_process)
+            host_process = None
+            print("已终止原协调者，等待 guest 接管并发布权威基线", flush=True)
         host_result = run_dir / "result-host.json"
         guest_result = run_dir / "result-guest.json"
         deadline = time.monotonic() + args.timeout + 60.0
         next_status = 0.0
         while time.monotonic() < deadline:
-            if host_result.exists() and guest_result.exists():
+            results_ready = guest_result.exists() and (
+                args.scenario == "persistent-handoff" or host_result.exists())
+            if results_ready:
                 break
-            if host_process.poll() is not None and not host_result.exists():
+            if host_process is not None and host_process.poll() is not None and not host_result.exists():
                 raise RuntimeError("房主游戏进程提前退出")
             if guest_process.poll() is not None and not guest_result.exists():
                 raise RuntimeError("成员游戏进程提前退出")
@@ -482,13 +507,16 @@ def main() -> int:
         host_report = read_json(host_result)
         guest_report = read_json(guest_result)
         reopen_report = None
-        if persistent and host_report and guest_report:
+        if persistent and guest_report and (
+            args.scenario == "persistent-handoff" or host_report
+        ):
             # Stop both clients, restart the durable server on the same root,
             # then launch one fresh Unity process to verify actual restoration.
             stop_process(guest_process)
             guest_process = None
-            stop_process(host_process)
-            host_process = None
+            if host_process is not None:
+                stop_process(host_process)
+                host_process = None
             stop_process(server_process)
             server_process = None
 
@@ -515,14 +543,18 @@ def main() -> int:
             stop_process(reopen_process)
             reopen_process = None
 
-        if host_report is None or guest_report is None:
+        if guest_report is None or (
+            host_report is None and args.scenario != "persistent-handoff"
+        ):
             errors = ["等待游戏内结果超时"]
         else:
-            errors = compare_reports(
-                host_report,
-                guest_report,
-                compare_runtime_state=not persistent,
-            )
+            errors = []
+            if args.scenario != "persistent-handoff":
+                errors.extend(compare_reports(
+                    host_report,
+                    guest_report,
+                    compare_runtime_state=not persistent,
+                ))
             if persistent:
                 if args.scenario == "persistent-newgame" and not host_report.get("action_result"):
                     errors.append("新游戏导出的 World 没有执行真实 runtime 状态变更")

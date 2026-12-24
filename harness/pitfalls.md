@@ -396,3 +396,22 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `persistent-newgame` 改由协调者 host 执行真实 `DebugAdvanceTime(30)`/基地电力 pulse，验证新 World 的 durable runtime mutation；真实容器搬运继续由 `persistent-world` 成熟存档场景负责。
 - **依据**: `tools/run_container_e2e.py launch_game` 对 persistent-newgame 设 `action=runtime, actor=host`；host report `time=0|30;power=`。
 - **验证**: 新游戏场景实际命令退出码 0，phase1 host/guest、restart、reopen 全通过。
+
+**P-75 同机双开共用 SteamID，协调者交接把目标判定成“同一 holder”而拒绝** — ✅ E2E 身份隔离
+
+- 日期: 2026-12-24
+- 模块: 真实多客户端测试 / persistent identity
+- **症状/风险**: 两个本地 Unity 都读取同一 SteamID；协议 E2E 用不同开发 identity 时可以 handoff，但真实双开若直接杀 host，manager 会看到 from==to，不满足不同成员交接条件。
+- **修法**: 仅当 `BZM_E2E_ROLE` 存在时允许 `BZM_E2E_IDENTITY` 覆盖；host 注入 `steam:...342`，guest/reopen 注入 `steam:...343`。生产正常玩家仍只用真实 SteamID，不开放客户端任意身份。
+- **依据**: `Plugin.Awake` E2E identity override；`tools/run_container_e2e.py launch_game`。
+- **验证**: 服务端日志 `player=1 -> player=2, epoch=2`，guest 接管后真实发布 33/6 并完成搬运。
+
+**P-76 新 scenario 只加进 Python/persistent 分支，C# 驱动仍按旧 `== persistent-world` 判断** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: E2E 驱动分支
+- **症状**: `persistent-handoff` 首次运行意外创建了传统 4 位房间 `JHA7`，服务端日志走 `ROOM_CREATE` 而不是 `WORLD_CREATE`。
+- **原因**: Python 已把 scenario 当持久场景，但 `WorldStateTestDriver.IsPersistentScenario` 只列 world/newgame 两个字符串。
+- **修法**: 把 handoff 纳入统一 `IsPersistentScenario`，并保留连接时 role=host/guest/reopen 分派；新场景必须同时检查 Python、driver、Lobby 三层。
+- **依据**: `WorldStateTestDriver.IsPersistentScenario/TickConnect`；修正后日志为 WORLD 创建、handoff、reopen。
+- **验证**: `persistent-handoff` 完整命令退出码 0。

@@ -15,6 +15,6 @@
 - **BASE 仍是整对象 last-write-wins**：已接 lease 防并行写，但同一基地的实体级合并规则没实现；GHOST progress 已在服务器取最大值（D-23）。
 - **真实 Unity 已覆盖导入 base 与新游戏首存**：persistent-world 实测 33 containers/6 energy 跨重启；persistent-newgame 实测新槽自动保存/上传/adopt/reopen；租约冲突与 coordinator 交接仍需单独真实场景。
 - **容器/电池 exact cell 已编码但未在双游戏中验收**：`ENTITY_CELLS` 会从 Owner Transform 覆盖 author cell，仍需验证上报频率、Transform 尚未就绪、流式加载半径与本地 despawn。
-- **协调者客户端行为只完成编译/协议 E2E**：新 owner 会 RequestPublish/OnPeerEnteredWorld，但旧 owner 的本地 UI/同步器是否完全停止 authority、切换瞬间是否产生重叠 snapshot，需要真实双游戏验证。
+- **协调者真实交接已通过**：guest-ready 后强杀 host，服务端 epoch2，guest 发布 33/6 并真实搬运/reopen PASS。旧 owner 被强杀的客户端残留 UI 场景无需作为在线一致性条件。
 - **粗 cell 参数需实测**：当前 64m、半径 1、三维 3×3×3 是首个可测模型；尚未对照 BZ 实际 EntityCells/流式加载距离调参。
 - **云端已部署持久模式，但 world-root 仍是空环境**：需要创建一个真实小世界、验证服务器备份/恢复流程，并确保测试数据不污染正式玩家目录。

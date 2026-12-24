@@ -337,7 +337,8 @@ namespace BelowZeroMultiplayer.WorldState
             get
             {
                 return _scenario == "persistent-world"
-                    || _scenario == "persistent-newgame";
+                    || _scenario == "persistent-newgame"
+                    || _scenario == "persistent-handoff";
             }
         }
 

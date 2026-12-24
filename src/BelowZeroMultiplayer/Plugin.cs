@@ -319,6 +319,12 @@ namespace BelowZeroMultiplayer
             _nameFromSteam = steamName != null;
             _playerName = steamName ?? "玩家";
             _playerIdentity = TryGetSteamIdentity();
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BZM_E2E_ROLE")))
+            {
+                string testIdentity = Environment.GetEnvironmentVariable("BZM_E2E_IDENTITY");
+                if (!string.IsNullOrEmpty(testIdentity))
+                    _playerIdentity = testIdentity;
+            }
             Log.LogInfo("BZM: 玩家名 = " + _playerName + (_nameFromSteam ? "" : "（Steam 昵称还没拿到，稍后重试）"));
 
             // 启动时把上次留下的"临时房间存档"清掉（bzm_*）

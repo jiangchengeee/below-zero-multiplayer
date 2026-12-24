@@ -168,3 +168,7 @@
 | P-74 | 新游戏初始世界不够搬物品 → runtime mutation 场景 | ✅ |
 | R-36 | 新游戏 World 必须原生首存后再扫描上传 | ✅ |
 | D-31 | 新游戏原生首存上传后 adopt 当前进程，不重载 base | ✅ |
+| P-75 | 同机 SteamID 相同导致 handoff from==to → E2E identity 隔离 | ✅ |
+| P-76 | 新 scenario 漏 C# persistent 分支，handoff 误走旧房间 | ✅ 已修 |
+| R-37 | 真实多客户端用不同 E2E identity，仅 E2E 生效 | ✅ |
+| D-32 | guest-ready 后强杀 host，验证真实接管发布+搬运+重启 | ✅ |
