@@ -129,3 +129,6 @@ World 下载槽用 `bzm_p<pid>_*`；清理只删除本进程可确定废弃或�
 
 **R-37 真实多客户端 E2E 必须使用不同测试 identity，但只在 E2E 开关下覆盖。**
 `BZM_E2E_IDENTITY` 只能伴随 `BZM_E2E_ROLE` 生效，生产仍使用 SteamID；否则同机双开永远测不到 coordinator handoff（P-75）。
+
+**R-38 冲突屏障必须等服务器 GRANTED，不等客户端把请求塞进发送队列。**
+真实租约持有数只在 `LEASE_GRANTED` 回包后增加；测试要等持有数到目标值再放行竞争者（P-77）。发送队列/后台进程延迟不算“已经持锁”。

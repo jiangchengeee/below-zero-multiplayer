@@ -172,3 +172,6 @@
 | P-76 | 新 scenario 漏 C# persistent 分支，handoff 误走旧房间 | ✅ 已修 |
 | R-37 | 真实多客户端用不同 E2E identity，仅 E2E 生效 | ✅ |
 | D-32 | guest-ready 后强杀 host，验证真实接管发布+搬运+重启 | ✅ |
+| P-77 | 冲突屏障误等“请求排队”而非 GRANTED → guest 未撞锁 | ✅ 已修 |
+| R-38 | 租约冲突屏障必须等服务器 GRANTED/HeldCount | ✅ |
+| D-33 | 双端 Action 屏障验证 busy→resync→重启一致 | ✅ |

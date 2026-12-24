@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log"
 	"strconv"
 	"time"
 
@@ -52,6 +53,8 @@ func (s *Server) handleLeaseAcquire(c *hub.Client, msg proto.Message) {
 		worldlease.Kind(msg.Arg(2)), time.Duration(ttlMillis)*time.Millisecond,
 	)
 	if err != nil {
+		log.Printf("[租约] deny holder=%s entity=%s code=%s",
+			actor, entity, leaseErrorCode(err))
 		s.leaseDeny(c, requestID, entity, leaseErrorCode(err))
 		return
 	}

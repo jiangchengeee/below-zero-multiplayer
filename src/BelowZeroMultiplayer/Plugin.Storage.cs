@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
+using BelowZeroMultiplayer.WorldSync.Core;
 using BelowZeroMultiplayer.WorldState;
 
 namespace BelowZeroMultiplayer
@@ -55,6 +56,22 @@ namespace BelowZeroMultiplayer
         }
 
         internal bool IsWorldRestoreReady { get { return _worldRestoreReady; } }
+        internal int LeaseDenialCountForTest
+        {
+            get
+            {
+                return _worldLeaseReplication != null
+                    ? _worldLeaseReplication.DeniedCount : 0;
+            }
+        }
+        internal int HeldLeaseCountForTest
+        {
+            get
+            {
+                return _worldLeaseReplication != null
+                    ? _worldLeaseReplication.HeldCount : 0;
+            }
+        }
 
         internal void RequestMaterializedWorldResync()
         {
@@ -144,6 +161,22 @@ namespace BelowZeroMultiplayer
             }
             if (args != null && args.Count > 1)
                 _net.SendReliable("ENTITY_CELLS", args.ToArray());
+        }
+
+        internal int HoldContainerLeasesForTest(int holdMs)
+        {
+            if (_containerReplication == null || _worldLeaseReplication == null)
+                return 0;
+            List<SyncContainerSnapshot> containers = _containerReplication.CaptureDebugState();
+            int held = 0;
+            for (int i = 0; i < containers.Count; i++)
+            {
+                string uid = containers[i].ContainerUid;
+                if (string.IsNullOrEmpty(uid)) continue;
+                _worldLeaseReplication.HoldForTest("container:" + uid, holdMs);
+                held++;
+            }
+            return held;
         }
 
         internal static void ContainerAdded(ItemsContainer container, InventoryItem item)

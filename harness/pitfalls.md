@@ -415,3 +415,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 把 handoff 纳入统一 `IsPersistentScenario`，并保留连接时 role=host/guest/reopen 分派；新场景必须同时检查 Python、driver、Lobby 三层。
 - **依据**: `WorldStateTestDriver.IsPersistentScenario/TickConnect`；修正后日志为 WORLD 创建、handoff、reopen。
 - **验证**: `persistent-handoff` 完整命令退出码 0。
+
+**P-77 冲突测试在 host “已发 acquire 请求”时就放行 guest，服务器实际还没 GRANTED** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: 租约 E2E 同步
+- **症状**: `persistent-conflict` 第一次 host 报告 held=33，但 guest 仍成功搬动、`lease_denials=0`。服务端日志显示 guest 在 00:03:45 已获得 source/dest，host 的 33 个 GRANTED 到 00:03:47 才到；后台 Unity 的 UDP/TCP 发送延迟使“已排队”不等于服务器已持有。
+- **修法**: `WorldLeaseReplication` 暴露 `HeldCount`（只在收到 `LEASE_GRANTED` 后增长）；host 写入冲突屏障前必须等 `HeldCount == expected(33)`。guest 只有在屏障出现后再等 1.5 秒行动。
+- **依据**: `WorldLeaseReplication.HeldCount/OnGranted`；`WorldStateTestDriver.TickAction leasehold`。
+- **验证**: 修正后服务端两次 `deny ... code=busy`，guest report `lease_denials=2`，最终 33/6 收敛且 reopen PASS。

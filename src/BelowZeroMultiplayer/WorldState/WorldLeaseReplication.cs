@@ -32,6 +32,12 @@ namespace BelowZeroMultiplayer.WorldState
             public double Deadline;
         }
 
+        private sealed class HeldLease
+        {
+            public Action Release;
+            public double ReleaseAt;
+        }
+
         private readonly Plugin _plugin;
         private readonly Dictionary<string, Queue<Mutation>> _queues =
             new Dictionary<string, Queue<Mutation>>(StringComparer.Ordinal);
@@ -39,8 +45,14 @@ namespace BelowZeroMultiplayer.WorldState
             new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Request> _requests =
             new Dictionary<string, Request>(StringComparer.Ordinal);
+        private readonly Dictionary<string, HeldLease> _held =
+            new Dictionary<string, HeldLease>(StringComparer.Ordinal);
         private long _sequence;
         private bool _paused;
+        private int _deniedCount;
+
+        public int DeniedCount { get { return _deniedCount; } }
+        public int HeldCount { get { return _held.Count; } }
 
         public WorldLeaseReplication(Plugin plugin)
         {
@@ -74,6 +86,7 @@ namespace BelowZeroMultiplayer.WorldState
 
         public void Update()
         {
+            ReleaseExpiredHolds();
             if (_plugin.IsPersistentWorldSession && _paused
                 && _plugin.IsWorldRestoreReady)
             {
@@ -115,7 +128,22 @@ namespace BelowZeroMultiplayer.WorldState
             _queues.Clear();
             _inFlight.Clear();
             _requests.Clear();
+            _held.Clear();
             _paused = false;
+        }
+
+        public void HoldForTest(string entity, int holdMs)
+        {
+            if (!_plugin.IsPersistentWorldSession || string.IsNullOrEmpty(entity)) return;
+            QueueMutation(entity, delegate(Action release)
+            {
+                Plugin.Log.LogInfo("BZM-LEASE test hold granted: " + entity);
+                _held[entity] = new HeldLease
+                {
+                    Release = release,
+                    ReleaseAt = Time.unscaledTime + Math.Max(0.1, holdMs / 1000.0),
+                };
+            });
         }
 
         private bool OnGranted(NetMessage msg)
@@ -168,6 +196,7 @@ namespace BelowZeroMultiplayer.WorldState
 
         private void OnDenied(NetMessage msg)
         {
+            _deniedCount++;
             string requestId = msg.Arg(0);
             if (requestId == "mutation")
             {
@@ -215,6 +244,27 @@ namespace BelowZeroMultiplayer.WorldState
             };
             _plugin.SendWorldState(Acquire, requestId, entity, Transient,
                 LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private void ReleaseExpiredHolds()
+        {
+            if (_held.Count == 0) return;
+            List<string> due = null;
+            foreach (KeyValuePair<string, HeldLease> pair in _held)
+            {
+                if (pair.Value.ReleaseAt > Time.unscaledTime) continue;
+                if (due == null) due = new List<string>();
+                due.Add(pair.Key);
+            }
+            if (due == null) return;
+            for (int i = 0; i < due.Count; i++)
+            {
+                string entity = due[i];
+                HeldLease held = _held[entity];
+                _held.Remove(entity);
+                Plugin.Log.LogInfo("BZM-LEASE test hold release: " + entity);
+                held.Release();
+            }
         }
     }
 }

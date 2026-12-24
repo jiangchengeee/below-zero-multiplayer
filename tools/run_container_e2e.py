@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
         choices=[
             "snapshot", "move", "battery", "runtime",
             "persistent-world", "persistent-newgame", "persistent-handoff",
+            "persistent-conflict",
         ],
         default="snapshot",
     )
@@ -136,10 +137,14 @@ def launch_game(
     env = os.environ.copy()
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
+        "persistent-conflict",
     }
     if args.scenario == "persistent-newgame":
         action = "runtime" if role == "host" else "none"
         action_actor = "host"
+    elif args.scenario == "persistent-conflict":
+        action = "leasehold" if role == "host" else "move" if role == "guest" else "none"
+        action_actor = role
     else:
         action = (
             "move" if args.scenario in {"persistent-world", "persistent-handoff"}
@@ -390,6 +395,7 @@ def main() -> int:
     args = parse_args()
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
+        "persistent-conflict",
     }
     game_dir = Path(args.game_dir).expanduser()
     if plugin_processes_running() and not args.allow_running:
@@ -558,6 +564,13 @@ def main() -> int:
             if persistent:
                 if args.scenario == "persistent-newgame" and not host_report.get("action_result"):
                     errors.append("新游戏导出的 World 没有执行真实 runtime 状态变更")
+                if args.scenario == "persistent-conflict":
+                    if int(host_report.get("lease_denials", 0)) != 0:
+                        errors.append("host 持有时不应收到 lease denial")
+                    if int(guest_report.get("lease_denials", 0)) < 1:
+                        errors.append("guest 没有触发真实 LEASE_DENIED 重同步")
+                    if not host_report.get("action_result"):
+                        errors.append("host 没有成功持有真实容器租约")
                 if reopen_report is None:
                     errors.append("重启后 Unity 实例没有写出 result-reopen.json")
                 else:

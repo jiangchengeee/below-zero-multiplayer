@@ -51,6 +51,9 @@ namespace BelowZeroMultiplayer.WorldState
         private bool _joinSent;
         private bool _openSent;
         private string _worldID = "";
+        private double _conflictActionAt;
+        private int _leaseHoldExpected;
+        private double _leaseHoldStartedAt;
         private string _actionResult = "";
         private string _error = "";
         private bool _reported;
@@ -279,8 +282,44 @@ namespace BelowZeroMultiplayer.WorldState
 
         private void TickAction()
         {
+            if (_scenario == "persistent-conflict" && _role == "guest"
+                && _action == "move")
+            {
+                string actionReady = Path.Combine(_directory, "conflict-action-ready.txt");
+                if (!File.Exists(actionReady)) WriteAtomic(actionReady, "1");
+                if (!File.Exists(Path.Combine(_directory, "conflict-hold.txt")))
+                    return;
+                if (_conflictActionAt == 0.0)
+                    _conflictActionAt = Plugin.Clock.Elapsed.TotalSeconds + 1.5;
+                if (Plugin.Clock.Elapsed.TotalSeconds < _conflictActionAt)
+                    return;
+            }
             if (_action == "none" || _actionActor != _role)
             {
+                Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "leasehold")
+            {
+                if (!File.Exists(Path.Combine(_directory, "conflict-action-ready.txt")))
+                    return;
+                if (_leaseHoldExpected == 0)
+                {
+                    _leaseHoldExpected = _plugin.HoldContainerLeasesForTest(3000);
+                    _leaseHoldStartedAt = Plugin.Clock.Elapsed.TotalSeconds;
+                    if (_leaseHoldExpected <= 0)
+                        Fail("没有可持有租约的已加载共享容器");
+                    return;
+                }
+                if (_plugin.HeldLeaseCountForTest < _leaseHoldExpected)
+                {
+                    if (Plugin.Clock.Elapsed.TotalSeconds - _leaseHoldStartedAt > 5.0)
+                        Fail("等待容器租约 GRANTED 超时");
+                    return;
+                }
+                _actionResult = "held=" + _leaseHoldExpected;
+                WriteAtomic(Path.Combine(_directory, "conflict-hold.txt"), _actionResult);
+                Plugin.Log.LogInfo("BZM-E2E 已持有容器租约 " + _actionResult);
                 Advance(Phase.AfterAction);
                 return;
             }
@@ -338,7 +377,8 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 return _scenario == "persistent-world"
                     || _scenario == "persistent-newgame"
-                    || _scenario == "persistent-handoff";
+                    || _scenario == "persistent-handoff"
+                    || _scenario == "persistent-conflict";
             }
         }
 
@@ -365,6 +405,7 @@ namespace BelowZeroMultiplayer.WorldState
             json.Append("  \"player_id\": ").Append(_plugin.NetworkPlayerId).Append(",\n");
             json.Append("  \"action\": ").Append(Quote(_action)).Append(",\n");
             json.Append("  \"action_result\": ").Append(Quote(_actionResult)).Append(",\n");
+            json.Append("  \"lease_denials\": ").Append(_plugin.LeaseDenialCountForTest).Append(",\n");
             json.Append("  \"containers\": [");
 
             List<SyncContainerSnapshot> containers = _containers.CaptureDebugState();

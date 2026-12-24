@@ -58,3 +58,7 @@
 - 2026-12-24 深夜 · 最终复验：
   - 当前 HEAD 上 `persistent-world` 完整三进程命令退出码 0（33/33/33 containers，6/6/6 energy）
   - `persistent-newgame`、`persistent-handoff` 同样退出码 0；协议 E2E 仍为 revision 14 秒级回归
+- 2026-12-24 深夜 · 真实租约冲突：
+  - `persistent-conflict` 修正为等待 33 个服务器 GRANTED 后才放行 guest
+  - 实测两次 busy deny、`lease_denials=2`、materialized restore、33/6 收敛、restart+reopen PASS
+  - 新增 P-77、R-38、D-33

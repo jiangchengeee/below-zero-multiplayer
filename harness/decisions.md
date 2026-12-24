@@ -150,3 +150,8 @@ ANIM 节流也 0.033s。
 背景：生产 SteamID 唯一，但同机双开共享 SteamID 无法验证异人交接；只跑协议 E2E 又不能证明 Unity 新 owner 会停止/接管发布。
 决定：E2E 环境注入两个固定 Steam 格式测试 identity；`persistent-handoff` 在 guest 完成 restore 写入 ready 后终止 host（guest 仍在 settle），让服务端 handoff、guest 收到 `WORLD_COORDINATOR` 后 RequestPublish/OnPeerEnteredWorld，随后做真实搬运并重启恢复。
 后果：真实验收已观察到 epoch=2、33 containers/6 energy 新 owner 基线、真实 move 与 reopen PASS。生产不允许 `BZM_E2E_IDENTITY`，不改变身份安全边界。
+
+**D-33 租约拒绝路径用双端 Action 屏障和 GRANTED 计数验证**
+背景：只测服务器 Acquire/Busy 单测不能证明客户端本地已变化的物品会经 materialized restore 回滚；仅写“请求已发”marker 又会因后台 Unity 网络延迟产生伪冲突。
+决定：guest 进入 Action 写 ready；host 申请全部已加载容器 lease，并等 `HeldCount` 达到 33 个服务器 GRANTED 后写 hold；guest 等 barrier 1.5 秒再搬，报告 `lease_denials`。随后停服重启双端恢复比较。
+后果：当前真实运行命中两次 `busy` deny，客户端自动 resync 后 host/guest/reopen 均为 33 containers/6 energy。该测试只验证乐观本地动作能回滚，不把 lease 当业务状态 journal。
