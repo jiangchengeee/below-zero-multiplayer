@@ -87,9 +87,11 @@ type Server struct {
 	containerSyncs map[string]*containerSyncState
 	energySyncs    map[string]*containerSyncState
 
-	worlds         *worldmanager.Manager
-	worldImportsMu sync.Mutex
-	worldImports   map[string]*worldImportState
+	worlds           *worldmanager.Manager
+	worldImportsMu   sync.Mutex
+	worldImports     map[string]*worldImportState
+	worldDownloadsMu sync.Mutex
+	worldDownloads   map[string]*worldDownloadTicket
 }
 
 func (s *Server) SetWorldManager(manager *worldmanager.Manager) {
@@ -106,6 +108,7 @@ func New(verbose bool) *Server {
 		containerSyncs: make(map[string]*containerSyncState),
 		energySyncs:    make(map[string]*containerSyncState),
 		worldImports:   make(map[string]*worldImportState),
+		worldDownloads: make(map[string]*worldDownloadTicket),
 	}
 }
 
@@ -119,6 +122,12 @@ type worldImportState struct {
 	blob    []byte
 	created time.Time
 	client  *hub.Client
+}
+
+type worldDownloadTicket struct {
+	worldID string
+	actor   identity.ID
+	created time.Time
 }
 
 const maxBufferedContainerMessages = 512
@@ -165,6 +174,10 @@ func (s *Server) HandleConn(conn transport.Conn) {
 		}
 		if strings.HasPrefix(string(raw), "WORLD_UP_TCP ") {
 			s.serveWorldUpTCP(conn, strings.TrimSpace(string(raw)[len("WORLD_UP_TCP "):]))
+			return
+		}
+		if strings.HasPrefix(string(raw), "WORLD_DOWN_TCP ") {
+			s.serveWorldDownTCP(conn, strings.TrimSpace(string(raw)[len("WORLD_DOWN_TCP "):]))
 			return
 		}
 		s.dispatchMu.Lock()
@@ -402,6 +415,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldImportFile(c, msg)
 	case proto.TypeWorldImportReady:
 		s.handleWorldImportReady(c, msg)
+	case proto.TypeWorldDownloadReq:
+		s.handleWorldDownloadRequest(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -1189,6 +1204,118 @@ func (s *Server) serveWorldUpTCP(conn transport.Conn, rest string) {
 		record.ID, record.BaseSaveID, state.total, len(state.files))
 	state.client.SendMessage(proto.Build(proto.TypeWorldImportDone,
 		record.ID, record.BaseSaveID))
+}
+
+func (s *Server) handleWorldDownloadRequest(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "download", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "download", "identity_required")
+		return
+	}
+	worldID := msg.Arg(0)
+	record, err := s.worlds.GetForMember(actor, worldID)
+	if err != nil {
+		s.worldError(c, "download", worldErrorCode(err))
+		return
+	}
+	if record.BaseSaveID == "" {
+		s.worldError(c, "download", "not_ready")
+		return
+	}
+	file, _, err := s.worlds.Store().OpenBase(worldID)
+	if err != nil {
+		s.worldError(c, "download", worldErrorCode(err))
+		return
+	}
+	info, statErr := file.Stat()
+	_ = file.Close()
+	if statErr != nil {
+		s.worldError(c, "download", "internal_error")
+		return
+	}
+	raw := make([]byte, 16)
+	if _, err := cryptorand.Read(raw); err != nil {
+		s.worldError(c, "download", "internal_error")
+		return
+	}
+	token := hex.EncodeToString(raw)
+	s.worldDownloadsMu.Lock()
+	s.pruneWorldDownloadsLocked()
+	s.worldDownloads[token] = &worldDownloadTicket{
+		worldID: worldID, actor: actor, created: time.Now(),
+	}
+	s.worldDownloadsMu.Unlock()
+	for _, baseFile := range record.BaseFiles {
+		c.SendMessage(proto.Build(proto.TypeWorldDownloadFile,
+			worldID, baseFile.Path, strconv.Itoa(baseFile.Size)))
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldDownloadReady,
+		worldID, token, strconv.FormatInt(info.Size(), 10),
+		strconv.Itoa(len(record.BaseFiles))))
+}
+
+func (s *Server) pruneWorldDownloadsLocked() {
+	cutoff := time.Now().Add(-2 * time.Minute)
+	for token, ticket := range s.worldDownloads {
+		if ticket.created.Before(cutoff) {
+			delete(s.worldDownloads, token)
+		}
+	}
+}
+
+func (s *Server) serveWorldDownTCP(conn transport.Conn, token string) {
+	if len(token) != 32 {
+		return
+	}
+	s.worldDownloadsMu.Lock()
+	s.pruneWorldDownloadsLocked()
+	ticket := s.worldDownloads[token]
+	delete(s.worldDownloads, token)
+	s.worldDownloadsMu.Unlock()
+	if ticket == nil {
+		return
+	}
+	file, _, err := s.worlds.Store().OpenBase(ticket.worldID)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+
+	start := time.Now()
+	var sent int64
+	limitBps := 2 * 1048576.0
+	if value := os.Getenv("BZM_SAVE_LIMIT_MBPS"); value != "" {
+		if parsed, err := strconv.ParseFloat(value, 64); err == nil && parsed > 0 {
+			limitBps = parsed * 1048576
+		}
+	}
+	buf := make([]byte, saveChunkSize)
+	for index := 0; ; index++ {
+		n, readErr := file.Read(buf)
+		if n > 0 {
+			msg := proto.Build(proto.TypeWorldData, strconv.Itoa(index),
+				base64.RawURLEncoding.EncodeToString(buf[:n]))
+			if err := conn.WriteMessage(msg); err != nil {
+				return
+			}
+			sent += int64(n)
+			want := time.Duration(float64(sent) / limitBps * float64(time.Second))
+			if delay := want - time.Since(start); delay > 0 {
+				time.Sleep(delay)
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return
+		}
+	}
+	_ = conn.WriteMessage(proto.Build(proto.TypeWorldDataEnd))
 }
 
 func persistentIdentity(c *hub.Client) (identity.ID, bool) {

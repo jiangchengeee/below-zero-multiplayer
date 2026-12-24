@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -38,6 +39,13 @@ namespace BelowZeroMultiplayer
         private int _worldUploadNext;
         private int _worldUploadCount;
         private bool _worldUploadStarted;
+        private string _worldDownloadID;
+        private string _worldReadySlot;
+        private volatile bool _worldDownloading;
+        private volatile int _worldDownloadReceived;
+        private volatile string _worldDownloadError;
+        private readonly List<string> _worldDownloadPaths = new List<string>();
+        private readonly List<int> _worldDownloadSizes = new List<int>();
 
         private void BuildWorldPages()
         {
@@ -230,9 +238,23 @@ namespace BelowZeroMultiplayer
                     ShowPage(_worldHubPage);
                     break;
                 case "WORLD_OPENED":
-                    _hint.text = Loc.T("世界会话已打开；世界加载层将在下一阶段接入",
-                        "World session opened; world loading is the next integration stage");
+                    _worldDownloadID = msg.Arg(0);
+                    _worldDownloadPaths.Clear();
+                    _worldDownloadSizes.Clear();
+                    _worldDownloadReceived = 0;
+                    _worldDownloadError = null;
+                    _hint.text = Loc.T("正在准备世界存档…", "Preparing world save…");
+                    if (Sender != null) Sender("WORLD_DOWNLOAD_REQ", new[] { _worldDownloadID });
                     RequestWorldList();
+                    break;
+                case "WORLD_DOWNLOAD_FILE":
+                    if (msg.Arg(0) != _worldDownloadID) break;
+                    _worldDownloadPaths.Add(msg.Arg(1));
+                    _worldDownloadSizes.Add(msg.IntArg(2));
+                    break;
+                case "WORLD_DOWNLOAD_READY":
+                    if (msg.Arg(0) == _worldDownloadID)
+                        StartWorldDownload(msg.Arg(1), msg.IntArg(2), msg.IntArg(3));
                     break;
                 case "WORLD_DELETED":
                     _hint.text = Loc.T("世界已移入删除保留区", "World moved to deletion retention");
@@ -403,6 +425,81 @@ namespace BelowZeroMultiplayer
                 _hint.text = string.Format(Loc.T("正在导入世界… {0}%", "Importing world… {0}%"),
                     done * 100 / Math.Max(1, _worldUploadBlob.Length));
             }
+            if (!string.IsNullOrEmpty(_worldReadySlot))
+            {
+                string slot = _worldReadySlot;
+                _worldReadySlot = null;
+                SetOpen(false);
+                SaveLoader.Load(slot);
+            }
+            if (_worldDownloading && _hint != null)
+            {
+                _hint.text = string.Format(Loc.T("正在下载世界存档… {0:0.0} MB",
+                    "Downloading world save… {0:0.0} MB"),
+                    _worldDownloadReceived / 1048576.0);
+            }
+            if (_worldDownloadError != null)
+            {
+                _hint.text = _worldDownloadError;
+                _worldDownloadError = null;
+            }
+        }
+
+        private void StartWorldDownload(string token, int total, int fileCount)
+        {
+            if (_worldDownloading || _worldDownloadPaths.Count != fileCount) return;
+            _worldDownloading = true;
+            string worldID = _worldDownloadID;
+            string[] paths = _worldDownloadPaths.ToArray();
+            int[] sizes = _worldDownloadSizes.ToArray();
+            Thread thread = new Thread(() =>
+            {
+                try
+                {
+                    Net net = NetGetter != null ? NetGetter() : null;
+                    if (net == null) throw new Exception("Net unavailable");
+                    byte[] packed;
+                    using (TcpClient tc = new TcpClient())
+                    {
+                        tc.Connect(net.Host, net.Port);
+                        NetworkStream ns = tc.GetStream();
+                        byte[] head = Encoding.UTF8.GetBytes("WORLD_DOWN_TCP " + token + "\n");
+                        ns.Write(head, 0, head.Length);
+                        using (StreamReader reader = new StreamReader(ns, Encoding.UTF8))
+                        using (System.IO.MemoryStream compressed = new System.IO.MemoryStream(total))
+                        {
+                            string line;
+                            while ((line = reader.ReadLine()) != null)
+                            {
+                                NetMessage part = NetMessage.Parse(line);
+                                if (part.Type == "WDATA_END") break;
+                                if (part.Type != "WDATA") continue;
+                                byte[] bytes = SaveFiles.UnB64(part.Arg(1));
+                                compressed.Write(bytes, 0, bytes.Length);
+                                _worldDownloadReceived = (int)compressed.Length;
+                            }
+                            packed = compressed.ToArray();
+                        }
+                    }
+                    if (packed.Length != total) throw new Exception("World save size mismatch");
+                    byte[] raw = packed;
+                    try { raw = SaveFiles.Gunzip(packed); } catch { }
+                    string slot = "bzm_world_" + worldID;
+                    if (!SaveFiles.WriteSlot(slot, new List<string>(paths),
+                        new List<int>(sizes), raw))
+                        throw new Exception("Could not write world save");
+                    _worldReadySlot = slot;
+                }
+                catch (Exception e)
+                {
+                    _worldDownloadError = "World download failed: " + e.Message;
+                    Plugin.Log.LogWarning("BZM: World 下载失败: " + e);
+                }
+                finally { _worldDownloading = false; }
+            });
+            thread.IsBackground = true;
+            thread.Name = "BZM-WorldDownload";
+            thread.Start();
         }
 
         private GameObject NewPage(string name)

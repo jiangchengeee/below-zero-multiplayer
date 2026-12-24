@@ -76,25 +76,30 @@ const (
 	TypeWorldRemove = "WORLD_REMOVE"
 
 	// 持久联机世界管理
-	TypeWorldCreate       = "WORLD_CREATE"
-	TypeWorldCreated      = "WORLD_CREATED"
-	TypeWorldList         = "WORLD_LIST"
-	TypeWorldItem         = "WORLD_ITEM"
-	TypeWorldListEnd      = "WORLD_LIST_END"
-	TypeWorldOpen         = "WORLD_OPEN"
-	TypeWorldOpened       = "WORLD_OPENED"
-	TypeWorldClose        = "WORLD_CLOSE"
-	TypeWorldClosed       = "WORLD_CLOSED"
-	TypeWorldDelete       = "WORLD_DELETE"
-	TypeWorldDeleted      = "WORLD_DELETED"
-	TypeWorldRestore      = "WORLD_RESTORE"
-	TypeWorldRestored     = "WORLD_RESTORED"
-	TypeWorldError        = "WORLD_ERROR"
-	TypeWorldImportBegin  = "WORLD_IMPORT_BEGIN"     // C→S: <worldId> <gzipBytes> <fileCount>
-	TypeWorldImportFile   = "WORLD_IMPORT_FILE"      // C→S: <worldId> <relativePath> <originalSize>
-	TypeWorldImportReady  = "WORLD_IMPORT_READY_REQ" // C→S: <worldId>
-	TypeWorldImportTicket = "WORLD_IMPORT_READY"     // S→C: <worldId> <token>
-	TypeWorldImportDone   = "WORLD_IMPORT_DONE"      // S→C: <worldId> <baseSaveId>
+	TypeWorldCreate        = "WORLD_CREATE"
+	TypeWorldCreated       = "WORLD_CREATED"
+	TypeWorldList          = "WORLD_LIST"
+	TypeWorldItem          = "WORLD_ITEM"
+	TypeWorldListEnd       = "WORLD_LIST_END"
+	TypeWorldOpen          = "WORLD_OPEN"
+	TypeWorldOpened        = "WORLD_OPENED"
+	TypeWorldClose         = "WORLD_CLOSE"
+	TypeWorldClosed        = "WORLD_CLOSED"
+	TypeWorldDelete        = "WORLD_DELETE"
+	TypeWorldDeleted       = "WORLD_DELETED"
+	TypeWorldRestore       = "WORLD_RESTORE"
+	TypeWorldRestored      = "WORLD_RESTORED"
+	TypeWorldError         = "WORLD_ERROR"
+	TypeWorldImportBegin   = "WORLD_IMPORT_BEGIN"     // C→S: <worldId> <gzipBytes> <fileCount>
+	TypeWorldImportFile    = "WORLD_IMPORT_FILE"      // C→S: <worldId> <relativePath> <originalSize>
+	TypeWorldImportReady   = "WORLD_IMPORT_READY_REQ" // C→S: <worldId>
+	TypeWorldImportTicket  = "WORLD_IMPORT_READY"     // S→C: <worldId> <token>
+	TypeWorldImportDone    = "WORLD_IMPORT_DONE"      // S→C: <worldId> <baseSaveId>
+	TypeWorldDownloadReq   = "WORLD_DOWNLOAD_REQ"     // C→S: <worldId>
+	TypeWorldDownloadFile  = "WORLD_DOWNLOAD_FILE"    // S→C: <worldId> <relativePath> <originalSize>
+	TypeWorldDownloadReady = "WORLD_DOWNLOAD_READY"   // S→C: <worldId> <token> <gzipBytes> <fileCount>
+	TypeWorldData          = "WDATA"                  // TCP 下载：<chunkIndex> <base64>
+	TypeWorldDataEnd       = "WDATA_END"
 
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 

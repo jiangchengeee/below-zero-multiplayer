@@ -269,6 +269,7 @@ func TestWorldManagementRequiresPersistentIdentity(t *testing.T) {
 
 type worldUploadConn struct {
 	messages [][]byte
+	written  [][]byte
 }
 
 func (c *worldUploadConn) ReadMessage() ([]byte, error) {
@@ -279,9 +280,12 @@ func (c *worldUploadConn) ReadMessage() ([]byte, error) {
 	c.messages = c.messages[1:]
 	return msg, nil
 }
-func (c *worldUploadConn) WriteMessage([]byte) error { return nil }
-func (c *worldUploadConn) Close() error              { return nil }
-func (c *worldUploadConn) RemoteAddr() net.Addr      { return nil }
+func (c *worldUploadConn) WriteMessage(msg []byte) error {
+	c.written = append(c.written, append([]byte(nil), msg...))
+	return nil
+}
+func (c *worldUploadConn) Close() error         { return nil }
+func (c *worldUploadConn) RemoteAddr() net.Addr { return nil }
 
 func TestWorldImportTicketStreamsBaseSaveIntoStore(t *testing.T) {
 	store, err := worldstore.Open(t.TempDir())
@@ -328,6 +332,53 @@ func TestWorldImportTicketStreamsBaseSaveIntoStore(t *testing.T) {
 	}
 	if updated.Status != world.StatusReady || len(updated.BaseFiles) != 1 {
 		t.Fatalf("updated record = %#v", updated)
+	}
+}
+
+func TestWorldDownloadTicketStreamsStoredBaseSave(t *testing.T) {
+	store, _ := worldstore.Open(t.TempDir())
+	manager := worldmanager.New(store)
+	srv := New(false)
+	srv.SetWorldManager(manager)
+	actorID, _ := identity.SteamID64("76561199684220342")
+	record, _ := manager.Create(actorID, "Download World", 4)
+	blob := []byte("saved base bytes for download")
+	if _, err := manager.ImportBase(actorID, record.ID, bytes.NewReader(blob),
+		world.BaseFile{Path: "gameinfo.json", Size: len(blob)}); err != nil {
+		t.Fatal(err)
+	}
+	client := &hub.Client{PlayerID: 1, PersistentID: string(actorID), Send: make(chan []byte, 4)}
+	srv.handleWorldDownloadRequest(client, proto.Message{Args: []string{record.ID}})
+	fileLine := strings.Split(string(<-client.Send), " ")
+	if len(fileLine) != 4 || fileLine[0] != "WORLD_DOWNLOAD_FILE" || fileLine[2] != "gameinfo.json" {
+		t.Fatalf("file = %v", fileLine)
+	}
+	ready := strings.Split(string(<-client.Send), " ")
+	if len(ready) != 5 || ready[0] != "WORLD_DOWNLOAD_READY" || len(ready[2]) != 32 {
+		t.Fatalf("ready = %v", ready)
+	}
+	conn := &worldUploadConn{}
+	srv.serveWorldDownTCP(conn, ready[2])
+	var got []byte
+	for _, raw := range conn.written {
+		msg, err := proto.Parse(string(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg.Type == proto.TypeWorldDataEnd {
+			break
+		}
+		if msg.Type != proto.TypeWorldData {
+			t.Fatalf("unexpected message %q", msg.Type)
+		}
+		part, err := base64.RawURLEncoding.DecodeString(msg.Arg(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, part...)
+	}
+	if !bytes.Equal(got, blob) {
+		t.Fatalf("download = %q, want %q", got, blob)
 	}
 }
 
