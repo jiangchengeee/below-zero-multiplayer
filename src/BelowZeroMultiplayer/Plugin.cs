@@ -533,6 +533,7 @@ namespace BelowZeroMultiplayer
             if (!inst._entTracks.TryGetValue(uid, out tr)) return false;
             int my = inst._net != null ? inst._net.PlayerId : 0;
             if (tr.Owner == 0 || tr.Owner == my) return false;
+            if (!tr.OwnerDriving) return false;    // 只是在车里待着续发位置，不算“在开”
             return Clock.Elapsed.TotalSeconds - tr.LastRecv < 0.5;
         }
 
@@ -786,7 +787,12 @@ namespace BelowZeroMultiplayer
         private void TrySpawnNearHost()
         {
             if (!_spawnNearHost) return;
-            if (Time.unscaledTime > _spawnNearHostUntil) { _spawnNearHost = false; return; }
+            if (Time.unscaledTime > _spawnNearHostUntil)
+            {
+                Log.LogWarning("BZM: 出生传送超时（读档超过 " + (int)(_spawnNearHostUntil - _spawnNearHostAt) + " 秒了）→ 放弃");
+                _spawnNearHost = false;
+                return;
+            }
             if (_net == null || _ui == null || !_ui.InRoom) { _spawnNearHost = false; return; }
 
             Player p = Player.main;
@@ -978,6 +984,7 @@ namespace BelowZeroMultiplayer
         // 队友出生：加入的人加载完存档后，传送到房主**现在**的位置旁边
         private bool _spawnNearHost;
         private float _spawnNearHostUntil;
+        private float _spawnNearHostAt;
 
         public struct VitalsEntry
         {
@@ -1972,7 +1979,8 @@ namespace BelowZeroMultiplayer
                             // 我是加入的一方 → 等存档加载完把玩家放到房主旁边（不再是存档里那个老出生点）
                             _spawnNearHost = true;
                             _spawnNearHostLogged = false;
-                            _spawnNearHostUntil = Time.unscaledTime + 180f;
+                            _spawnNearHostAt = Time.unscaledTime;
+                            _spawnNearHostUntil = Time.unscaledTime + 900f;   // 读档可能要几分钟，180 太短了
                         }
 
                         // ERROR 和房间相关的消息都交给大厅界面
@@ -2181,6 +2189,7 @@ namespace BelowZeroMultiplayer
             public readonly List<EntSample> Samples = new List<EntSample>();
             public double LastRecv;
             public int Owner;   // 最近一次发这条 ENT 的玩家 id（“他在开这辆”）
+            public bool OwnerDriving;   // true = 真的在驾驶；false = 只是在车里待着（续发位置用）
         }
 
         private readonly Dictionary<string, EntTrack> _entTracks = new Dictionary<string, EntTrack>();
@@ -2247,7 +2256,8 @@ namespace BelowZeroMultiplayer
                         SeaTruckSegment[] mg = CollectSeatruckGroup(mt);
                         for (int j = 0; j < mg.Length; j++)
                         {
-                            if (mg[j] != null) SendEnt(mg[j].transform);
+                            // driving=false → 别人不会以为我占着驾驶座
+                            if (mg[j] != null) SendEnt(mg[j].transform, false);
                         }
                     }
                 }
@@ -2397,7 +2407,7 @@ namespace BelowZeroMultiplayer
             return list.ToArray();
         }
 
-        private void SendEnt(Transform t)
+        private void SendEnt(Transform t, bool driving = true)
         {
             if (t == null)
             {
@@ -2426,7 +2436,8 @@ namespace BelowZeroMultiplayer
                 rot.x.ToString("R", CultureInfo.InvariantCulture),
                 rot.y.ToString("R", CultureInfo.InvariantCulture),
                 rot.z.ToString("R", CultureInfo.InvariantCulture),
-                rot.w.ToString("R", CultureInfo.InvariantCulture));
+                rot.w.ToString("R", CultureInfo.InvariantCulture),
+                driving ? "1" : "0");
 
             if (_entDiagCount < 30)
             {
@@ -2605,6 +2616,7 @@ namespace BelowZeroMultiplayer
             }
             tr.T = ui.transform;
             tr.Owner = id;
+            tr.OwnerDriving = msg.Args.Length > 9 && msg.Arg(9) == "1";
             if (tr.LastRecv > 0)
             {
                 double di = msg.RecvTime - tr.LastRecv;
