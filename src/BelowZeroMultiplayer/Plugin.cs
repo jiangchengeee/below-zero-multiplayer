@@ -681,7 +681,23 @@ namespace BelowZeroMultiplayer
             _remoteRespawnAt[id] = Time.unscaledTime;
         }
 
-        /// <summary>找一个“复活点正好在这个坐标”的 interior（海蛟号段 / 基地 / 救生舱）。</summary>
+        /// <summary>海蛟号整列最前面那节（跟 SeaTruckSegment.GetFirstSegment 一样的走法：朝 front 找 isFrontConnected==false）。</summary>
+        private static SeaTruckSegment SeatruckFirstSegment(SeaTruckSegment s)
+        {
+            int guard = 0;
+            while (s != null && guard++ < 64)
+            {
+                bool frontConnected = s.isFrontConnected;
+                if (!frontConnected) return s;
+                SeaTruckConnection fc = s.frontConnection;
+                SeaTruckConnection conn = fc != null ? fc.GetConnection() : null;
+                if (conn == null) return s;
+                s = conn.truckSegment;
+            }
+            return s;
+        }
+
+        /// <summary>找一个“复活点正好在这个坐标”的 interior（海蛟号段 / 基地 / 救生舱）。</summary>        /// <summary>找一个“复活点正好在这个坐标”的 interior（海蛟号段 / 基地 / 救生舱）。</summary>
         private static IInteriorSpace FindInteriorForRespawnPoint(Vector3 rpPos)
         {
             if (rpPos.sqrMagnitude < 0.001f) return null;
@@ -818,23 +834,46 @@ namespace BelowZeroMultiplayer
                 else
                 {
                     Log.LogWarning("BZM: 本地复活点和房主的不一样（" + after.ToString("F1") + " vs " + rpPos.ToString("F1") + "）→ 直接用房主的位置 + 找那里的 interior");
-                    p.SetPosition(rpPos, rot);
 
                     // 房主复活点在海蛟号卧铺/基地里 → 必须找到那个 interior 并 EnterInterior，
                     // 否则人虽然在舱内，游戏仍按“游泳/户外”算（氧气温度不对，车一动就掉出去）
-                    IInteriorSpace intr = FindInteriorForRespawnPoint(rpPos);
-                    if (intr != null)
+                    IInteriorSpace intr0 = FindInteriorForRespawnPoint(rpPos);
+                    if (intr0 != null)
                     {
+                        // 海蛟号的 interior 用的是“整列最前面那节”（GetFirstSegment，进驾驶座时游戏也这么设），
+                        // 不是有床的那节 → 拿 first segment 当 interior，不然状态不对（一会就掉出车）
+                        IInteriorSpace intr = intr0;
+                        SeaTruckSegment seg0 = intr0 as SeaTruckSegment;
+                        if (seg0 != null)
+                        {
+                            SeaTruckSegment first = SeatruckFirstSegment(seg0);
+                            if (first != null) intr = first;
+                        }
+
+                        // 落点用 intr0 的 RespawnPoint “本地现在”的坐标：
+                        // 房主发来的 rpPos 可能已经 1 秒前的了 —— 车在开的话早就挪位置了
+                        // → 传过去就是车后面的一片水 → 掉下去摔死。
+                        Vector3 put = rpPos;
+                        try
+                        {
+                            RespawnPoint rpNow = intr0.GetRespawnPoint();
+                            if (rpNow != null) put = rpNow.GetSpawnPosition();
+                        }
+                        catch { }
+                        p.SetPosition(put, rot);
+
                         try { p.EnterInterior(intr); } catch (Exception e) { Log.LogWarning("BZM: EnterInterior 失败: " + e.Message); }
-                        Log.LogInfo("BZM: 房主复活点 → 找到对应 interior: " + ((MonoBehaviour)intr).name);
+                        Log.LogInfo("BZM: 房主复活点 → interior: " + ((MonoBehaviour)intr).name + " @ " + put.ToString("F1"));
+                        target = put;
                     }
                     else
                     {
                         Log.LogWarning("BZM: 房主复活点附近找不到任何 interior");
+                        p.SetPosition(rpPos, rot);
                         try { if (p.currentInterior != null) p.currentInterior = null; } catch { }
                         try { p.SetCurrentSub(null); } catch { }
+                        target = rpPos;
                     }
-                    target = rpPos;
                 }
             }
             else
