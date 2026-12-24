@@ -21,6 +21,7 @@ namespace BelowZeroMultiplayer
         public bool SaveReady;
         public int SaveTotal;
         public int SaveFiles;
+        public string SaveDesc;
     }
 
     /// <summary>
@@ -59,6 +60,8 @@ namespace BelowZeroMultiplayer
 
         private GameObject _detailPage;
         private Text _detailName, _detailSub, _detailTags, _detailSaveName, _detailSaveMeta, _detailPlayersLabel, _detailMembers;
+        private RawImage _detailShot;
+        private Text _detailGlyph;
         private GameObject _detailIconsRoot;
         private RoomEntry _detailRoom;
         private readonly List<string> _detailMemberLines = new List<string>();
@@ -763,6 +766,7 @@ namespace BelowZeroMultiplayer
                             SaveReady = msg.BoolArg(9),
                             SaveTotal = msg.IntArg(10),
                             SaveFiles = msg.IntArg(11),
+                            SaveDesc = msg.Arg(12),
                         });
                     }
                     break;
@@ -777,6 +781,19 @@ namespace BelowZeroMultiplayer
 
                 case "ROOM_PEEK_END":
                     OnRoomPeekEnd(msg);
+                    break;
+
+                case "ROOM_PEEK_ICON":
+                    OnRoomPeekIcon(msg);
+                    break;
+
+                case "ROOMS_CHANGED":
+                    // 存档上传完了 → 房间列表变了，大厅开着就刷新一下
+                    if (_isOpen && !InRoom && _lobbyPage != null && _lobbyPage.activeSelf
+                        && _searchInput != null)
+                    {
+                        RequestRoomList(_searchInput.text);
+                    }
                     break;
 
                 case "ERROR":
@@ -865,7 +882,18 @@ namespace BelowZeroMultiplayer
             _detailTags.text = (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"))
                 + "   ·   " + (r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"));
 
-            _detailSaveName.text = string.IsNullOrEmpty(r.SaveName) ? "-" : r.SaveName;
+            if (!string.IsNullOrEmpty(r.SaveDesc)) _detailSaveName.text = r.SaveDesc;
+            else if (string.IsNullOrEmpty(r.SaveName)) _detailSaveName.text = Loc.T("新游戏", "New Game");
+            else _detailSaveName.text = r.SaveName;
+
+            // 新游戏没有存档截图 → 官方宣传图；有存档的先占位等 ROOM_PEEK_ICON
+            _detailShot.texture = null;
+            if (string.IsNullOrEmpty(r.SaveName))
+            {
+                Texture2D def = Plugin.GetNewGameThumbnail();
+                if (def != null) _detailShot.texture = def;
+            }
+            _detailGlyph.gameObject.SetActive(_detailShot.texture == null);
 
             string saveStatus;
             if (r.SaveReady)
@@ -931,9 +959,21 @@ namespace BelowZeroMultiplayer
             // ---- 上半：缩略图方框 + 房间名 / 副标题 / 标签 ----
             MakeBox(_detailPage.transform, new Vector2(-340f, 135f), new Vector2(150f, 112f),
                 new Color(0.05f, 0.2f, 0.24f, 0.95f));
-            Text glyph = MakeText(_detailPage.transform, "◈", 44, TextAnchor.MiddleCenter,
+
+            // 存档截图（官方存档卡片一样的缩略图；新游戏 → 官方宣传图）
+            GameObject shotGo = new GameObject("Shot");
+            shotGo.transform.SetParent(_detailPage.transform, false);
+            _detailShot = shotGo.AddComponent<RawImage>();
+            _detailShot.raycastTarget = false;
+            RectTransform srt = shotGo.GetComponent<RectTransform>();
+            srt.anchorMin = srt.anchorMax = new Vector2(0.5f, 0.5f);
+            srt.pivot = new Vector2(0.5f, 0.5f);
+            srt.anchoredPosition = new Vector2(-340f, 135f);
+            srt.sizeDelta = new Vector2(150f, 112f);
+
+            _detailGlyph = MakeText(_detailPage.transform, "◈", 44, TextAnchor.MiddleCenter,
                 new Vector2(-340f, 135f), new Vector2(150f, 112f));
-            glyph.color = new Color(0.23f, 0.48f, 0.51f, 1f);
+            _detailGlyph.color = new Color(0.23f, 0.48f, 0.51f, 1f);
 
             _detailName = MakeText(_detailPage.transform, "", 34, TextAnchor.MiddleLeft,
                 new Vector2(-45f, 165f), new Vector2(420f, 44f));
@@ -1007,6 +1047,31 @@ namespace BelowZeroMultiplayer
         private void OnRoomPeekEnd(NetMessage msg)
         {
             _detailMembers.text = string.Join("\n", _detailMemberLines.ToArray());
+        }
+
+        private void OnRoomPeekIcon(NetMessage msg)
+        {
+            if (_detailRoom == null || msg.Arg(0) != _detailRoom.Id) return;
+            string b64 = msg.Arg(1);
+            if (string.IsNullOrEmpty(b64) || b64 == "-")
+            {
+                if (_detailShot.texture == null)
+                {
+                    Texture2D def = Plugin.GetNewGameThumbnail();
+                    if (def != null) _detailShot.texture = def;
+                }
+                _detailGlyph.gameObject.SetActive(_detailShot.texture == null);
+                return;
+            }
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(b64);
+                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                tex.LoadImage(bytes);
+                _detailShot.texture = tex;
+                _detailGlyph.gameObject.SetActive(false);
+            }
+            catch { }
         }
 
         // ================= 造界面 =================

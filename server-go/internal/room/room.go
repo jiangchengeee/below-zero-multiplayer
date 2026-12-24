@@ -51,6 +51,7 @@ type Info struct {
 	HostID     int
 	HostName   string
 	Icons      string // 存档里有什么：逗号分隔的 icon key（SavedSeatruck,SavedSnowfox,SavedExo）
+	SaveDesc   string // 跟游戏存档列表一样的描述（生存 · 6 小时 · 日期）
 	MaxPlayers int
 	Count      int
 	JoinMode   JoinMode
@@ -75,6 +76,8 @@ type Room struct {
 	HostID     int
 	HostName   string
 	Icons      string
+	SaveDesc   string
+	IconB64    string // 存档截图（screenshot.jpg）的 base64；新游戏没有
 	MaxPlayers int
 	JoinMode   JoinMode
 	Public     bool
@@ -264,6 +267,7 @@ func (r *Room) Info() Info {
 		HostID:     r.HostID,
 		HostName:   r.HostName,
 		Icons:      r.Icons,
+		SaveDesc:   r.SaveDesc,
 		MaxPlayers: r.MaxPlayers,
 		Count:      len(r.members),
 		JoinMode:   r.JoinMode,

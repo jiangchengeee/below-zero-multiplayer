@@ -99,6 +99,28 @@ namespace BelowZeroMultiplayer
                 : Loc.T("队友状态：关", "Teammate vitals: Off");
         }
 
+        /// <summary>房主：把存档的描述（"生存 · 6 小时 · 日期"）+ screenshot.jpg 发给服务器（房间详情页用）。</summary>
+        private void SendRoomMeta()
+        {
+            if (Sender == null) return;
+            string desc = "";
+            string icon = "-";
+            try
+            {
+                if (!string.IsNullOrEmpty(_saveSlot))
+                {
+                    desc = SaveFiles.Friendly(_saveSlot);
+                    byte[] jpg = SaveFiles.LoadScreenshotBytes(_saveSlot);
+                    if (jpg != null && jpg.Length > 0 && jpg.Length < 200000)
+                    {
+                        icon = Convert.ToBase64String(jpg);
+                    }
+                }
+            }
+            catch { }
+            Sender("ROOM_META", new[] { desc, icon });
+        }
+
         // ================= 造界面 =================
 
         private void BuildRoomPage()
@@ -227,6 +249,7 @@ namespace BelowZeroMultiplayer
                     _roomName = "";
                     _roomHostId = MyId;   // 自己就是房主
                     _hint.text = Loc.T("房间已创建 · 房间 ID：「", "Room created · Room ID: “") + _roomId + Loc.T("」—— 把这个 ID 告诉朋友", "” — share this ID with your friend");
+                    SendRoomMeta();       // 存档描述 + 截图（新游戏就没有）
                     RequestRoomInfo();
                     SetOpen(false);   // 先关弹窗（不然进游戏后玩家动不了）
 

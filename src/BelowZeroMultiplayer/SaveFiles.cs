@@ -175,6 +175,17 @@ namespace BelowZeroMultiplayer
             return full;
         }
 
+        public static byte[] LoadScreenshotBytes(string slot)
+        {
+            try
+            {
+                string path = Path.Combine(Root, slot, "screenshot.jpg");
+                if (!File.Exists(path)) return null;
+                return File.ReadAllBytes(path);
+            }
+            catch { return null; }
+        }
+
         /// <summary>读存档的截图（screenshot.jpg）当贴图用。读不到返回 null。</summary>
         public static Texture2D LoadScreenshot(string slot)
         {

@@ -165,6 +165,8 @@ func (s *Server) handleSaveEnd(c *hub.Client) {
 	log.Printf("[存档] 上传完成：%d 字节 / %d 个文件（房间 %s）", total, count, r.ID)
 	r.Broadcast(proto.Build(proto.TypeSaveReady,
 		strconv.Itoa(total), strconv.Itoa(count)), 0)
+	// 上传完 → 这个房间现在可以出现在大厅列表里了，让所有人刷新一下大厅
+	s.hub.Broadcast(nil, proto.Build(proto.TypeRoomsChanged))
 }
 
 // ---------------- 其他成员下载 ----------------

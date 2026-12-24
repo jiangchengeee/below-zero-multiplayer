@@ -182,6 +182,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleRoomList(c, msg)
 	case proto.TypeRoomPeek:
 		s.handleRoomPeek(c, msg)
+	case proto.TypeRoomMeta:
+		s.handleRoomMeta(c, msg)
 	case proto.TypeRoomJoin:
 		s.handleRoomJoin(c, msg)
 	case proto.TypeRoomLeave:
@@ -583,14 +585,40 @@ func (s *Server) handleRoomList(c *hub.Client, msg proto.Message) {
 		return
 	}
 
-	// 不带搜索词：只列公开的房间
+	// 不带搜索词：只列公开的房间；选了存档的房间要等存档上传完才出现
 	for _, info := range s.reg.List() {
 		if !info.Public {
+			continue
+		}
+		if !s.roomListReady(info.ID, info.SaveName) {
 			continue
 		}
 		c.SendMessage(s.roomItemLine(info))
 	}
 	c.SendMessage(proto.Build(proto.TypeRoomListEnd))
+}
+
+// roomListReady：房间能不能在大厅里显示 —— 选了存档的要等上传完成（新游戏直接可以）。
+func (s *Server) roomListReady(id, saveName string) bool {
+	if saveName == "" {
+		return true
+	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	sv := s.saves[id]
+	return sv != nil && sv.ready
+}
+
+// handleRoomMeta：房主发来的存档描述 + 存档截图（screenshot.jpg 的 base64）。
+func (s *Server) handleRoomMeta(c *hub.Client, msg proto.Message) {
+	r := c.Room
+	if r == nil || !r.IsHost(c.PlayerID) || len(msg.Args) < 2 {
+		return
+	}
+	r.SaveDesc = msg.Arg(0)
+	if msg.Arg(1) != "-" {
+		r.IconB64 = msg.Arg(1)
+	}
 }
 
 // handleRoomPeek：进房间之前先看房间里的成员名字（详情页用）。
@@ -605,6 +633,11 @@ func (s *Server) handleRoomPeek(c *hub.Client, msg proto.Message) {
 		c.SendMessage(proto.Build(proto.TypeRoomPeekMember,
 			strconv.Itoa(m.PlayerID), m.Name, boolWord(m.IsHost)))
 	}
+	icon := r.IconB64
+	if icon == "" {
+		icon = "-"
+	}
+	c.SendMessage(proto.Build(proto.TypeRoomPeekIcon, id, icon))
 	c.SendMessage(proto.Build(proto.TypeRoomPeekEnd, id))
 }
 
@@ -852,7 +885,8 @@ func (s *Server) roomItemLine(i room.Info) []byte {
 		i.ID, i.Name,
 		strconv.Itoa(i.Count), strconv.Itoa(i.MaxPlayers),
 		string(i.JoinMode), boolWord(i.Public), i.SaveName,
-		i.HostName, i.Icons, boolWord(ready), strconv.Itoa(total), strconv.Itoa(files))
+		i.HostName, i.Icons, boolWord(ready), strconv.Itoa(total), strconv.Itoa(files),
+		i.SaveDesc)
 }
 
 func joinedLine(r *room.Room, selfID int) []byte {

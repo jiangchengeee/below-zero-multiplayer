@@ -863,6 +863,29 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        private static Texture2D _newGameThumb;
+
+        /// <summary>新游戏（没有存档截图）用的官方宣传图：插件目录下的 bzm_newgame.jpg。</summary>
+        public static Texture2D GetNewGameThumbnail()
+        {
+            if (_newGameThumb != null) return _newGameThumb;
+            try
+            {
+                string p = System.IO.Path.Combine(Paths.PluginPath, "bzm_newgame.jpg");
+                if (System.IO.File.Exists(p))
+                {
+                    byte[] bytes = System.IO.File.ReadAllBytes(p);
+                    Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    tex.LoadImage(bytes);
+                    _newGameThumb = tex;
+                    return tex;
+                }
+                Log.LogWarning("BZM: 找不到默认宣传图 " + p);
+            }
+            catch (Exception e) { Log.LogWarning("BZM: 读默认宣传图失败: " + e.Message); }
+            return null;
+        }
+
         public static bool IsLobbyOpen
         {
             get { Plugin i = _instance; return i != null && i._ui != null && i._ui.IsOpen; }
