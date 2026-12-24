@@ -1885,6 +1885,26 @@ namespace BelowZeroMultiplayer
                             _worldRuntimeReplication.HandleNetworkMessage(restored);
                         }
                         break;
+                    case "WORLD_RESTORE_ENERGY":
+                        if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
+                        {
+                            bool exists = msg.BoolArg(4);
+                            NetMessage restored = new NetMessage
+                            {
+                                Type = exists ? "ENERGY_SET" : "ENERGY_CLEAR",
+                                Args = exists
+                                    ? new[]
+                                    {
+                                        "0", msg.Arg(2), msg.Arg(3), msg.Arg(5),
+                                        msg.Arg(6), msg.Arg(7),
+                                    }
+                                    : new[] { "0", msg.Arg(2), msg.Arg(3) },
+                                Session = msg.Session,
+                                RecvTime = msg.RecvTime,
+                            };
+                            _energyReplication.HandleNetworkMessage(restored);
+                        }
+                        break;
                     case "BASE":
                         OnBase(msg);
                         break;

@@ -46,12 +46,23 @@ func TestWorldPersistenceRestoresRuntimeAndContainersAfterRestart(t *testing.T) 
 	assertSessionMessage(t, f.host, "CONT_SYNC_END 1 session-gen")
 	assertSessionMessage(t, f.host, `CONT_MOVE 2 item-a destination 42`)
 
+	f.server.handleEnergySyncBegin(f.host, proto.Message{Args: []string{"energy-gen"}})
+	f.server.handleEnergy(f.host, proto.Message{
+		Type: proto.TypeEnergySnapshot,
+		Args: []string{"energy-gen", "owner-1", "0", "battery-a", "42", "0.75"},
+	})
+	f.server.handleEnergy(f.member, proto.Message{
+		Type: proto.TypeEnergySet,
+		Args: []string{"owner-1", "0", "battery-b", "43", "0.9"},
+	})
+	f.server.handleEnergySyncEnd(f.host, proto.Message{Args: []string{"energy-gen"}})
+
 	record, err := f.manager.GetForMember(f.creator, f.record.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.LatestRevision != 3 {
-		t.Fatalf("manifest latest revision = %d, want 3", record.LatestRevision)
+	if record.LatestRevision != 5 {
+		t.Fatalf("manifest latest revision = %d, want 5", record.LatestRevision)
 	}
 
 	// A live member can request the materialized state at any time.
@@ -69,7 +80,7 @@ func TestWorldPersistenceRestoresRuntimeAndContainersAfterRestart(t *testing.T) 
 	assertSessionMessage(t, f.host, "")
 	record, err = f.manager.GetForMember(f.creator, f.record.ID)
 	if err != nil || record.Status != world.StatusOffline ||
-		record.CheckpointRevision != 3 || record.LatestRevision != 3 {
+		record.CheckpointRevision != 5 || record.LatestRevision != 5 {
 		t.Fatalf("closed manifest = %#v, %v", record, err)
 	}
 
@@ -96,6 +107,7 @@ type restoredState struct {
 	revision   uint64
 	containers map[string][][]string
 	runtime    map[string]string
+	energy     map[string][]string
 }
 
 func readRestore(t *testing.T, client *hub.Client) restoredState {
@@ -103,6 +115,7 @@ func readRestore(t *testing.T, client *hub.Client) restoredState {
 	result := restoredState{
 		containers: make(map[string][][]string),
 		runtime:    make(map[string]string),
+		energy:     make(map[string][]string),
 	}
 	for {
 		msg := assertSessionMessage(t, client, "")
@@ -114,6 +127,8 @@ func readRestore(t *testing.T, client *hub.Client) restoredState {
 			result.containers[uid] = append(result.containers[uid], msg.Args[5:])
 		case proto.TypeWorldRestoreSet:
 			result.runtime[msg.Arg(2)+"|"+msg.Arg(3)] = msg.Arg(4) + ":" + msg.Arg(5)
+		case proto.TypeWorldRestoreEnergy:
+			result.energy[msg.Arg(2)+"|"+msg.Arg(3)] = msg.Args[4:]
 		case proto.TypeWorldRestoreEnd:
 			if msg.Arg(0) == "" {
 				t.Fatal("restore end missing world id")
@@ -127,7 +142,7 @@ func readRestore(t *testing.T, client *hub.Client) restoredState {
 
 func assertRestoredState(t *testing.T, state restoredState) {
 	t.Helper()
-	if state.revision != 3 {
+	if state.revision != 5 {
 		t.Fatalf("restore revision = %d", state.revision)
 	}
 	if got := state.runtime["time|cycle"]; got != "1:42.5" {
@@ -144,6 +159,11 @@ func assertRestoredState(t *testing.T, state restoredState) {
 	if len(destination[0]) != 3 || destination[0][0] != "item-a" ||
 		destination[0][1] != "42" || destination[0][2] != "" {
 		t.Fatalf("destination restore = %v", destination[0])
+	}
+	energy := state.energy["owner-1|0"]
+	if len(energy) != 4 || energy[0] != "1" || energy[1] != "battery-b" ||
+		energy[2] != "43" || energy[3] != "0.9" {
+		t.Fatalf("energy restore = %v", energy)
 	}
 }
 

@@ -142,10 +142,11 @@ type worldDownloadTicket struct {
 const maxBufferedContainerMessages = 512
 
 type containerSyncState struct {
-	generation     string
-	hostID         int
-	buffered       [][]byte
-	worldMutations []bufferedContainerMutation
+	generation      string
+	hostID          int
+	buffered        [][]byte
+	worldMutations  []bufferedContainerMutation
+	energyMutations []bufferedContainerMutation
 }
 
 // HandleConn 处理一个连接的整个生命周期。
@@ -817,6 +818,9 @@ func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
 		if state == nil || state.hostID != c.PlayerID || state.generation != msg.Arg(0) {
 			return
 		}
+		if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+			s.worldPersistence.observeEnergySnapshot(c.Room.ID, msg)
+		}
 		c.Room.Broadcast(out, 0)
 		return
 	}
@@ -826,8 +830,24 @@ func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
 			s.abortEnergySync(c.Room, state)
 		} else {
 			state.buffered = append(state.buffered, out)
+			state.energyMutations = append(state.energyMutations, bufferedContainerMutation{
+				Client: c,
+				Msg:    msg,
+			})
 			log.Printf("[电池] %s/%s 被快照屏障暂存（%d 条）",
 				c.Name, msg.Type, len(state.buffered))
+			return
+		}
+	}
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		actor, ok := persistentIdentity(c)
+		if !ok {
+			s.worldError(c, "sync", "identity_required")
+			return
+		}
+		if err := s.worldPersistence.applyEnergy(c.Room.ID, actor, msg); err != nil {
+			log.Printf("[世界] 电池增量写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
 			return
 		}
 	}
@@ -863,6 +883,15 @@ func (s *Server) handleEnergySyncEnd(c *hub.Client, msg proto.Message) {
 	delete(s.energySyncs, c.Room.ID)
 	c.Room.Broadcast(proto.Build(proto.TypeEnergySyncEnd,
 		strconv.Itoa(c.PlayerID), state.generation), 0)
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		if actor, ok := persistentIdentity(c); ok {
+			if err := s.worldPersistence.completeEnergySnapshot(
+				c.Room.ID, actor, state.generation, state.energyMutations,
+			); err != nil {
+				log.Printf("[世界] 电池快照写入失败 room=%s: %v", c.Room.ID, err)
+			}
+		}
+	}
 	for _, buffered := range state.buffered {
 		c.Room.Broadcast(buffered, 0)
 	}
@@ -871,6 +900,10 @@ func (s *Server) handleEnergySyncEnd(c *hub.Client, msg proto.Message) {
 }
 
 func (s *Server) flushEnergySync(r *room.Room, state *containerSyncState) {
+	if s.worldPersistence != nil {
+		s.worldPersistence.applyBufferedEnergyMutations(r.ID, state.energyMutations)
+		s.worldPersistence.discardEnergySnapshot(r.ID, state.generation)
+	}
 	for _, buffered := range state.buffered {
 		r.Broadcast(buffered, 0)
 	}

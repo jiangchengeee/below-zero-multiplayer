@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
@@ -31,6 +32,10 @@ type persistentWorldState struct {
 	nextMutation   uint64
 	containers     map[string]map[string]persistedContainerItem
 	containerSyncs map[string]*containerSnapshotAssembly
+	energy         map[string]persistedEnergySlot
+	energySyncs    map[string]*energySnapshotAssembly
+	energyDirty    map[string]dirtyEnergySlot
+	energyWroteAt  map[string]time.Time
 }
 
 type persistedContainerItem struct {
@@ -98,6 +103,10 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		epoch:          snapshot.LastEpoch + 1,
 		containers:     make(map[string]map[string]persistedContainerItem),
 		containerSyncs: make(map[string]*containerSnapshotAssembly),
+		energy:         make(map[string]persistedEnergySlot),
+		energySyncs:    make(map[string]*energySnapshotAssembly),
+		energyDirty:    make(map[string]dirtyEnergySlot),
+		energyWroteAt:  make(map[string]time.Time),
 	}
 	for entity, value := range snapshot.Entities {
 		if value.Kind != "container.snapshot" {
@@ -115,6 +124,10 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		}
 		state.containers[uid] = items
 	}
+	if err := loadPersistedEnergy(snapshot, state); err != nil {
+		_ = store.Close()
+		return err
+	}
 	p.active[worldID] = state
 	return nil
 }
@@ -122,6 +135,11 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 func (p *worldPersistence) finish(worldID string) {
 	p.mu.Lock()
 	state := p.active[worldID]
+	if state != nil {
+		if err := p.flushDirtyEnergyLocked(worldID, state); err != nil {
+			log.Printf("[世界] 写入电池尾差失败 %s: %v", worldID, err)
+		}
+	}
 	delete(p.active, worldID)
 	p.mu.Unlock()
 	if state == nil {
@@ -490,6 +508,8 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 			}
 			c.SendMessage(proto.Build(proto.TypeWorldRestoreSet, worldID,
 				strconv.FormatUint(snapshot.Revision, 10), domain, key, exists, runtime.Value))
+		case value.Kind == "energy.slot":
+			sendRestoreEnergy(c, worldID, snapshot.Revision, value.Payload)
 		}
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldRestoreEnd, worldID,
