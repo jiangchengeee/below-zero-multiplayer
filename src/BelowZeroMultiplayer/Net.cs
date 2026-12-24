@@ -392,8 +392,8 @@ namespace BelowZeroMultiplayer
                     if ((conv & 0xFF) == 0xF7) conv ^= 0x100;   // 别和裸包的 rawMagic 撞
 
                     kcp2k.Kcp k = new kcp2k.Kcp(conv, KcpOutput);
-                    k.SetNoDelay(1, 10, 2, true);   // interval 10ms / fastresend 2 / nodelay 1 / nocwnd
-                    k.SetWindowSize(1024, 1024);   // 存档传 10MB：128 段窗口太小（~0.5MB/s）→ 放大
+                    k.SetNoDelay(1, 10, 2, false);  // interval 10ms / fastresend 2 / nodelay 1 / nocwnd=false（开拥塞控制）
+                    k.SetWindowSize(256, 256);   // 1024 段 = BDP 的 30 倍 → 丢包风暴；256 段 ≈ 300KB
                     _kcp = k;
 
                     _connected = true;

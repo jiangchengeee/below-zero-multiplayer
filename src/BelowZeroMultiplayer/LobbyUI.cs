@@ -788,7 +788,8 @@ namespace BelowZeroMultiplayer
                     break;
 
                 case "INWORLD":
-                    if (msg.IntArg(0) != MyId)
+                    // 房主也发 INWORLD（他读档可能比我们晚）→ 别弹“房主 加入了房间”，会看不懂
+                    if (msg.IntArg(0) != MyId && msg.IntArg(0) != _roomHostId)
                     {
                         Toast(msg.Arg(1) + Loc.T(" 加入了房间", " joined the room"));
                     }

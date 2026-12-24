@@ -478,10 +478,10 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
-            // 在途窗口：128 块 × 16KB = 2MB（之前 64×4KB=256KB，RTT 一卡就慢）
-            while (_downRequested < _downChunkCount && _downRequested - _downReceived < 128)
+            // 在途窗口：32 块 × 16KB = 512KB —— KCP 的发送窗口现在是 256 段(~300KB)，再大也塞不下
+            while (_downRequested < _downChunkCount && _downRequested - _downReceived < 32)
             {
-                int want = Math.Min(128, _downChunkCount - _downRequested);
+                int want = Math.Min(32, _downChunkCount - _downRequested);
                 Sender("SAVE_GET", new[] { _downRequested.ToString(), want.ToString() });
                 _downRequested += want;
             }
