@@ -16,6 +16,7 @@ import (
 	"math/rand"
 	"net"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,6 +134,17 @@ func (s *Server) serveSaveTCP(conn transport.Conn, roomID string) {
 		return
 	}
 	log.Printf("[存档] %s 走 TCP 下载 %d 字节（房间 %s）", conn.RemoteAddr(), len(blob), roomID)
+	// 出网是“按流量计费”的，但限速只影响快慢、不减少流量。
+	// 为了不一下子跑满 100Mbps（心疼钱包 + 别把别人挤下线），给个可调上限，默认 2MB/s，10MB ≈ 5 秒。
+	// 想改：/etc/systemd/system/bzm-server.service 里加 Environment=BZM_SAVE_LIMIT_MBPS=1
+	limitBps := 2 * 1048576.0
+	if v := os.Getenv("BZM_SAVE_LIMIT_MBPS"); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
+			limitBps = f * 1048576
+		}
+	}
+	startAt := time.Now()
+	sentBytes := 0
 	for i := 0; i*saveChunkSize < len(blob); i++ {
 		from := i * saveChunkSize
 		to := from + saveChunkSize
@@ -142,6 +154,12 @@ func (s *Server) serveSaveTCP(conn transport.Conn, roomID string) {
 		msg := proto.Build("SDATA", strconv.Itoa(i), base64.RawURLEncoding.EncodeToString(blob[from:to]))
 		if err := conn.WriteMessage(msg); err != nil {
 			return
+		}
+		sentBytes += saveChunkSize
+		// 限速：按已经发出去的字节数算应该花多久，超了就把差值 sleep 掉
+		wantElapsed := time.Duration(float64(sentBytes) / limitBps * float64(time.Second))
+		if d := wantElapsed - time.Since(startAt); d > 0 {
+			time.Sleep(d)
 		}
 	}
 	_ = conn.WriteMessage(proto.Build("SDATA_END"))
