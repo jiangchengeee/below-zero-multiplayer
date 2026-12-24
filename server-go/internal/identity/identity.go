@@ -1,0 +1,56 @@
+// Package identity defines stable player identities used by persistent worlds.
+//
+// Network playerId values are temporary connection IDs and must never be stored
+// as world owners or members. A persistent world stores identity.ID instead.
+package identity
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"strconv"
+	"strings"
+)
+
+type ID string
+
+var (
+	ErrInvalidSteamID = errors.New("invalid SteamID64")
+	ErrInvalidDevID   = errors.New("invalid development identity")
+)
+
+// SteamID64 returns the canonical identity used by real clients.
+func SteamID64(raw string) (ID, error) {
+	raw = strings.TrimSpace(raw)
+	n, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil || n == 0 {
+		return "", ErrInvalidSteamID
+	}
+	return ID("steam:" + strconv.FormatUint(n, 10)), nil
+}
+
+// Development creates a deterministic non-production identity for local bots
+// and tests. The raw token is hashed so it does not appear in manifests/logs.
+func Development(raw string) (ID, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ErrInvalidDevID
+	}
+	sum := sha256.Sum256([]byte("bzm-dev-identity:" + raw))
+	// 96 bits is enough to separate local test identities while keeping files short.
+	return ID("dev:" + hex.EncodeToString(sum[:12])), nil
+}
+
+func (id ID) Valid() bool {
+	s := string(id)
+	if strings.HasPrefix(s, "steam:") {
+		_, err := strconv.ParseUint(strings.TrimPrefix(s, "steam:"), 10, 64)
+		return err == nil && s != "steam:0"
+	}
+	if strings.HasPrefix(s, "dev:") {
+		raw := strings.TrimPrefix(s, "dev:")
+		_, err := hex.DecodeString(raw)
+		return err == nil && len(raw) == 24
+	}
+	return false
+}

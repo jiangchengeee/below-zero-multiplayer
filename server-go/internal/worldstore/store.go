@@ -1,0 +1,369 @@
+// Package worldstore persists world manifests and immutable base saves on the
+// local filesystem. It intentionally has no database or cloud dependency for
+// the first persistent-world milestone.
+package worldstore
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
+)
+
+const (
+	manifestName       = "manifest.json"
+	baseDirName        = "base"
+	baseBlobName       = "save.blob"
+	defaultMaxBaseSize = 128 << 20 // 128 MiB, enough while preventing disk abuse.
+)
+
+var (
+	ErrNotFound        = errors.New("world not found")
+	ErrExists          = errors.New("world already exists")
+	ErrInvalidID       = errors.New("invalid world id")
+	ErrBaseTooLarge    = errors.New("world base save is too large")
+	ErrBaseIncomplete  = errors.New("world base save is incomplete")
+	ErrInvalidManifest = errors.New("invalid world manifest")
+)
+
+type Store struct {
+	root        string
+	mu          sync.Mutex
+	maxBaseSize int64
+	now         func() time.Time
+}
+
+func Open(root string) (*Store, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, errors.New("world store root is empty")
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(abs, 0o750); err != nil {
+		return nil, err
+	}
+	return &Store{
+		root:        abs,
+		maxBaseSize: defaultMaxBaseSize,
+		now:         time.Now,
+	}, nil
+}
+
+func (s *Store) Root() string              { return s.root }
+func (s *Store) WorldDir(id string) string { return filepath.Join(s.root, id) }
+
+func (s *Store) Create(record world.Record) error {
+	if !world.ValidID(record.ID) {
+		return ErrInvalidID
+	}
+	if err := record.Validate(); err != nil {
+		return err
+	}
+	if record.Status != world.StatusCreating {
+		return fmt.Errorf("%w: new world must be CREATING", world.ErrInvalidRecord)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dir := s.WorldDir(record.ID)
+	if _, err := os.Stat(dir); err == nil {
+		return ErrExists
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	for _, sub := range []string{baseDirName, "journal", "checkpoints", "snapshots"} {
+		if err := os.Mkdir(filepath.Join(dir, sub), 0o750); err != nil {
+			return err
+		}
+	}
+	if err := s.writeManifest(dir, record); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func (s *Store) Get(id string) (world.Record, error) {
+	if !world.ValidID(id) {
+		return world.Record{}, ErrInvalidID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.load(id)
+}
+
+// Update loads, mutates and atomically persists one manifest under the store lock.
+func (s *Store) Update(id string, mutate func(*world.Record) error) (world.Record, error) {
+	if !world.ValidID(id) {
+		return world.Record{}, ErrInvalidID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, err := s.load(id)
+	if err != nil {
+		return world.Record{}, err
+	}
+	if err := mutate(&record); err != nil {
+		return world.Record{}, err
+	}
+	if err := record.Validate(); err != nil {
+		return world.Record{}, err
+	}
+	if err := s.writeManifest(s.WorldDir(id), record); err != nil {
+		return world.Record{}, err
+	}
+	return record, nil
+}
+
+// List returns valid worlds and joins any per-world manifest problems into err.
+// One corrupt world must not make every other world unlistable.
+func (s *Store) List() ([]world.Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]world.Record, 0, len(entries))
+	var problems []error
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if !world.ValidID(entry.Name()) {
+			continue
+		}
+		record, loadErr := s.load(entry.Name())
+		if loadErr != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", entry.Name(), loadErr))
+			continue
+		}
+		records = append(records, record)
+	}
+	sort.Slice(records, func(i, j int) bool {
+		if records[i].LastPlayedAt.Equal(records[j].LastPlayedAt) {
+			return records[i].ID < records[j].ID
+		}
+		return records[i].LastPlayedAt.After(records[j].LastPlayedAt)
+	})
+	return records, errors.Join(problems...)
+}
+
+// ImportBase streams an immutable base save into CREATING -> READY.
+//
+// If a previous attempt renamed save.blob but crashed before updating the
+// manifest, the existing blob is verified and adopted instead of overwritten.
+func (s *Store) ImportBase(id string, source io.Reader) (string, error) {
+	if !world.ValidID(id) {
+		return "", ErrInvalidID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, err := s.load(id)
+	if err != nil {
+		return "", err
+	}
+	if record.Status != world.StatusCreating || record.BaseSaveID != "" {
+		return "", fmt.Errorf("%w: world is not awaiting a base save", world.ErrInvalidTransition)
+	}
+
+	baseDir := filepath.Join(s.WorldDir(id), baseDirName)
+	finalPath := filepath.Join(baseDir, baseBlobName)
+	if digest, statErr := verifyFile(finalPath); statErr == nil {
+		baseID := "sha256:" + digest
+		record.MarkReady(baseID, s.now())
+		if err := s.writeManifest(s.WorldDir(id), record); err != nil {
+			return "", err
+		}
+		return baseID, nil
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return "", statErr
+	}
+
+	tmp, err := os.CreateTemp(baseDir, ".upload-*")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	hash := sha256.New()
+	limited := io.LimitReader(source, s.maxBaseSize+1)
+	n, copyErr := io.Copy(io.MultiWriter(tmp, hash), limited)
+	if copyErr != nil {
+		_ = tmp.Close()
+		return "", copyErr
+	}
+	if n == 0 {
+		_ = tmp.Close()
+		return "", ErrBaseIncomplete
+	}
+	if n > s.maxBaseSize {
+		_ = tmp.Close()
+		return "", ErrBaseTooLarge
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(tmpPath, 0o640); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		return "", err
+	}
+	_ = syncDir(baseDir)
+
+	digest := hex.EncodeToString(hash.Sum(nil))
+	baseID := "sha256:" + digest
+	if err := record.MarkReady(baseID, s.now()); err != nil {
+		return "", err
+	}
+	if err := s.writeManifest(s.WorldDir(id), record); err != nil {
+		return "", err
+	}
+	return baseID, nil
+}
+
+func (s *Store) OpenBase(id string) (*os.File, string, error) {
+	if !world.ValidID(id) {
+		return nil, "", ErrInvalidID
+	}
+	record, err := s.Get(id)
+	if err != nil {
+		return nil, "", err
+	}
+	if record.BaseSaveID == "" {
+		return nil, "", ErrBaseIncomplete
+	}
+	file, err := os.Open(filepath.Join(s.WorldDir(id), baseDirName, baseBlobName))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", ErrBaseIncomplete
+	}
+	return file, record.BaseSaveID, err
+}
+
+func (s *Store) VerifyBase(id string) error {
+	record, err := s.Get(id)
+	if err != nil {
+		return err
+	}
+	if record.BaseSaveID == "" {
+		return ErrBaseIncomplete
+	}
+	digest, err := verifyFile(filepath.Join(s.WorldDir(id), baseDirName, baseBlobName))
+	if err != nil {
+		return err
+	}
+	if got := "sha256:" + digest; got != record.BaseSaveID {
+		return fmt.Errorf("%w: checksum mismatch", ErrInvalidManifest)
+	}
+	return nil
+}
+
+func (s *Store) load(id string) (world.Record, error) {
+	path := filepath.Join(s.WorldDir(id), manifestName)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return world.Record{}, ErrNotFound
+	}
+	if err != nil {
+		return world.Record{}, err
+	}
+	if len(data) > 1<<20 {
+		return world.Record{}, fmt.Errorf("%w: manifest too large", ErrInvalidManifest)
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	var record world.Record
+	if err := decoder.Decode(&record); err != nil {
+		return world.Record{}, fmt.Errorf("%w: %v", ErrInvalidManifest, err)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return world.Record{}, fmt.Errorf("%w: trailing json", ErrInvalidManifest)
+	}
+	if err := record.Validate(); err != nil {
+		return world.Record{}, err
+	}
+	return record, nil
+}
+
+func (s *Store) writeManifest(dir string, record world.Record) error {
+	data, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp, err := os.CreateTemp(dir, ".manifest-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(0o640); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, filepath.Join(dir, manifestName)); err != nil {
+		return err
+	}
+	_ = syncDir(dir)
+	return nil
+}
+
+func verifyFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func syncDir(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
