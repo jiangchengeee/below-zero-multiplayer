@@ -1134,6 +1134,11 @@ func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "close", worldErrorCode(err))
 		return
 	}
+	// A client treats WORLD_CLOSED as proof that the session is safely
+	// suspended. Checkpoint and manifest sync must finish before that message.
+	if s.worldPersistence != nil {
+		s.worldPersistence.finish(worldID)
+	}
 	c.SendMessage(proto.Build(proto.TypeWorldClosed,
 		record.ID, string(record.Status),
 		strconv.FormatUint(record.CheckpointRevision, 10)))
@@ -2023,6 +2028,14 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 	c.Room = nil
 
 	if wasHost {
+		if worldBacked && s.worlds != nil {
+			if _, err := s.worlds.SuspendIfActive(r.ID); err != nil {
+				log.Printf("[世界] 运行时房间解散后冻结 %s 失败: %v", r.ID, err)
+			}
+			if s.worldPersistence != nil {
+				s.worldPersistence.finish(r.ID)
+			}
+		}
 		// 房主走了 → 房间解散。
 		// 房主自己也发一份：这样客户端不管"是不是我解散的"，统一处理 ROOM_DISSOLVED 就行。
 		msg := proto.Build(proto.TypeRoomDissolved, why)
@@ -2036,14 +2049,6 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 		s.dropSave(r.ID)
 		delete(s.containerSyncs, r.ID)
 		delete(s.energySyncs, r.ID)
-		if worldBacked && s.worlds != nil {
-			if _, err := s.worlds.SuspendIfActive(r.ID); err != nil {
-				log.Printf("[世界] 运行时房间解散后冻结 %s 失败: %v", r.ID, err)
-			}
-			if s.worldPersistence != nil {
-				s.worldPersistence.finish(r.ID)
-			}
-		}
 		log.Printf("[解散] 房间 %q（%s）", r.ID, why)
 		return
 	}

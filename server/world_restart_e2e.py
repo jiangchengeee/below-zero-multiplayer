@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Fast persistent-world E2E against the real Go server and filesystem.
+
+Unlike the two-game tests, this script does not launch Unity. It speaks the
+same TCP protocol as the mod, imports/downloads a base save, joins two players,
+mutates runtime/container/battery state, restarts the Go process, and verifies
+the restored materialized delta.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from fake_player import ProtocolConnection
+
+
+REPO = Path(__file__).resolve().parent.parent
+SERVER_DIR = REPO / "server-go"
+
+
+class WorldClient:
+    def __init__(self, host: str, port: int, name: str, identity: str):
+        self.name = name
+        self.identity = identity
+        self.connection = ProtocolConnection(host, port)
+        self.pending: list[list[str]] = []
+        self.send("HELLO", name, identity)
+        welcome = self.wait_for({"WELCOME"})
+        self.player_id = int(welcome[1])
+
+    def send(self, typ: str, *args: Any) -> None:
+        self.connection.send(typ, *args)
+
+    def wait_for(
+        self, types: set[str], timeout: float = 8.0,
+        predicate: Any = None,
+    ) -> list[str]:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            message = self._take(types, predicate)
+            if message is not None:
+                return message
+            incoming = self.connection.read_line(
+                max(0.05, deadline - time.monotonic()))
+            if incoming is not None:
+                self.pending.append(incoming)
+        raise RuntimeError(f"{self.name}: timeout waiting for {sorted(types)}")
+
+    def _take(self, types: set[str], predicate: Any) -> list[str] | None:
+        for index, message in enumerate(self.pending):
+            if message[0] in types and (predicate is None or predicate(message)):
+                return self.pending.pop(index)
+        return None
+
+    def close(self) -> None:
+        self.connection.close()
+
+
+@dataclass
+class RestoreState:
+    revision: int = 0
+    containers: dict[str, dict[int, list[tuple[str, int, str]]]] = field(default_factory=dict)
+    container_counts: dict[str, int] = field(default_factory=dict)
+    runtime: dict[str, tuple[bool, str]] = field(default_factory=dict)
+    energy: dict[str, tuple[bool, str, int, float]] = field(default_factory=dict)
+
+    def consume(self, message: list[str]) -> bool:
+        typ = message[0]
+        if typ == "WORLD_RESTORE_BEGIN":
+            self.revision = int(message[2])
+        elif typ == "WORLD_RESTORE_CONTAINER":
+            uid, index, count = message[3], int(message[4]), int(message[5])
+            items: list[tuple[str, int, str]] = []
+            for pos in range(6, len(message), 3):
+                items.append((message[pos], int(message[pos + 1]), message[pos + 2]))
+            self.container_counts[uid] = count
+            self.containers.setdefault(uid, {})[index] = items
+        elif typ == "WORLD_RESTORE_SET":
+            self.runtime[message[3] + "|" + message[4]] = (
+                message[5] == "1", message[6])
+        elif typ == "WORLD_RESTORE_ENERGY":
+            self.energy[message[3] + "|" + message[4]] = (
+                message[5] == "1", message[6], int(message[7]), float(message[8]))
+        return typ == "WORLD_RESTORE_END"
+
+    def container_items(self, uid: str) -> list[tuple[str, int, str]]:
+        chunks = self.containers.get(uid, {})
+        result: list[tuple[str, int, str]] = []
+        for index in range(self.container_counts.get(uid, 0)):
+            result.extend(chunks.get(index, []))
+        return result
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "revision": self.revision,
+            "containers": {
+                uid: [list(item) for item in self.container_items(uid)]
+                for uid in sorted(self.containers)
+            },
+            "runtime": {key: list(value) for key, value in sorted(self.runtime.items())},
+            "energy": {key: list(value) for key, value in sorted(self.energy.items())},
+        }
+
+
+def collect_restore(client: WorldClient, world_id: str, timeout: float = 8.0) -> RestoreState:
+    state = RestoreState()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for index, message in enumerate(client.pending):
+            if message[0].startswith("WORLD_RESTORE_"):
+                client.pending.pop(index)
+                if state.consume(message):
+                    return state
+                break
+        else:
+            incoming = client.connection.read_line(
+                max(0.05, deadline - time.monotonic()))
+            if incoming is not None:
+                if incoming[0] == "WORLD_ERROR":
+                    raise RuntimeError(f"restore failed: {incoming[1:]}")
+                client.pending.append(incoming)
+                continue
+    raise RuntimeError("timed out waiting for WORLD_RESTORE_END")
+
+
+def raw_tcp(port: int) -> socket.socket:
+    sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+    sock.settimeout(5)
+    return sock
+
+
+def upload_base(client: WorldClient, world_id: str, port: int, blob: bytes) -> None:
+    client.send("WORLD_IMPORT_BEGIN", world_id, len(blob), 1)
+    client.send("WORLD_IMPORT_FILE", world_id, "gameinfo.json", len(blob))
+    client.send("WORLD_IMPORT_READY_REQ", world_id)
+    ticket = client.wait_for({"WORLD_IMPORT_READY", "WORLD_ERROR"})
+    if ticket[0] == "WORLD_ERROR":
+        raise RuntimeError(f"import ticket failed: {ticket[1:]}")
+    with raw_tcp(port) as sock:
+        head = f"WORLD_UP_TCP {ticket[2]} {len(blob)}\n".encode()
+        sock.sendall(head)
+        encoded = base64.urlsafe_b64encode(blob).rstrip(b"=").decode()
+        sock.sendall(f"UDATA 0 {encoded}\nUDATA_END\n".encode())
+    done = client.wait_for({"WORLD_IMPORT_DONE", "WORLD_ERROR"})
+    if done[0] == "WORLD_ERROR":
+        raise RuntimeError(f"import failed: {done[1:]}")
+
+
+def download_base(client: WorldClient, world_id: str, port: int) -> bytes:
+    client.send("WORLD_DOWNLOAD_REQ", world_id)
+    files: list[tuple[str, int]] = []
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        message = client.wait_for(
+            {"WORLD_DOWNLOAD_FILE", "WORLD_DOWNLOAD_READY", "WORLD_ERROR"})
+        if message[0] == "WORLD_ERROR":
+            raise RuntimeError(f"download failed: {message[1:]}")
+        if message[0] == "WORLD_DOWNLOAD_FILE":
+            files.append((message[2], int(message[3])))
+            continue
+        token, total, count = message[2], int(message[3]), int(message[4])
+        if len(files) != count:
+            raise RuntimeError("download file list is incomplete")
+        break
+    else:
+        raise RuntimeError("download ticket timed out")
+
+    packed = bytearray()
+    with raw_tcp(port) as sock:
+        sock.sendall(f"WORLD_DOWN_TCP {token}\n".encode())
+        buffer = b""
+        while True:
+            while b"\n" not in buffer:
+                data = sock.recv(65536)
+                if not data:
+                    break
+                buffer += data
+            if b"\n" not in buffer:
+                break
+            line, buffer = buffer.split(b"\n", 1)
+            parts = line.decode().split(" ")
+            if parts[0] == "WDATA_END":
+                break
+            if parts[0] != "WDATA":
+                continue
+            encoded = parts[2]
+            encoded += "=" * (-len(encoded) % 4)
+            packed.extend(base64.urlsafe_b64decode(encoded))
+    if len(packed) != total:
+        raise RuntimeError(f"download size {len(packed)} != {total}")
+    return bytes(packed)
+
+
+def choose_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def start_server(binary: Path, root: Path, port: int, log_path: Path) -> subprocess.Popen[bytes]:
+    log_file = log_path.open("wb")
+    process = subprocess.Popen(
+        [str(binary), "-net", "tcp", "-port", str(port), "-world-root", str(root)],
+        stdin=subprocess.DEVNULL,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    process._test_log = log_file  # type: ignore[attr-defined]
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"server exited early; see {log_path}")
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return process
+        except OSError:
+            time.sleep(0.05)
+    raise RuntimeError("server did not open its port")
+
+
+def stop_server(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is None:
+        process.send_signal(signal.SIGTERM)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+    process._test_log.close()  # type: ignore[attr-defined]
+
+
+def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
+    root = work_dir / "worlds"
+    root.mkdir()
+    server = start_server(binary, root, port, work_dir / "server-1.log")
+    host: WorldClient | None = None
+    guest: WorldClient | None = None
+    try:
+        host = WorldClient(port=port, host="127.0.0.1", name="host",
+                           identity="steam:76561199684220342")
+        guest = WorldClient(port=port, host="127.0.0.1", name="guest",
+                            identity="steam:76561199684220343")
+        host.send("WORLD_CREATE", "Restart World", 4)
+        created = host.wait_for({"WORLD_CREATED", "WORLD_ERROR"})
+        if created[0] == "WORLD_ERROR":
+            raise RuntimeError(f"create failed: {created[1:]}")
+        world_id = created[1]
+        base = b"compressed-base-save-fixture"
+        upload_base(host, world_id, port, base)
+
+        host.send("WORLD_OPEN", world_id)
+        opened = host.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if opened[0] == "WORLD_ERROR" or opened[2] != "ACTIVE":
+            raise RuntimeError(f"open failed: {opened[1:]}")
+        downloaded = download_base(host, world_id, port)
+        if downloaded != base:
+            raise RuntimeError("base save download does not match upload")
+        host.send("WORLD_RESTORE_REQ", world_id)
+        if collect_restore(host, world_id).revision != 0:
+            raise RuntimeError("new world restore revision should be zero")
+
+        guest.send("WORLD_JOIN", world_id)
+        joined = guest.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if joined[0] == "WORLD_ERROR" or joined[2] != "ACTIVE":
+            raise RuntimeError(f"join failed: {joined[1:]}")
+        if int(opened[5]) != host.player_id or int(joined[5]) != host.player_id:
+            raise RuntimeError("runtime host id mismatch")
+
+        host.send("WORLD_SET", "time", "cycle", "42.5")
+        host.send("CONT_SYNC_BEGIN", "restart-gen")
+        host.wait_for({"CONT_SYNC_BEGIN"})
+        host.send("CONT_SYNC", "source", "restart-gen", 0, 1,
+                  "item-a", 42, "")
+        host.wait_for({"CONT_SYNC"})
+        guest.send("CONT_MOVE", "item-a", "destination", 42)
+        time.sleep(0.1)
+        host.send("CONT_SYNC_END", "restart-gen")
+        guest.wait_for({"CONT_MOVE"}, predicate=lambda message: message[1] == str(guest.player_id))
+
+        host.send("ENERGY_SYNC_BEGIN", "energy-gen")
+        host.wait_for({"ENERGY_SYNC_BEGIN"})
+        host.send("ENERGY_SNAPSHOT", "energy-gen", "owner-1", 0, "battery-a", 42, "0.75")
+        guest.send("ENERGY_SET", "owner-1", 0, "battery-b", 43, "0.9")
+        time.sleep(0.1)
+        host.send("ENERGY_SYNC_END", "energy-gen")
+        guest.wait_for({"ENERGY_SET"}, predicate=lambda message: message[1] == str(guest.player_id))
+
+        host.send("WORLD_CLOSE", world_id)
+        host.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
+    finally:
+        if host is not None:
+            host.close()
+        if guest is not None:
+            guest.close()
+        stop_server(server)
+
+    manifest_path = root / world_id / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    if manifest["latest_revision"] != 5 or manifest["checkpoint_revision"] != 5:
+        raise RuntimeError(f"unexpected manifest revisions: {manifest}")
+
+    server = start_server(binary, root, port, work_dir / "server-2.log")
+    reopened: WorldClient | None = None
+    try:
+        reopened = WorldClient(port=port, host="127.0.0.1", name="guest-again",
+                               identity="steam:76561199684220343")
+        reopened.send("WORLD_OPEN", world_id)
+        opened = reopened.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if opened[0] == "WORLD_ERROR":
+            raise RuntimeError(f"reopen failed: {opened[1:]}")
+        reopened.send("WORLD_RESTORE_REQ", world_id)
+        restored = collect_restore(reopened, world_id)
+        expected = {
+            "revision": 5,
+            "containers": {
+                "destination": [["item-a", 42, ""]],
+                "source": [],
+            },
+            "runtime": {"time|cycle": [True, "42.5"]},
+            "energy": {"owner-1|0": [True, "battery-b", 43, 0.9]},
+        }
+        actual = restored.as_dict()
+        if actual != expected:
+            raise RuntimeError(f"restored state mismatch:\nactual={actual}\nexpected={expected}")
+        reopened.send("WORLD_CLOSE", world_id)
+        reopened.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
+        return {
+            "ok": True,
+            "world_id": world_id,
+            "revision": restored.revision,
+            "restored": actual,
+        }
+    finally:
+        if reopened is not None:
+            reopened.close()
+        stop_server(server)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keep", action="store_true")
+    args = parser.parse_args()
+    work_dir = Path(tempfile.mkdtemp(prefix="bzm-world-restart-"))
+    binary = work_dir / "bzm-server"
+    try:
+        subprocess.run(
+            ["go", "build", "-o", str(binary), "./cmd/bzm-server"],
+            cwd=SERVER_DIR, check=True)
+        result = run_scenario(binary, work_dir, choose_port())
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    finally:
+        if args.keep:
+            print(f"kept test directory: {work_dir}", file=sys.stderr)
+        else:
+            shutil.rmtree(work_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
