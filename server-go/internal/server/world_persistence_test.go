@@ -38,6 +38,8 @@ func TestWorldPersistenceRestoresRuntimeAndContainersAfterRestart(t *testing.T) 
 
 	// A guest mutation arrives during the snapshot barrier. It must be
 	// journaled after the snapshot, never before it.
+	f.acquireLease(t, f.member, "lease-source", "container:source")
+	f.acquireLease(t, f.member, "lease-destination", "container:destination")
 	f.server.handleCont(f.member, proto.Message{
 		Type: proto.TypeContMove,
 		Args: []string{"item-a", "destination", "42"},

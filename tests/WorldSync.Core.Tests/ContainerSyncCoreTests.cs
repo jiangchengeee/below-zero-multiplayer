@@ -169,6 +169,25 @@ namespace BelowZeroMultiplayer.WorldSync.Core.Tests
         }
 
         [Fact]
+        public void LeaseReleaseReceiptWaitsBehindQueuedSnapshotMessages()
+        {
+            ContainerSyncOptions options = new ContainerSyncOptions { MaxOutboundPerTick = 1 };
+            Harness h = new Harness(options);
+            for (int i = 0; i < 19; i++) h.Host.World.Put("storage", "item-" + i, i);
+
+            h.Host.Core.RequestPublish(0);
+            h.Host.Core.Tick();                 // CONT_SYNC_BEGIN is sent immediately
+            h.Bus.DeliverOne(h.Host);           // host queues chunks + END
+
+            int sent = 0;
+            h.Host.Core.NotifyTake("item-0", "storage", delegate { sent++; });
+            Assert.Equal(0, sent);
+
+            h.Pump();
+            Assert.Equal(1, sent);
+        }
+
+        [Fact]
         public void RandomInterleavedMovesAndTakesKeepEveryReplicaConverged()
         {
             Harness h = new Harness();

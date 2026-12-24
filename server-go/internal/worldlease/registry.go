@@ -57,7 +57,7 @@ func New() *Registry {
 func (r *Registry) Acquire(
 	entity string, holder identity.ID, kind Kind, ttl time.Duration,
 ) (Lease, error) {
-	if entity == "" || len(entity) > 512 || !holder.Valid() ||
+	if entity == "" || len(entity) > 1024 || !holder.Valid() ||
 		(kind != Transient && kind != Exclusive) || ttl < MinTTL || ttl > MaxTTL {
 		return Lease{}, ErrInvalid
 	}
@@ -132,6 +132,42 @@ func (r *Registry) Release(entity string, holder identity.ID) bool {
 		delete(r.leases, entity)
 	}
 	return true
+}
+
+// ReleaseHolder removes every lease held by one player, for disconnect cleanup.
+func (r *Registry) ReleaseHolder(holder identity.ID) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	removed := 0
+	for entity, active := range r.leases {
+		if _, exists := active[holder]; exists {
+			delete(active, holder)
+			removed++
+		}
+		if len(active) == 0 {
+			delete(r.leases, entity)
+		}
+	}
+	return removed
+}
+
+// ReleaseScope clears every lease under an ownership prefix such as one world
+// ID. Runtime shutdown uses it so no stale lease survives into the next epoch.
+func (r *Registry) ReleaseScope(prefix string) int {
+	if prefix == "" {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	removed := 0
+	for entity, active := range r.leases {
+		if len(entity) < len(prefix) || entity[:len(prefix)] != prefix {
+			continue
+		}
+		removed += len(active)
+		delete(r.leases, entity)
+	}
+	return removed
 }
 
 func (r *Registry) Prune() int {

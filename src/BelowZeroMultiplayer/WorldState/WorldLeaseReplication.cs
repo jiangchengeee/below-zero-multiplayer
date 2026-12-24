@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+
+namespace BelowZeroMultiplayer.WorldState
+{
+    /// <summary>
+    /// Serializes World mutations behind short server leases. A mutation is not
+    /// sent until the server grants its entity lease; denial triggers a fresh
+    /// materialized restore instead of trying to undo an already-sent action.
+    /// </summary>
+    internal sealed class WorldLeaseReplication
+    {
+        private const string Acquire = "LEASE_ACQUIRE";
+        private const string Release = "LEASE_RELEASE";
+        private const string Granted = "LEASE_GRANTED";
+        private const string Denied = "LEASE_DENIED";
+        private const string Transient = "transient";
+        private const int LeaseTtlMs = 3000;
+        private const double RequestTimeout = 5.0;
+
+        private sealed class Mutation
+        {
+            public string Entity;
+            public Action<Action> Send;
+        }
+
+        private sealed class Request
+        {
+            public Mutation Mutation;
+            public double Deadline;
+        }
+
+        private readonly Plugin _plugin;
+        private readonly Dictionary<string, Queue<Mutation>> _queues =
+            new Dictionary<string, Queue<Mutation>>(StringComparer.Ordinal);
+        private readonly HashSet<string> _inFlight =
+            new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Request> _requests =
+            new Dictionary<string, Request>(StringComparer.Ordinal);
+        private long _sequence;
+        private bool _paused;
+
+        public WorldLeaseReplication(Plugin plugin)
+        {
+            _plugin = plugin;
+        }
+
+        public void QueueMutation(string entity, Action<Action> send)
+        {
+            if (send == null || string.IsNullOrEmpty(entity)) return;
+            if (!_plugin.IsPersistentWorldSession)
+            {
+                // Legacy rooms have no durable conflict domain.
+                send(delegate { });
+                return;
+            }
+
+            Queue<Mutation> queue;
+            if (!_queues.TryGetValue(entity, out queue))
+            {
+                queue = new Queue<Mutation>();
+                _queues[entity] = queue;
+            }
+            queue.Enqueue(new Mutation { Entity = entity, Send = send });
+            if (!_plugin.IsWorldRestoreReady)
+            {
+                _paused = true;
+                return;
+            }
+            StartNext(entity);
+        }
+
+        public void Update()
+        {
+            if (_plugin.IsPersistentWorldSession && _paused
+                && _plugin.IsWorldRestoreReady)
+            {
+                _paused = false;
+                List<string> entities = new List<string>(_queues.Keys);
+                for (int i = 0; i < entities.Count; i++) StartNext(entities[i]);
+            }
+
+            if (_requests.Count == 0) return;
+            string expired = null;
+            foreach (KeyValuePair<string, Request> pair in _requests)
+            {
+                if (pair.Value.Deadline > Time.unscaledTime) continue;
+                expired = pair.Key;
+                break;
+            }
+            if (expired == null) return;
+
+            Request request = _requests[expired];
+            string entity = request.Mutation.Entity;
+            ResetSession();
+            Plugin.Log.LogWarning("BZM-LEASE 超时，重新同步世界: " + entity);
+            _plugin.RequestMaterializedWorldResync();
+        }
+
+        public bool HandleNetworkMessage(NetMessage msg)
+        {
+            if (msg.Type == Granted) return OnGranted(msg);
+            if (msg.Type == Denied)
+            {
+                OnDenied(msg);
+                return true;
+            }
+            return false;
+        }
+
+        public void ResetSession()
+        {
+            _queues.Clear();
+            _inFlight.Clear();
+            _requests.Clear();
+            _paused = false;
+        }
+
+        private bool OnGranted(NetMessage msg)
+        {
+            Request request;
+            if (!_requests.TryGetValue(msg.Arg(0), out request))
+                return true;
+            _requests.Remove(msg.Arg(0));
+            string entity = msg.Arg(1);
+            if (!string.Equals(entity, request.Mutation.Entity, StringComparison.Ordinal))
+            {
+                ResetSession();
+                _plugin.RequestMaterializedWorldResync();
+                return true;
+            }
+
+            _inFlight.Remove(entity);
+            Queue<Mutation> queue;
+            if (_queues.TryGetValue(entity, out queue) && queue.Count > 0
+                && ReferenceEquals(queue.Peek(), request.Mutation))
+            {
+                queue.Dequeue();
+                if (queue.Count == 0) _queues.Remove(entity);
+            }
+
+            try
+            {
+                bool released = false;
+                Action release = delegate
+                {
+                    if (released) return;
+                    released = true;
+                    // Mutation and release are sent in order on the reliable
+                    // lane. A delayed Core outbound queue invokes this only
+                    // after the mutation actually reached the network sink.
+                    _plugin.SendWorldState(Release, entity);
+                    StartNext(entity);
+                };
+                request.Mutation.Send(release);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM-LEASE mutation 执行失败: " + e.Message);
+                ResetSession();
+                _plugin.RequestMaterializedWorldResync();
+                return true;
+            }
+            return true;
+        }
+
+        private void OnDenied(NetMessage msg)
+        {
+            string requestId = msg.Arg(0);
+            if (requestId == "mutation")
+            {
+                Plugin.Log.LogWarning("BZM-LEASE mutation 被拒绝: " + msg.Arg(1)
+                    + " code=" + msg.Arg(2) + " → 重新同步");
+                _plugin.RequestMaterializedWorldResync();
+                return;
+            }
+
+            Request request;
+            if (!_requests.TryGetValue(requestId, out request)) return;
+            string entity = request.Mutation.Entity;
+            _requests.Remove(requestId);
+            _inFlight.Remove(entity);
+            Queue<Mutation> discarded;
+            if (_queues.TryGetValue(entity, out discarded))
+            {
+                // Local Unity has already applied every queued action. One
+                // materialized restore rolls all of them back coherently.
+                _queues.Remove(entity);
+            }
+            Plugin.Log.LogWarning("BZM-LEASE 被拒绝: " + entity
+                + " code=" + msg.Arg(2) + " → 重新同步");
+            _plugin.RequestMaterializedWorldResync();
+        }
+
+        private void StartNext(string entity)
+        {
+            if (_inFlight.Contains(entity) || !_plugin.IsWorldRestoreReady) return;
+            Queue<Mutation> queue;
+            if (!_queues.TryGetValue(entity, out queue) || queue.Count == 0)
+            {
+                _queues.Remove(entity);
+                return;
+            }
+            Mutation mutation = queue.Peek();
+            string requestId = Plugin.Clock.ElapsedMilliseconds
+                .ToString(CultureInfo.InvariantCulture)
+                + "-" + (++_sequence).ToString(CultureInfo.InvariantCulture);
+            _inFlight.Add(entity);
+            _requests[requestId] = new Request
+            {
+                Mutation = mutation,
+                Deadline = Time.unscaledTime + RequestTimeout,
+            };
+            _plugin.SendWorldState(Acquire, requestId, entity, Transient,
+                LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+}

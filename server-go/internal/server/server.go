@@ -32,6 +32,7 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldlease"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
 )
@@ -94,12 +95,13 @@ type Server struct {
 	worldDownloads   map[string]*worldDownloadTicket
 	worldRuntime     *worldRuntime
 	worldPersistence *worldPersistence
+	worldLeases      *worldlease.Registry
 }
 
 func (s *Server) SetWorldManager(manager *worldmanager.Manager) {
 	s.worlds = manager
 	if manager != nil {
-		s.worldPersistence = newWorldPersistence(manager)
+		s.worldPersistence = newWorldPersistence(manager, s.worldLeases)
 	} else {
 		s.worldPersistence = nil
 	}
@@ -116,6 +118,7 @@ func New(verbose bool) *Server {
 		energySyncs:    make(map[string]*containerSyncState),
 		worldImports:   make(map[string]*worldImportState),
 		worldDownloads: make(map[string]*worldDownloadTicket),
+		worldLeases:    worldlease.New(),
 	}
 	srv.worldRuntime = newWorldRuntime(srv.reg)
 	return srv
@@ -432,6 +435,12 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldDownloadRequest(c, msg)
 	case proto.TypeWorldRestoreReq:
 		s.handleWorldRestoreRequest(c, msg)
+	case proto.TypeLeaseAcquire:
+		s.handleLeaseAcquire(c, msg)
+	case proto.TypeLeaseRenew:
+		s.handleLeaseRenew(c, msg)
+	case proto.TypeLeaseRelease:
+		s.handleLeaseRelease(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -705,6 +714,25 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 		if len(state.buffered) >= maxBufferedContainerMessages {
 			s.abortContainerSync(c.Room, state)
 		} else {
+			if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+				actor, ok := persistentIdentity(c)
+				if !ok {
+					s.worldError(c, "sync", "identity_required")
+					return
+				}
+				if err := s.worldPersistence.authorizeContainerMutation(
+					c.Room.ID, actor, msg,
+				); err != nil {
+					if errors.Is(err, worldlease.ErrNoLease) ||
+						errors.Is(err, worldlease.ErrBusy) {
+						c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
+							"container:"+msg.Arg(1), leaseErrorCode(err)))
+					} else {
+						s.worldError(c, "sync", "state_write_failed")
+					}
+					return
+				}
+			}
 			state.buffered = append(state.buffered, out)
 			state.worldMutations = append(state.worldMutations, bufferedContainerMutation{
 				Client: c,
@@ -723,6 +751,11 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 		}
 		if err := s.worldPersistence.applyContainerMutation(c.Room.ID, actor, msg); err != nil {
 			log.Printf("[世界] 容器增量写入失败 room=%s: %v", c.Room.ID, err)
+			if errors.Is(err, worldlease.ErrNoLease) || errors.Is(err, worldlease.ErrBusy) {
+				c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
+					"container:"+msg.Arg(1), leaseErrorCode(err)))
+				return
+			}
 			s.worldError(c, "sync", "state_write_failed")
 			return
 		}
@@ -1619,9 +1652,8 @@ func (s *Server) handleBase(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-		actor, ok := persistentIdentity(c)
+		actor, ok := s.requireLease(c, "base:"+msg.Arg(0))
 		if !ok {
-			s.worldError(c, "sync", "identity_required")
 			return
 		}
 		if err := s.worldPersistence.applyBase(c.Room.ID, actor, true, msg.Args); err != nil {
@@ -1643,7 +1675,7 @@ func (s *Server) handleBaseGone(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-		actor, ok := persistentIdentity(c)
+		actor, ok := s.requireLease(c, "base:"+msg.Arg(0))
 		if !ok {
 			return
 		}
@@ -1676,7 +1708,7 @@ func (s *Server) handleGhost(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-		actor, ok := persistentIdentity(c)
+		actor, ok := s.requireLease(c, "ghost:"+msg.Arg(0))
 		if !ok {
 			return
 		}
@@ -1699,7 +1731,7 @@ func (s *Server) handleGhostGone(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-		actor, ok := persistentIdentity(c)
+		actor, ok := s.requireLease(c, "ghost:"+msg.Arg(0))
 		if !ok {
 			return
 		}
@@ -2068,6 +2100,11 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 		return
 	}
 	worldBacked := s.worldRuntime.isManaged(r.ID)
+	if worldBacked {
+		if actor, err := identity.Parse(c.PersistentID); err == nil {
+			s.worldLeases.ReleaseHolder(actor)
+		}
+	}
 
 	wasHost, _ := r.RemoveMember(c.PlayerID)
 	c.Room = nil

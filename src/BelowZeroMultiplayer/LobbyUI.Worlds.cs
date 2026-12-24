@@ -501,6 +501,16 @@ namespace BelowZeroMultiplayer
             return true;
         }
 
+        public void RequestWorldResync()
+        {
+            if (!IsInWorldSession || Sender == null) return;
+            Plugin.ResetWorldAnnounce();
+            _pendingWorldRestoreID = _worldSessionId;
+            _worldRestoreRevision = 0;
+            _hint.text = Loc.T("世界状态发生冲突，正在重新同步…",
+                "World state changed concurrently; resynchronizing…");
+        }
+
         private void StartWorldUpload(string slot)
         {
             List<string> paths; List<int> sizes; byte[] blob;

@@ -25,7 +25,7 @@
 细节参考 docs/10 + KCP 规则（见 CHANGELOG 引用的那条提示词）。
 
 **D-05 权威模型演进：房主权威（docs/11）→ 分散玩家/空间分区（docs/12）→ 服务器持久世界（docs/13-15）**
-现在代码走的是持久世界：WorldRecord/状态机/revision、worldstore、worlddelta、worldlease（已完成核心未接协议）、
+现在代码走的是持久世界：WorldRecord/状态机/revision、worldstore、worlddelta、worldlease（容器/基地/半成品已接协议）、
 World UI、持久 Session、重启 e2e。
 
 **D-06 位置/动画 30Hz，插值缓冲 66ms**
@@ -93,9 +93,14 @@ ANIM 节流也 0.033s。
 **D-21 租约采用“先申请、后 mutation、操作后释放”，不在本地事件后假装回滚**
 背景：游戏 Harmony 事件发生时本地物品已经变化；若先广播再发现租约冲突，只能靠复杂撤销，容易分叉。
 决定：`worldlease` 是 Session 内存态，不进 journal；目标流程是客户端 mutation 先排队申请短 Transient/Exclusive lease，收到 `LEASE_GRANTED` 才发送动作，发送后释放；`LEASE_DENIED` 时请求 materialized delta 重新对齐。容器先接，再接基地/半成品。
-后果：租约冲突在写入前被拒绝；延迟增加一个 RTT。当前状态截至 `0bf7d96` 只有核心单测，协议和客户端队列尚未完成，不能写“已实现”。
+后果：租约冲突在写入前被拒绝；延迟增加一个 RTT。实现时补充两个关键顺序：服务器在 mutation 到达 snapshot barrier 前授权（P-57），客户端等 Core 真正发送后才 release（P-58）。当前容器/基地/半成品已接；纯电量数组和世界全局状态仍按各自权威规则，不经过普通实体 lease。
 
 **D-22 持久化按职责拆包，不把领域逻辑继续塞进 `server.go`**
 背景：早期 `server.go` 同时承担连接、房间、广播和协议，持久世界如果继续平铺会迅速变成巨石。
 决定：`worldstore` 只负责不可变 base/manifest；`worlddelta` 只负责版本化 materialized entity、journal/checkpoint；`server/world_persistence.go` 负责 Session 生命周期与恢复编排；容器、电池、基地/半成品分别放 `world_persistence_*` adapter；通用租约独立为 `worldlease`。
 后果：`server.go` 只做协议路由和调用边界；新增领域写自己的 reducer/adapter/测试，不直接操作 journal 文件。跨层状态变化必须沿一个明确调用链，不能各 handler 各自补 setter。
+
+**D-23 租约只负责串行编辑，不保证领域状态单调；冲突合并仍需 reducer**
+背景：基地和 GHOST 都由多个客户端发完整快照。lease 能阻止同一时刻并行写，但无法阻止后一个已授权快照比已落盘状态更旧（P-59）。
+决定：每种实体 reducer 明确自己的合并规则。容器按操作顺序/完整容器 snapshot；GHOST progress 取 max；BASE 暂时完整对象 last-write-wins；删除标记单独处理。不能因为加了 lease 就假设 last-write-wins 正确。
+后果：未来实体级基地 delta 需要显式 merge/冲突规则和测试；新增 lease 保护的领域也必须先定义“旧状态包到达时怎么办”。

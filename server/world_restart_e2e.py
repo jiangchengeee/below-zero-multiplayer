@@ -36,6 +36,7 @@ class WorldClient:
         self.identity = identity
         self.connection = ProtocolConnection(host, port)
         self.pending: list[list[str]] = []
+        self.lease_sequence = 0
         self.send("HELLO", name, identity)
         welcome = self.wait_for({"WELCOME"})
         self.player_id = int(welcome[1])
@@ -66,6 +67,22 @@ class WorldClient:
 
     def close(self) -> None:
         self.connection.close()
+
+    def acquire_lease(self, entity: str, expect_granted: bool = True) -> list[str]:
+        self.lease_sequence += 1
+        request_id = f"{self.name}-{self.lease_sequence}"
+        self.send("LEASE_ACQUIRE", request_id, entity, "transient", 3000)
+        response = self.wait_for(
+            {"LEASE_GRANTED", "LEASE_DENIED"},
+            predicate=lambda message: message[1] == request_id,
+        )
+        granted = response[0] == "LEASE_GRANTED"
+        if granted != expect_granted:
+            raise RuntimeError(f"lease {entity}: {response}")
+        return response
+
+    def release_lease(self, entity: str) -> None:
+        self.send("LEASE_RELEASE", entity)
 
 
 @dataclass
@@ -293,13 +310,23 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         if int(opened[5]) != host.player_id or int(joined[5]) != host.player_id:
             raise RuntimeError("runtime host id mismatch")
 
+        host.acquire_lease("container:contended")
+        denied = guest.acquire_lease("container:contended", expect_granted=False)
+        if denied[3] != "busy":
+            raise RuntimeError(f"unexpected lease denial: {denied}")
+        host.release_lease("container:contended")
+
         host.send("WORLD_SET", "time", "cycle", "42.5")
         host.send("CONT_SYNC_BEGIN", "restart-gen")
         host.wait_for({"CONT_SYNC_BEGIN"})
         host.send("CONT_SYNC", "source", "restart-gen", 0, 1,
                   "item-a", 42, "")
         host.wait_for({"CONT_SYNC"})
+        guest.acquire_lease("container:source")
+        guest.acquire_lease("container:destination")
         guest.send("CONT_MOVE", "item-a", "destination", 42)
+        guest.release_lease("container:source")
+        guest.release_lease("container:destination")
         time.sleep(0.1)
         host.send("CONT_SYNC_END", "restart-gen")
         guest.wait_for({"CONT_MOVE"}, predicate=lambda message: message[1] == str(guest.player_id))
@@ -313,18 +340,26 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         guest.wait_for({"ENERGY_SET"}, predicate=lambda message: message[1] == str(guest.player_id))
 
         base_data = base64.b64encode(b"protobuf-base-fixture").decode()
+        host.acquire_lease("base:base-a")
         host.send("BASE", "base-a", 1, 2, 3, 0, 0, 0, 1, base_data)
+        host.release_lease("base:base-a")
+        host.acquire_lease("base:base-b")
         host.send("BASE", "base-b", 4, 5, 6, 0, 0, 0, 1, base_data)
         host.send("BASEGONE", "base-b")
+        host.release_lease("base:base-b")
         ghost_args = [
             "ghost-a", 42, "0.5", "10", "20", "30",
             "0", "0", "0", "1", "", "Z2hvc3QtYQ==", "Z2hvc3QtYmFzZQ==",
         ]
+        host.acquire_lease("ghost:ghost-a")
         host.send("GHOST", *ghost_args)
+        host.release_lease("ghost:ghost-a")
         second_ghost = list(ghost_args)
         second_ghost[0] = "ghost-b"
+        host.acquire_lease("ghost:ghost-b")
         host.send("GHOST", *second_ghost)
         host.send("GHOSTGONE", "ghost-b")
+        host.release_lease("ghost:ghost-b")
         time.sleep(0.1)
 
         host.send("WORLD_CLOSE", world_id)

@@ -280,7 +280,8 @@ namespace BelowZeroMultiplayer
         {
             _instance = this;
             Log = Logger;
-            _containerReplication = new ContainerReplication(this);
+            _worldLeaseReplication = new WorldLeaseReplication(this);
+            _containerReplication = new ContainerReplication(this, _worldLeaseReplication);
             _energyReplication = new EnergyReplication(this);
             _worldRuntimeReplication = new WorldRuntimeReplication(this);
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
@@ -854,6 +855,8 @@ namespace BelowZeroMultiplayer
                 _instance._worldRestoreReady = false;
                 if (_instance._containerReplication != null)
                     _instance._containerReplication.ResetSession();
+                if (_instance._worldLeaseReplication != null)
+                    _instance._worldLeaseReplication.ResetSession();
                 if (_instance._energyReplication != null)
                     _instance._energyReplication.ResetSession();
                 if (_instance._worldRuntimeReplication != null)
@@ -866,6 +869,10 @@ namespace BelowZeroMultiplayer
             if (_instance == null || _instance._ui == null) return;
             if (!_instance._ui.IsInWorldSession || _instance._ui.WorldSessionId != worldId)
                 return;
+            // Restore overwrote local objects, so mutations observed while the
+            // resync was in flight no longer describe the restored state.
+            if (_instance._worldLeaseReplication != null)
+                _instance._worldLeaseReplication.ResetSession();
             _instance._worldRestoreReady = true;
             _instance._inWorldAnnounced = false;
         }
@@ -1271,6 +1278,7 @@ namespace BelowZeroMultiplayer
             TryShowUiPreview();
             PumpNetwork();
             _containerReplication.Update();
+            _worldLeaseReplication.Update();
             _energyReplication.Update();
             _worldRuntimeReplication.Update();
             if (_worldStateTestDriver != null) _worldStateTestDriver.Tick();
@@ -1296,7 +1304,15 @@ namespace BelowZeroMultiplayer
             while (BaseGoneQueue.TryDequeue(out goneKey))
             {
                 _baseLast.Remove(goneKey);
-                if (_net != null) _net.Send("BASEGONE", goneKey);
+                if (_net != null)
+                {
+                    string key = goneKey;
+                    _worldLeaseReplication.QueueMutation("base:" + key, release =>
+                    {
+                        _net.Send("BASEGONE", key);
+                        release();
+                    });
+                }
                 Log.LogInfo("BZM-BASE 拆掉了 → 发送 BASEGONE key=" + goneKey);
             }
 
@@ -1963,6 +1979,10 @@ namespace BelowZeroMultiplayer
                             }
                         }
                         break;
+                    case "LEASE_GRANTED":
+                    case "LEASE_DENIED":
+                        _worldLeaseReplication.HandleNetworkMessage(msg);
+                        break;
                     case "BASE":
                         OnBase(msg);
                         break;
@@ -1998,6 +2018,7 @@ namespace BelowZeroMultiplayer
                         // 如果是重连（之前还在房间里）→ 服务器已经把咱们当新人了 →
                         // 清掉本地残留的房间状态，不然 Ctrl+R 打开的是早就没了的旧房间。
                         _containerReplication.ResetSession();
+                        _worldLeaseReplication.ResetSession();
                         if (_ui != null && _ui.HasActiveSession)
                         {
                             _ui.OnReconnected();
@@ -3017,15 +3038,19 @@ namespace BelowZeroMultiplayer
         {
             Vector3 p = b.transform.position;
             Quaternion q = b.transform.rotation;
-            _net.Send("BASE", key,
-                p.x.ToString("R", CultureInfo.InvariantCulture),
-                p.y.ToString("R", CultureInfo.InvariantCulture),
-                p.z.ToString("R", CultureInfo.InvariantCulture),
-                q.x.ToString("R", CultureInfo.InvariantCulture),
-                q.y.ToString("R", CultureInfo.InvariantCulture),
-                q.z.ToString("R", CultureInfo.InvariantCulture),
-                q.w.ToString("R", CultureInfo.InvariantCulture),
-                Convert.ToBase64String(data));
+            string px = p.x.ToString("R", CultureInfo.InvariantCulture);
+            string py = p.y.ToString("R", CultureInfo.InvariantCulture);
+            string pz = p.z.ToString("R", CultureInfo.InvariantCulture);
+            string qx = q.x.ToString("R", CultureInfo.InvariantCulture);
+            string qy = q.y.ToString("R", CultureInfo.InvariantCulture);
+            string qz = q.z.ToString("R", CultureInfo.InvariantCulture);
+            string qw = q.w.ToString("R", CultureInfo.InvariantCulture);
+            string encoded = Convert.ToBase64String(data);
+            _worldLeaseReplication.QueueMutation("base:" + key, release =>
+            {
+                _net.Send("BASE", key, px, py, pz, qx, qy, qz, qw, encoded);
+                release();
+            });
         }
 
         private Base CreateBaseFromPrefab(string key, Vector3 pos, Quaternion rot)
@@ -3303,7 +3328,11 @@ namespace BelowZeroMultiplayer
 
                 // 每次都发：服务器每个连接的发送队列是「满了就丢」（drop），
                 // 一个 GHOST 丢了对面就永远看不到；每 2 秒重发一次兜底。
-                _net.Send("GHOST", args);
+                _worldLeaseReplication.QueueMutation("ghost:" + key, release =>
+                {
+                    _net.Send("GHOST", args);
+                    release();
+                });
                 if (changed)
                 {
                     Log.LogInfo("BZM-GHOST 发送 key=" + key + " tt=" + cb.techType + " amt="
@@ -3327,7 +3356,12 @@ namespace BelowZeroMultiplayer
                     for (int i = 0; i < gone.Count; i++)
                     {
                         _ghostLastArgs.Remove(gone[i]);
-                        _net.Send("GHOSTGONE", gone[i]);
+                        string key = gone[i];
+                        _worldLeaseReplication.QueueMutation("ghost:" + key, release =>
+                        {
+                            _net.Send("GHOSTGONE", key);
+                            release();
+                        });
                         Log.LogInfo("BZM-GHOST 消失 → 发送 GHOSTGONE key=" + gone[i]);
                     }
                 }

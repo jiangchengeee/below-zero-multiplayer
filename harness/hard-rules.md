@@ -93,3 +93,8 @@ KCP 传大文件前先量基准（ssh、UDP bench）——这条线路 UDP 被 Q
 handler 单测只能证明内存分支；提交前必须跑
 `python3 server/world_restart_e2e.py`，它会真实启动、杀进程、重启 Go，并核对 manifest、checkpoint、
 revision 与恢复结果。容器/电池/基地/半成品恢复变化还要同步扩充该脚本（P-50/P-52/P-53）。
+
+**R-29 租约按网络真实顺序生效，不按业务函数返回时间猜。**
+服务端在 mutation **到达时**授权，快照屏障中的已授权动作标记为 authorized，不能在延迟提交时重新要求租约（P-57）。
+客户端必须等 mutation 真正交给可靠发送 sink 后才发 `LEASE_RELEASE`；Core 有 outbound 队列时用发送 receipt（P-58）。
+拒绝/超时后不再尝试逆运算，统一清队列并重新请求 materialized delta。

@@ -12,6 +12,7 @@ namespace BelowZeroMultiplayer
         private ContainerReplication _containerReplication;
         private EnergyReplication _energyReplication;
         private WorldRuntimeReplication _worldRuntimeReplication;
+        private WorldLeaseReplication _worldLeaseReplication;
         private WorldStateTestDriver _worldStateTestDriver;
 
         internal bool CanSendWorldState
@@ -44,6 +45,19 @@ namespace BelowZeroMultiplayer
         internal int NetworkPlayerId
         {
             get { return _net != null ? _net.PlayerId : 0; }
+        }
+
+        internal bool IsPersistentWorldSession
+        {
+            get { return _ui != null && _ui.IsInWorldSession; }
+        }
+
+        internal bool IsWorldRestoreReady { get { return _worldRestoreReady; } }
+
+        internal void RequestMaterializedWorldResync()
+        {
+            if (_ui != null && _ui.IsInWorldSession)
+                _ui.RequestWorldResync();
         }
 
         internal bool IsWorldReadyForTest

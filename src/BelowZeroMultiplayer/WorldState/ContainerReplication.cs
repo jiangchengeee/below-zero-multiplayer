@@ -11,11 +11,13 @@ namespace BelowZeroMultiplayer.WorldState
     {
         private readonly UnityContainerWorld _world;
         private readonly ContainerSyncCore _core;
+        private readonly WorldLeaseReplication _leases;
         private readonly PluginWorldSyncLog _log;
 
-        public ContainerReplication(Plugin plugin)
+        public ContainerReplication(Plugin plugin, WorldLeaseReplication leases)
         {
             _world = new UnityContainerWorld(plugin);
+            _leases = leases;
             _log = new PluginWorldSyncLog("BZM-WORLD", "world");
             _core = new ContainerSyncCore(
                 new ContainerSyncOptions(),
@@ -33,7 +35,9 @@ namespace BelowZeroMultiplayer.WorldState
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(container);
             if (_world.RequireIds(itemUid, containerUid, item.item, "add"))
-                _core.NotifyMove(itemUid, containerUid, (int)item.item.GetTechType());
+                _leases.QueueMutation("container:" + containerUid, release =>
+                    _core.NotifyMove(itemUid, containerUid,
+                        (int)item.item.GetTechType(), release));
         }
 
         public void NotifyItemsContainerRemoved(ItemsContainer container, InventoryItem item)
@@ -44,7 +48,8 @@ namespace BelowZeroMultiplayer.WorldState
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(container);
             if (_world.RequireIds(itemUid, containerUid, item.item, "remove"))
-                _core.NotifyTake(itemUid, containerUid);
+                _leases.QueueMutation("container:" + containerUid, release =>
+                    _core.NotifyTake(itemUid, containerUid, release));
         }
 
         public void NotifyEquipmentAdded(Equipment equipment, string slot, InventoryItem item)
@@ -55,7 +60,9 @@ namespace BelowZeroMultiplayer.WorldState
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(equipment);
             if (_world.RequireIds(itemUid, containerUid, item.item, "equip"))
-                _core.NotifyEquip(itemUid, containerUid, (int)item.item.GetTechType(), slot);
+                _leases.QueueMutation("container:" + containerUid, release =>
+                    _core.NotifyEquip(itemUid, containerUid,
+                        (int)item.item.GetTechType(), slot, release));
         }
 
         public void NotifyEquipmentRemoved(Equipment equipment, string slot, InventoryItem item)
@@ -66,7 +73,8 @@ namespace BelowZeroMultiplayer.WorldState
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(equipment);
             if (_world.RequireIds(itemUid, containerUid, item.item, "unequip"))
-                _core.NotifyUnequip(itemUid, containerUid, slot);
+                _leases.QueueMutation("container:" + containerUid, release =>
+                    _core.NotifyUnequip(itemUid, containerUid, slot, release));
         }
 
         public void RequestPublish(float delaySeconds) { _core.RequestPublish(delaySeconds); }

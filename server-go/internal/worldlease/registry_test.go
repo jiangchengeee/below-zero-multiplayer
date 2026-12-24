@@ -88,3 +88,40 @@ func TestConcurrentAcquireHasSingleExclusiveWinner(t *testing.T) {
 		t.Fatalf("exclusive winners = %d", winners)
 	}
 }
+
+func TestReleaseHolderClearsAllEntities(t *testing.T) {
+	registry := New()
+	holder := leaseActor(t, "release-holder")
+	if _, err := registry.Acquire("one", holder, Transient, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Acquire("two", holder, Exclusive, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if removed := registry.ReleaseHolder(holder); removed != 2 {
+		t.Fatalf("removed = %d", removed)
+	}
+	if len(registry.List()) != 0 {
+		t.Fatal("leases remained after holder release")
+	}
+}
+
+func TestReleaseScopeDoesNotTouchOtherWorlds(t *testing.T) {
+	registry := New()
+	holder := leaseActor(t, "scope")
+	if _, err := registry.Acquire("world-a\x00container:one", holder,
+		Transient, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Acquire("world-b\x00container:one", holder,
+		Transient, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if removed := registry.ReleaseScope("world-a\x00"); removed != 1 {
+		t.Fatalf("removed = %d", removed)
+	}
+	leases := registry.List()
+	if len(leases) != 1 || leases[0].Entity != "world-b\x00container:one" {
+		t.Fatalf("leases after scope release = %#v", leases)
+	}
+}

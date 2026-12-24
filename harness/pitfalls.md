@@ -228,3 +228,30 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 创建前记录 `SaveFiles.ListSlots()` 基线；每 0.5 秒找新增且含完整 `gameinfo.json` 的槽，连续稳定 1 秒后自动上传；`WORLD_IMPORT_DONE` 后发 `WORLD_OPEN` 并用 `_adoptCurrentGameWorldID` 接管当前游戏，不重新读盘。
 - **依据**: `src/BelowZeroMultiplayer/LobbyUI.Worlds.cs:TickNewGameWorldUpload/FinishWorldImport`；`33e4cec`。
 - **验证**: 编译通过；真实 Unity 新游戏首存仍需纳入双游戏验收，不能只靠协议重启脚本。
+
+**P-57 租约在 mutation 发出时就释放，但服务器把它放在快照屏障后才检查 → 合法写入被误拒** — ✅ 实现期修正
+
+- 日期: 2026-12-24
+- 模块: 租约 / 容器快照屏障
+- **症状/风险**: 客户端 `LEASE_GRANTED → CONT_MOVE → LEASE_RELEASE` 顺序合法；服务器因 `CONT_SYNC_BEGIN` 正开着，把 `CONT_MOVE` 暂存到 `CONT_SYNC_END` 后才持久化。若此时才 `Authorize`，租约已经按约定释放，mutation 被拒而两边分叉。
+- **修法**: 授权属于 **mutation 到达边界**，不是延迟提交边界。屏障分支在入队前校验 lease；已授权的 buffered mutation 带 `checkLease=false` 进入 snapshot 后的持久化阶段。释放只表示“不再提交新动作”，不撤销服务器已接收的 ordered transition。
+- **依据**: `server-go/internal/server/server.go:handleCont`；`world_persistence.go:authorizeContainerMutation/applyContainerMutationLocked`；`world_restart_e2e.py` 在屏障中持 lease 提交 move。
+- **验证**: Go 租约/屏障测试 + 真实进程 E2E revision 11。
+
+**P-58 服务端批准了，客户端却先发 `LEASE_RELEASE`、后发被 outbound 队列延迟的 mutation** — ✅ 实现期修正
+
+- 日期: 2026-12-24
+- 模块: 客户端 / `ContainerSyncCore` / 租约
+- **症状/风险**: `ContainerSyncCore.Send()` 在快照分块还没发完时会把新 delta 排入 `_outbound`，并不立即进网络；租约回调若只看 `NotifyMove()` 返回就释放，线上顺序会变成 `RELEASE → CONT_MOVE`，服务器拒绝。
+- **修法**: Core 的 `NotifyMove/Take/Equip/Unequip` 增加可选的 `Action sent`；立即发送时同步回调，排队时由 `FlushOutbound` 在 `_sink.SendReliable` 返回后回调。`WorldLeaseReplication` 只有收到这个 receipt 才发送 `LEASE_RELEASE`。
+- **依据**: `src/WorldSync.Core/ContainerSyncCore.cs:Send/FlushOutbound`；`PluginWorldStateBridge` 调用链；Core 测试 `LeaseReleaseReceiptWaitsBehindQueuedSnapshotMessages`。
+- **验证**: `dotnet test` 18/18；重启用协议脚本实际走 lease grant/mutation/release。
+
+**P-59 基地/半成品改成并发写入后，旧 GHOST 进度包会把服务器状态回滚** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: 持久化 reducer / 基地建造
+- **症状/风险**: 建造双方原本每 2 秒都发完整 GHOST，客户端用 `max(progress)` 防回退；服务器 `applyGhost` 若按 last-write-wins 落 journal，较旧的低进度后到会把 materialized state 降低，重启恢复时进度倒退。
+- **修法**: `worldPersistence` 内存维护 build artifact materialized map；GHOST 的 present 快照只接受 progress 新最大值，低进度不产生 revision；完成/拆除标记仍正常落盘。基地完整对象暂时仍是顺序 last-write-wins，需后续实体级 delta。
+- **依据**: `world_persistence.go:artifacts`；`world_persistence_base.go:ghostProgress/applyBuildArtifact`。
+- **验证**: `TestGhostPersistenceKeepsHighestProgress` 断言 0.8 后到达的 0.5 不增加 revision；lease grant E2E 仍恢复 `ghost-a=0.5`、`ghost-b=removed`。

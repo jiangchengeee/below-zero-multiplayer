@@ -60,6 +60,14 @@ func (p *worldPersistence) applyBuildArtifact(
 	if state == nil || len(args) == 0 || len(args[0]) == 0 || len(args[0]) > 128 {
 		return nil
 	}
+	entity := prefix + args[0]
+	current := state.artifacts[entity]
+	if prefix == "ghost:" && present && current.Present &&
+		ghostProgress(args) <= ghostProgress(current.Args) {
+		// Both builders send monotonic progress snapshots. Persist only a new
+		// maximum so a slightly older packet cannot roll the world back.
+		return nil
+	}
 	payload := persistedBase{Present: present}
 	if present {
 		payload.Args = append([]string(nil), args...)
@@ -80,15 +88,27 @@ func (p *worldPersistence) applyBuildArtifact(
 	result, err := state.store.Apply(
 		state.nextActionID(strings.TrimSuffix(prefix, ":")), actor, state.epoch,
 		[]worlddelta.Change{{
-			Entity: prefix + args[0], Kind: kind, Payload: encoded,
+			Entity: entity, Kind: kind, Payload: encoded,
 		}},
 	)
 	if err != nil {
 		return err
 	}
 	state.nextMutation++
+	state.artifacts[entity] = payload
 	_, err = p.manager.SyncRevisions(worldID, result.Revision, 0)
 	return err
+}
+
+func ghostProgress(args []string) float64 {
+	if len(args) < 3 {
+		return 0
+	}
+	progress, err := strconv.ParseFloat(args[2], 64)
+	if err != nil {
+		return 0
+	}
+	return progress
 }
 
 func sendRestoreGhost(

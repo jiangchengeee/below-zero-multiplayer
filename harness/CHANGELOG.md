@@ -13,3 +13,7 @@
   - hard-rules R-25..R-28：先落盘后确认、base→delta→INWORLD、协议全链路接线、真实进程重启 E2E 必跑
   - decisions D-16..D-22：materialized entity、测试金字塔、runtime coordinator、新游戏接管、电池尾差合并、lease 先申请后 mutation、模块分层
   - INDEX 补回遗漏的 R-18、D-09，并加入本轮条目；后续由 `harness/check.py` 做机械一致性检查
+- 2026-12-24 深夜 · commit `1edec94` 之后：租约垂直链接线经验
+  - pitfalls P-57..P-59：snapshot barrier 授权边界、Core outbound 发送 receipt、GHOST 进度单调 reducer
+  - hard-rule R-29；decision D-23；D-21 从“未接线”更新为容器/基地/半成品已接
+  - 验证层：Go 租约/授权单测、Core 18 项、真实进程 E2E revision 11

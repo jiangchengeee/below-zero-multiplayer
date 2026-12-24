@@ -15,6 +15,7 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldlease"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
 )
 
@@ -22,6 +23,7 @@ const restoreChunkItems = 8
 
 type worldPersistence struct {
 	manager *worldmanager.Manager
+	leases  *worldlease.Registry
 	mu      sync.Mutex
 	active  map[string]*persistentWorldState
 }
@@ -36,6 +38,7 @@ type persistentWorldState struct {
 	energySyncs    map[string]*energySnapshotAssembly
 	energyDirty    map[string]dirtyEnergySlot
 	energyWroteAt  map[string]time.Time
+	artifacts      map[string]persistedBase
 }
 
 type persistedContainerItem struct {
@@ -67,9 +70,12 @@ type bufferedContainerMutation struct {
 	Msg    proto.Message
 }
 
-func newWorldPersistence(manager *worldmanager.Manager) *worldPersistence {
+func newWorldPersistence(
+	manager *worldmanager.Manager, leases *worldlease.Registry,
+) *worldPersistence {
 	return &worldPersistence{
 		manager: manager,
+		leases:  leases,
 		active:  make(map[string]*persistentWorldState),
 	}
 }
@@ -107,22 +113,30 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		energySyncs:    make(map[string]*energySnapshotAssembly),
 		energyDirty:    make(map[string]dirtyEnergySlot),
 		energyWroteAt:  make(map[string]time.Time),
+		artifacts:      make(map[string]persistedBase),
 	}
 	for entity, value := range snapshot.Entities {
-		if value.Kind != "container.snapshot" {
-			continue
+		switch value.Kind {
+		case "container.snapshot":
+			var container persistedContainer
+			if err := json.Unmarshal(value.Payload, &container); err != nil {
+				_ = store.Close()
+				return fmt.Errorf("decode container %q: %w", entity, err)
+			}
+			uid := strings.TrimPrefix(entity, "container:")
+			items := make(map[string]persistedContainerItem, len(container.Items))
+			for _, item := range container.Items {
+				items[item.ItemUID] = item
+			}
+			state.containers[uid] = items
+		case "base.snapshot", "base.removed", "ghost.snapshot", "ghost.removed":
+			var artifact persistedBase
+			if err := json.Unmarshal(value.Payload, &artifact); err != nil {
+				_ = store.Close()
+				return fmt.Errorf("decode build artifact %q: %w", entity, err)
+			}
+			state.artifacts[entity] = artifact
 		}
-		var container persistedContainer
-		if err := json.Unmarshal(value.Payload, &container); err != nil {
-			_ = store.Close()
-			return fmt.Errorf("decode container %q: %w", entity, err)
-		}
-		uid := strings.TrimPrefix(entity, "container:")
-		items := make(map[string]persistedContainerItem, len(container.Items))
-		for _, item := range container.Items {
-			items[item.ItemUID] = item
-		}
-		state.containers[uid] = items
 	}
 	if err := loadPersistedEnergy(snapshot, state); err != nil {
 		_ = store.Close()
@@ -142,6 +156,9 @@ func (p *worldPersistence) finish(worldID string) {
 	}
 	delete(p.active, worldID)
 	p.mu.Unlock()
+	if p.leases != nil {
+		p.leases.ReleaseScope(worldID + "\x00")
+	}
 	if state == nil {
 		return
 	}
@@ -270,7 +287,9 @@ func (p *worldPersistence) completeContainerSnapshot(
 		if !ok {
 			continue
 		}
-		if err := p.applyContainerMutationLocked(worldID, state, actorID, mutation.Msg); err != nil {
+		if err := p.applyContainerMutationLocked(
+			worldID, state, actorID, mutation.Msg, false,
+		); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -305,7 +324,9 @@ func (p *worldPersistence) applyBufferedContainerMutations(
 		if !ok {
 			continue
 		}
-		if err := p.applyContainerMutationLocked(worldID, state, actor, mutation.Msg); err != nil {
+		if err := p.applyContainerMutationLocked(
+			worldID, state, actor, mutation.Msg, false,
+		); err != nil {
 			log.Printf("[世界] 容器增量写入失败 %s: %v", worldID, err)
 		}
 	}
@@ -320,7 +341,48 @@ func (p *worldPersistence) applyContainerMutation(
 	if state == nil {
 		return nil
 	}
-	return p.applyContainerMutationLocked(worldID, state, actor, msg)
+	return p.applyContainerMutationLocked(worldID, state, actor, msg, true)
+}
+
+func (p *worldPersistence) authorizeContainerMutation(
+	worldID string, actor identity.ID, msg proto.Message,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return nil
+	}
+	return p.authorizeContainerMutationLocked(worldID, state, actor, msg)
+}
+
+func (p *worldPersistence) authorizeContainerMutationLocked(
+	worldID string, state *persistentWorldState, actor identity.ID, msg proto.Message,
+) error {
+	itemUID := msg.Arg(0)
+	containerUID := msg.Arg(1)
+	if itemUID == "" || containerUID == "" {
+		return nil
+	}
+	leaseTargets := map[string]bool{"container:" + containerUID: true}
+	if msg.Type == proto.TypeContMove || msg.Type == proto.TypeContEquip {
+		for uid, items := range state.containers {
+			if _, contains := items[itemUID]; contains && uid != containerUID {
+				leaseTargets["container:"+uid] = true
+			}
+		}
+	}
+	if p.leases == nil {
+		return nil
+	}
+	for entity := range leaseTargets {
+		if err := p.leases.Authorize(
+			scopedLeaseEntity(worldID, entity), actor,
+		); err != nil {
+			return fmt.Errorf("lease %s: %w", entity, err)
+		}
+	}
+	return nil
 }
 
 func (p *worldPersistence) applySnapshotLocked(
@@ -370,12 +432,18 @@ func (p *worldPersistence) applySnapshotLocked(
 }
 
 func (p *worldPersistence) applyContainerMutationLocked(
-	worldID string, state *persistentWorldState, actor identity.ID, msg proto.Message,
+	worldID string, state *persistentWorldState, actor identity.ID,
+	msg proto.Message, checkLease bool,
 ) error {
 	itemUID := msg.Arg(0)
 	containerUID := msg.Arg(1)
 	if itemUID == "" || containerUID == "" {
 		return nil
+	}
+	if checkLease {
+		if err := p.authorizeContainerMutationLocked(worldID, state, actor, msg); err != nil {
+			return err
+		}
 	}
 	next := cloneContainers(state.containers)
 	affected := make(map[string]bool)

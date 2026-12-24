@@ -66,37 +66,39 @@ namespace BelowZeroMultiplayer.WorldSync.Core
         // Local events and lifecycle
         // ------------------------------------------------------------------
 
-        public void NotifyMove(string itemUid, string containerUid, int techType)
+        public void NotifyMove(string itemUid, string containerUid, int techType,
+            Action sent = null)
         {
             if (!_context.CanSend || string.IsNullOrEmpty(itemUid)
                 || string.IsNullOrEmpty(containerUid)) return;
-            Send(ContMove, itemUid, containerUid,
+            Send(sent, ContMove, itemUid, containerUid,
                 techType.ToString(CultureInfo.InvariantCulture));
         }
 
-        public void NotifyTake(string itemUid, string containerUid)
+        public void NotifyTake(string itemUid, string containerUid, Action sent = null)
         {
             if (!_context.CanSend || string.IsNullOrEmpty(itemUid)
                 || string.IsNullOrEmpty(containerUid)) return;
-            Send(ContTake, itemUid, containerUid);
+            Send(sent, ContTake, itemUid, containerUid);
         }
 
         public void NotifyEquip(string itemUid, string containerUid,
-            int techType, string slot)
+            int techType, string slot, Action sent = null)
         {
             if (!_context.CanSend || string.IsNullOrEmpty(itemUid)
                 || string.IsNullOrEmpty(containerUid)
                 || string.IsNullOrEmpty(slot)) return;
-            Send(ContEquip, itemUid, containerUid,
+            Send(sent, ContEquip, itemUid, containerUid,
                 techType.ToString(CultureInfo.InvariantCulture), slot);
         }
 
-        public void NotifyUnequip(string itemUid, string containerUid, string slot)
+        public void NotifyUnequip(string itemUid, string containerUid, string slot,
+            Action sent = null)
         {
             if (!_context.CanSend || string.IsNullOrEmpty(itemUid)
                 || string.IsNullOrEmpty(containerUid)
                 || string.IsNullOrEmpty(slot)) return;
-            Send(ContUnequip, itemUid, containerUid, slot);
+            Send(sent, ContUnequip, itemUid, containerUid, slot);
         }
 
         /// <summary>Debounced request from INWORLD. Non-hosts ignore it.</summary>
@@ -538,14 +540,15 @@ namespace BelowZeroMultiplayer.WorldSync.Core
         // Outbound pacing
         // ------------------------------------------------------------------
 
-        private void Send(string type, params string[] args)
+        private void Send(Action sent, string type, params string[] args)
         {
             if (_outbound.Count > 0)
             {
-                _outbound.Enqueue(new OutboundMessage(type, args));
+                _outbound.Enqueue(new OutboundMessage(type, args, sent));
                 return;
             }
             _sink.SendReliable(type, args);
+            if (sent != null) sent();
         }
 
         private void FlushOutbound()
@@ -556,6 +559,7 @@ namespace BelowZeroMultiplayer.WorldSync.Core
             {
                 OutboundMessage message = _outbound.Dequeue();
                 _sink.SendReliable(message.Type, message.Args);
+                if (message.Sent != null) message.Sent();
                 sent++;
             }
         }
@@ -613,11 +617,13 @@ namespace BelowZeroMultiplayer.WorldSync.Core
         {
             public readonly string Type;
             public readonly string[] Args;
+            public readonly Action Sent;
 
-            public OutboundMessage(string type, string[] args)
+            public OutboundMessage(string type, string[] args, Action sent = null)
             {
                 Type = type;
                 Args = args;
+                Sent = sent;
             }
         }
     }

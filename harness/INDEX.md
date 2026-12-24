@@ -131,5 +131,10 @@
 | D-18 | 单 World 单 runtime room；断线先冻结，主动交接另做状态机 | ✅ |
 | D-19 | 新游戏是异步 base 流程；上传后接管当前游戏不重载 | ✅ |
 | D-20 | 电池身份变化立即写，纯 charge 尾差最多合并 2 秒并正常关闭 flush | ✅ |
-| D-21 | 租约先申请后 mutation；核心完成，协议尚未接线 | ⚠️ |
+| D-21 | 租约先申请后 mutation；容器/基地/半成品已接，纯电量仍走原权威规则 | ✅ |
 | D-22 | worldstore/worlddelta/worldPersistence/领域 adapter 分层 | ✅ |
+| P-57 | 屏障中 mutation 延迟提交时重新查 lease → 合法动作被误拒 | ✅ 已修 |
+| P-58 | Core outbound 延迟 mutation，客户端却先发 lease release | ✅ 已修 |
+| P-59 | GHOST 低进度后到会回滚服务器 materialized state | ✅ 已修 |
+| R-29 | 服务端到达时授权；客户端等真实发送 receipt 后再 release | ✅ |
+| D-23 | lease 只串行编辑，领域 reducer 仍负责 max/last-write/删除规则 | ✅ |

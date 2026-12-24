@@ -86,6 +86,7 @@ func TestWorldSessionSharesRuntimeAndMemberLeaveDoesNotFreeze(t *testing.T) {
 		t.Fatalf("membership = %#v, %v", record.Members, err)
 	}
 
+	f.acquireLease(t, f.member, "lease-1", "container:container")
 	f.server.handleCont(f.member, proto.Message{
 		Type: proto.TypeContMove,
 		Args: []string{"item", "container", "12"},
@@ -100,6 +101,20 @@ func TestWorldSessionSharesRuntimeAndMemberLeaveDoesNotFreeze(t *testing.T) {
 	}
 	if f.host.Room == nil || f.host.Room.Count() != 1 {
 		t.Fatal("member leave changed the coordinator runtime")
+	}
+}
+
+func (f *worldSessionFixture) acquireLease(
+	t *testing.T, client *hub.Client, requestID, entity string,
+) {
+	t.Helper()
+	f.server.handleLeaseAcquire(client, proto.Message{Args: []string{
+		requestID, entity, "transient", "3000",
+	}})
+	granted := assertSessionMessage(t, client, "")
+	if granted.Type != proto.TypeLeaseGranted || granted.Arg(0) != requestID ||
+		granted.Arg(1) != entity {
+		t.Fatalf("lease response = %#v", granted)
 	}
 }
 

@@ -110,6 +110,13 @@ const (
 	TypeWorldRestoreGhost  = "WORLD_RESTORE_GHOST"     // S→C: <worldId> <revision> <present> <ghost args...>
 	TypeWorldRestoreEnd    = "WORLD_RESTORE_END"       // S→C: <worldId> <revision>
 
+	// 短生命周期实体编辑权。只在当前 World Session 内有效，不写入 journal。
+	TypeLeaseAcquire = "LEASE_ACQUIRE" // C→S: <requestId> <entity> <kind> <ttlMs>
+	TypeLeaseRenew   = "LEASE_RENEW"   // C→S: <requestId> <entity> <ttlMs>
+	TypeLeaseRelease = "LEASE_RELEASE" // C→S: <entity>
+	TypeLeaseGranted = "LEASE_GRANTED" // S→C: <requestId> <entity> <expiresUnixMs>
+	TypeLeaseDenied  = "LEASE_DENIED"  // S→C: <requestId> <entity> <code>
+
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 
 	// 基地快照：双向: BASE <playerId> <key> <base64 protobuf>
