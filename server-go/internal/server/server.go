@@ -333,6 +333,10 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleEnergySyncBegin(c, msg)
 	case proto.TypeEnergySyncEnd:
 		s.handleEnergySyncEnd(c, msg)
+	case proto.TypeWorldSet:
+		s.handleWorldState(c, msg)
+	case proto.TypeWorldRemove:
+		s.handleWorldState(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -751,6 +755,29 @@ func validEnergyMessage(msg proto.Message) bool {
 	default:
 		return false
 	}
+}
+
+// handleWorldState forwards host-authoritative runtime/progress maps.
+// Guests never publish here, so a guest's local simulation cannot overwrite
+// the host's clock, story state, base runtime or creature state.
+func (s *Server) handleWorldState(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || !c.Room.IsHost(c.PlayerID) {
+		return
+	}
+	ok := false
+	switch msg.Type {
+	case proto.TypeWorldSet:
+		ok = len(msg.Args) == 3 && msg.Arg(0) != "" && msg.Arg(1) != "" &&
+			len(msg.Arg(0)) <= 64 && len(msg.Arg(1)) <= 256 && len(msg.Arg(2)) <= 4096
+	case proto.TypeWorldRemove:
+		ok = len(msg.Args) == 2 && msg.Arg(0) != "" && msg.Arg(1) != "" &&
+			len(msg.Arg(0)) <= 64 && len(msg.Arg(1)) <= 256
+	}
+	if !ok {
+		return
+	}
+	args := append([]string{strconv.Itoa(c.PlayerID)}, msg.Args...)
+	c.Room.Broadcast(proto.Build(msg.Type, args...), c.PlayerID)
 }
 
 // validContainerMessage keeps malformed container traffic off the room

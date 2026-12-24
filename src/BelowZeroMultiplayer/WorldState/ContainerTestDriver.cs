@@ -29,6 +29,7 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly LobbyUI _ui;
         private readonly ContainerReplication _containers;
         private readonly EnergyReplication _energy;
+        private readonly WorldRuntimeReplication _runtime;
         private readonly string _role;
         private readonly string _directory;
         private readonly string _scenario;
@@ -50,12 +51,14 @@ namespace BelowZeroMultiplayer.WorldState
         private bool _reported;
 
         private ContainerTestDriver(Plugin plugin, LobbyUI ui,
-            ContainerReplication containers, EnergyReplication energy, string role)
+            ContainerReplication containers, EnergyReplication energy,
+            WorldRuntimeReplication runtime, string role)
         {
             _plugin = plugin;
             _ui = ui;
             _containers = containers;
             _energy = energy;
+            _runtime = runtime;
             _role = role.ToLowerInvariant();
             _directory = Env("BZM_E2E_DIR", "");
             _scenario = Env("BZM_E2E_SCENARIO", "snapshot").ToLowerInvariant();
@@ -71,7 +74,8 @@ namespace BelowZeroMultiplayer.WorldState
         }
 
         public static ContainerTestDriver Create(Plugin plugin, LobbyUI ui,
-            ContainerReplication containers, EnergyReplication energy)
+            ContainerReplication containers, EnergyReplication energy,
+            WorldRuntimeReplication runtime)
         {
             string role = Env("BZM_E2E_ROLE", "");
             if (string.IsNullOrEmpty(role)) return null;
@@ -81,7 +85,7 @@ namespace BelowZeroMultiplayer.WorldState
                 return null;
             }
             ContainerTestDriver driver = new ContainerTestDriver(
-                plugin, ui, containers, energy, role);
+                plugin, ui, containers, energy, runtime, role);
             driver.PrepareDirectory();
             Plugin.Log.LogInfo("BZM-E2E 启动 role=" + driver._role
                 + " scenario=" + driver._scenario + " dir=" + driver._directory);
@@ -208,6 +212,20 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "runtime")
+            {
+                string time = _runtime.DebugAdvanceTime(30);
+                string power = _runtime.DebugPulseBasePower();
+                _actionResult = "time=" + time + ";power=" + power;
+                if (string.IsNullOrEmpty(time) && string.IsNullOrEmpty(power))
+                {
+                    Fail("没有找到可调整的昼夜或基地电力");
+                    return;
+                }
+                Plugin.Log.LogInfo("BZM-E2E 已调整运行状态: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
             Fail("未知 BZM_E2E_ACTION: " + _action);
         }
 
@@ -280,10 +298,34 @@ namespace BelowZeroMultiplayer.WorldState
                     .Append(slot.Charge.ToString("R", CultureInfo.InvariantCulture))
                     .Append('}');
             }
-            json.Append("\n  ]\n}\n");
+            json.Append("\n  ],\n  \"runtime\": {");
+            AppendRuntimeMap(json, "time", UnityWorldRuntime.TimeDomain, false);
+            AppendRuntimeMap(json, "base", UnityWorldRuntime.BaseDomain, false);
+            AppendRuntimeMap(json, "fires", UnityWorldRuntime.FireDomain, false);
+            AppendRuntimeMap(json, "creatures", UnityWorldRuntime.CreatureDomain, false);
+            AppendRuntimeMap(json, "known_tech", UnityWorldRuntime.KnownTechDomain, false);
+            AppendRuntimeMap(json, "story_goals", UnityWorldRuntime.StoryGoalDomain, false);
+            AppendRuntimeMap(json, "pda_log", UnityWorldRuntime.PdaLogDomain, false);
+            AppendRuntimeMap(json, "encyclopedia", UnityWorldRuntime.EncyclopediaDomain, true);
+            json.Append("\n  }\n}\n");
             WriteAtomic(Path.Combine(_directory, "result-" + _role + ".json"), json.ToString());
             Plugin.Log.LogInfo("BZM-E2E 结果已写入 result-" + _role + ".json"
                 + (string.IsNullOrEmpty(_error) ? "" : " error=" + _error));
+        }
+
+        private void AppendRuntimeMap(StringBuilder json, string name,
+            string domain, bool last)
+        {
+            Dictionary<string, string> map = _runtime.CaptureDebug(domain);
+            List<string> keys = new List<string>(map.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            json.Append("\n    ").Append(Quote(name)).Append(": {");
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                json.Append(Quote(keys[i])).Append(':').Append(Quote(map[keys[i]]));
+            }
+            json.Append(last ? "}" : "},");
         }
 
         private void PrepareDirectory()

@@ -69,12 +69,18 @@ Nitrox：`NitroxClient/GameLogic/Bases/`、`Fires.cs`、`LiveMixinManager.cs`、
 - 漏水/火
 - 基地「Base」的同步我们已有 BASE/GHOST，这里指**运行状态**
 
+现状：已用主机权威 `runtime.base/runtime.fire` 覆盖电力、耐久、结构强度、漏水和火；火只同步已存在火点，不包含跨客户端创建新火点的完整子实体生命周期。
+
 ### C. 时间 / 剧情
 Nitrox：`TimeManager.cs`（`DayNightCycle`）、`StoryManager.cs`、`CorrectedTimeManager.cs`
 - 时间、KnownTech 解锁、PDAScanner、StoryGoal、日志等
 
+现状：已同步房主昼夜时间、KnownTech、StoryGoal、PDALog、PDA 百科；扫描片段/服务器时钟校正仍是增强项。
+
 ### D. 生物
 Nitrox：`AI.cs`
+
+现状：已同步持久生物血量和存活边界；巡逻/攻击动作仍按 Nitrox 的保守白名单思路留作后续。
 
 ## 3. 约定/注意
 - 新的东西优先按 `Plugin.Spawn.cs` / `Plugin.Storage.cs` 的样式开新 partial 文件，别往 3000 行的 Plugin.cs 里堆

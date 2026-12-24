@@ -265,6 +265,7 @@ namespace BelowZeroMultiplayer
             Log = Logger;
             _containerReplication = new ContainerReplication(this);
             _energyReplication = new EnergyReplication(this);
+            _worldRuntimeReplication = new WorldRuntimeReplication(this);
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
 
             try
@@ -316,7 +317,8 @@ namespace BelowZeroMultiplayer
             CreateUI();
             StartNetworking();
             _containerTestDriver = ContainerTestDriver.Create(
-                this, _ui, _containerReplication, _energyReplication);
+                this, _ui, _containerReplication, _energyReplication,
+                _worldRuntimeReplication);
 
             // 场景切换的"心跳"：看插件在切场景之后还活着没有
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
@@ -824,6 +826,8 @@ namespace BelowZeroMultiplayer
                     _instance._containerReplication.ResetSession();
                 if (_instance._energyReplication != null)
                     _instance._energyReplication.ResetSession();
+                if (_instance._worldRuntimeReplication != null)
+                    _instance._worldRuntimeReplication.ResetSession();
             }
         }
 
@@ -1214,6 +1218,7 @@ namespace BelowZeroMultiplayer
             PumpNetwork();
             _containerReplication.Update();
             _energyReplication.Update();
+            _worldRuntimeReplication.Update();
             if (_containerTestDriver != null) _containerTestDriver.Tick();
             SendAnimState();
             SendVehicleState();
@@ -1788,6 +1793,10 @@ namespace BelowZeroMultiplayer
                     case "ENERGY_SYNC_END":
                         _energyReplication.HandleNetworkMessage(msg);
                         break;
+                    case "WORLD_SET":
+                    case "WORLD_REMOVE":
+                        _worldRuntimeReplication.HandleNetworkMessage(msg);
+                        break;
                     case "BASE":
                         OnBase(msg);
                         break;
@@ -1847,6 +1856,7 @@ namespace BelowZeroMultiplayer
                         {
                             _containerReplication.OnPeerEnteredWorld();
                             _energyReplication.OnPeerEnteredWorld();
+                            _worldRuntimeReplication.OnPeerEnteredWorld();
                         }
 
                         // ERROR 和房间相关的消息都交给大厅界面

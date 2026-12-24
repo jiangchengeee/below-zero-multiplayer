@@ -34,7 +34,7 @@ SERVER_DIR = REPO / "server-go"
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--scenario", choices=["snapshot", "move", "battery"], default="snapshot")
+        "--scenario", choices=["snapshot", "move", "battery", "runtime"], default="snapshot")
     parser.add_argument("--actor", choices=["host", "guest"], default="guest")
     parser.add_argument("--slot", default="slot0000", help="测试存档槽位（房主读取）")
     parser.add_argument("--port", type=int, default=0, help="0 = 自动选择空闲端口")
@@ -133,7 +133,7 @@ def launch_game(
         "BZM_E2E_DIR": str(run_dir),
         "BZM_E2E_SCENARIO": args.scenario,
         "BZM_E2E_ACTION": (
-            args.scenario if args.scenario in {"move", "battery"} and args.actor == role
+            args.scenario if args.scenario in {"move", "battery", "runtime"} and args.actor == role
             else "none"
         ),
         "BZM_E2E_ACTOR": args.actor,
@@ -265,6 +265,86 @@ def compare_reports(host: dict[str, Any], guest: dict[str, Any]) -> list[str]:
             errors.append(f"host 独有电池槽 {key}")
         elif host_energy[key] != guest_energy[key]:
             errors.append(f"电池槽 {key} 状态不一致")
+    errors.extend(compare_runtime(host, guest))
+    return errors
+
+
+def compare_runtime(host: dict[str, Any], guest: dict[str, Any]) -> list[str]:
+    host_runtime = host.get("runtime")
+    guest_runtime = guest.get("runtime")
+    if not isinstance(host_runtime, dict) or not isinstance(guest_runtime, dict):
+        return []
+    errors: list[str] = []
+
+    for name in ("known_tech", "story_goals", "pda_log", "encyclopedia"):
+        h = host_runtime.get(name, {})
+        g = guest_runtime.get(name, {})
+        if h != g:
+            errors.append(
+                f"剧情集合 {name} 不一致：host={len(h)} guest={len(g)}")
+
+    h_time = str(host_runtime.get("time", {}).get("world", "")).split("|")
+    g_time = str(guest_runtime.get("time", {}).get("world", "")).split("|")
+    if len(h_time) >= 1 and len(g_time) >= 1:
+        try:
+            if abs(float(h_time[0]) - float(g_time[0])) > 3.0:
+                errors.append("昼夜时间差超过 3 秒")
+        except ValueError:
+            pass
+
+    h_bases = host_runtime.get("base", {})
+    g_bases = guest_runtime.get("base", {})
+    if set(h_bases) != set(g_bases):
+        errors.append("已加载基地集合不一致")
+    for uid in sorted(set(h_bases) & set(g_bases)):
+        hp, gp = h_bases[uid].split("|"), g_bases[uid].split("|")
+        if len(hp) < 5 or len(gp) < 5:
+            continue
+        try:
+            max_power = max(float(hp[1]), 1.0)
+            if abs(float(hp[0]) - float(gp[0])) > max(2.0, max_power * 0.03):
+                errors.append(f"基地 {uid} 电力不一致")
+            if abs(float(hp[2]) - float(gp[2])) > 0.03:
+                errors.append(f"基地 {uid} 耐久不一致")
+            if abs(float(hp[3]) - float(gp[3])) > 0.15:
+                errors.append(f"基地 {uid} 结构强度不一致")
+            if hp[4] != gp[4]:
+                errors.append(f"基地 {uid} 漏水状态不一致")
+        except ValueError:
+            errors.append(f"基地 {uid} 状态格式无效")
+
+    h_creatures = host_runtime.get("creatures", {})
+    g_creatures = guest_runtime.get("creatures", {})
+    for uid in sorted(set(h_creatures) & set(g_creatures)):
+        hp, gp = h_creatures[uid].split("|"), g_creatures[uid].split("|")
+        if len(hp) < 3 or len(gp) < 3:
+            continue
+        if hp[2] != gp[2]:
+            errors.append(f"生物 {uid} 存活状态不一致")
+            continue
+        try:
+            h_max, g_max = max(float(hp[1]), 1.0), max(float(gp[1]), 1.0)
+            if abs(float(hp[0]) / h_max - float(gp[0]) / g_max) > 0.2:
+                errors.append(f"生物 {uid} 血量不一致")
+        except ValueError:
+            pass
+
+    h_fires = host_runtime.get("fires", {})
+    g_fires = guest_runtime.get("fires", {})
+    if set(h_fires) != set(g_fires):
+        errors.append("已加载火点集合不一致")
+    for key in sorted(set(h_fires) & set(g_fires)):
+        hp, gp = h_fires[key].split("|"), g_fires[key].split("|")
+        if len(hp) < 2 or len(gp) < 2:
+            continue
+        if hp[1] != gp[1]:
+            errors.append(f"火点 {key} 熄灭状态不一致")
+            continue
+        try:
+            if abs(float(hp[0]) - float(gp[0])) > 0.1:
+                errors.append(f"火点 {key} 强度不一致")
+        except ValueError:
+            pass
     return errors
 
 

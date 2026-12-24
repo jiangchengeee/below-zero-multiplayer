@@ -167,6 +167,40 @@ func TestEnergySnapshotBarrierReplaysChargeAfterEnd(t *testing.T) {
 	}
 }
 
+func TestWorldStateIsHostAuthoritative(t *testing.T) {
+	srv := New(false)
+	registry := room.NewRegistry()
+	host := &hub.Client{PlayerID: 1, Name: "host", Send: make(chan []byte, 8)}
+	guest := &hub.Client{PlayerID: 2, Name: "guest", Send: make(chan []byte, 8)}
+	r, err := registry.Create("ROOM", "room", "host", "save", host.PlayerID, 4,
+		room.JoinOpen, true, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddMember(guest.PlayerID, guest.Name, guest, false); err != nil {
+		t.Fatal(err)
+	}
+	host.Room = r
+	guest.Room = r
+
+	srv.handleWorldState(guest, proto.Message{
+		Type: proto.TypeWorldSet,
+		Args: []string{"runtime.time", "world", "999"},
+	})
+	if len(host.Send) != 0 || len(guest.Send) != 0 {
+		t.Fatal("非房主不应能发布权威世界状态")
+	}
+
+	srv.handleWorldState(host, proto.Message{
+		Type: proto.TypeWorldSet,
+		Args: []string{"runtime.time", "world", "123"},
+	})
+	if len(host.Send) != 0 {
+		t.Fatal("房主状态不需要回送给自己")
+	}
+	assertNextMessage(t, guest, "WORLD_SET 1 runtime.time world 123")
+}
+
 func assertNextMessage(t *testing.T, client *hub.Client, want string) {
 	t.Helper()
 	select {

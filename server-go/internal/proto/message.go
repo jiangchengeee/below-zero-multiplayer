@@ -68,6 +68,12 @@ const (
 	TypeEnergySyncBegin = "ENERGY_SYNC_BEGIN"
 	TypeEnergySyncEnd   = "ENERGY_SYNC_END"
 
+	// 主机权威的世界状态表（基地运行、时间剧情、生物）：
+	// C→S 只允许房主：WORLD_SET <domain> <key> <value> / WORLD_REMOVE <domain> <key>
+	// S→C 在前面加 hostPlayerId。
+	TypeWorldSet    = "WORLD_SET"
+	TypeWorldRemove = "WORLD_REMOVE"
+
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 
 	// 基地快照：双向: BASE <playerId> <key> <base64 protobuf>

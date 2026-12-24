@@ -11,6 +11,7 @@ namespace BelowZeroMultiplayer
     {
         private ContainerReplication _containerReplication;
         private EnergyReplication _energyReplication;
+        private WorldRuntimeReplication _worldRuntimeReplication;
         private ContainerTestDriver _containerTestDriver;
 
         internal bool CanReplicateContainers

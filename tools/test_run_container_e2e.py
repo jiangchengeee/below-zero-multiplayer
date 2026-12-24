@@ -74,6 +74,14 @@ class ReportComparisonTests(unittest.TestCase):
             run_container_e2e.compare_reports(host, guest),
         )
 
+    def test_story_collection_mismatch_is_reported(self):
+        host = report("host", [])
+        guest = report("guest", [])
+        host["runtime"] = {"known_tech": {"1": "1", "2": "1"}}
+        guest["runtime"] = {"known_tech": {"1": "1"}}
+        errors = run_container_e2e.compare_reports(host, guest)
+        self.assertIn("剧情集合 known_tech 不一致：host=2 guest=1", errors)
+
 
 if __name__ == "__main__":
     unittest.main()
