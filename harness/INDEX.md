@@ -157,3 +157,8 @@
 | P-69 | ItemsContainer 不是 Component，位置取 owner MonoBehaviour Transform | ✅ |
 | R-33 | ENTITY_CELLS 是元数据，不创建空实体；精确坐标取真实 Owner | ✅ |
 | D-28 | Unity 批量 ENTITY_CELLS 覆盖 author-cell，业务 mutation 不改 | ✅ |
+| P-70 | 双开共享 bzm_world 槽且清理器删活进程存档 → PID 隔离 | ✅ 已修 |
+| P-71 | 第二 Unity 抢焦点使 host streaming 停在最小集合 → 前台预热 | ✅ |
+| P-72 | 重启 E2E 把动态剧情噪声混入 durable comparator | ✅ 判定修正 |
+| R-34 | 多实例临时槽按 PID 隔离；前台预热后双开 | ✅ |
+| D-29 | 三进程真实恢复：host/guest 写入→重启服务→reopen | ✅ |

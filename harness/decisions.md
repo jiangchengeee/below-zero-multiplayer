@@ -130,3 +130,8 @@ ANIM 节流也 0.033s。
 背景：D-26 的 author cell 可闭环但有流式半径误差；给空间索引改整个业务 mutation envelope 成本高。
 决定：container/energy adapter 批量上报 `[uid x y z]`（每包≤8），服务器只更新 cell。未 materialize 的对象合并进后续 snapshot/mutation；已有 materialized payload 的 cell 变化写一个合并 `spatial-cells` action。索引仍用 64m CellKey，客户端只在 World restore 完成、发布基线、安装/修改实体时上报。
 后果：无需改变 `CONT_*`/`ENERGY_*` 业务语义，metadata 可独立演进；Unity exact report 的真实频率、Transform 时机和 cell 尺寸仍需双游戏性能/正确性验证。
+
+**D-29 真实持久 E2E 分三进程：host/guest 写入 → 停服重启 → reopen 恢复**
+背景：同一机双开共享 SavedGames 且前台 streaming 会互相影响；只比较两个同时在线客户端不能证明磁盘恢复。
+决定：`persistent-world` 阶段一 host 建 World/导入 base、guest 执行真实容器移动，保存 reports；随后停止两游戏与 Go，用同 world-root 重启，再启动第三 Unity 进程 reopen。临时槽按 PID 隔离（R-34），host 预热前台；持久恢复 comparator 聚焦容器/电池和世界 ID，runtime 剧情由专门场景负责。
+后果：真实测试耗时仍高于协议 E2E，但无需人工点击，且实测 host/guest/reopen 均有 33 容器、6 电池槽，guest 的真实搬运跨进程保留。

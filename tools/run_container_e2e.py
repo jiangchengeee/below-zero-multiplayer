@@ -34,7 +34,10 @@ SERVER_DIR = REPO / "server-go"
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--scenario", choices=["snapshot", "move", "battery", "runtime"], default="snapshot")
+        "--scenario",
+        choices=["snapshot", "move", "battery", "runtime", "persistent-world"],
+        default="snapshot",
+    )
     parser.add_argument("--actor", choices=["host", "guest"], default="guest")
     parser.add_argument("--slot", default="slot0000", help="测试存档槽位（房主读取）")
     parser.add_argument("--port", type=int, default=0, help="0 = 自动选择空闲端口")
@@ -128,14 +131,16 @@ def launch_game(
         raise RuntimeError(f"找不到 {run_script}")
 
     env = os.environ.copy()
+    action = (
+        "move" if args.scenario == "persistent-world" and role == "guest"
+        else args.scenario if args.scenario in {"move", "battery", "runtime"} and args.actor == role
+        else "none"
+    )
     env.update({
         "BZM_E2E_ROLE": role,
         "BZM_E2E_DIR": str(run_dir),
         "BZM_E2E_SCENARIO": args.scenario,
-        "BZM_E2E_ACTION": (
-            args.scenario if args.scenario in {"move", "battery", "runtime"} and args.actor == role
-            else "none"
-        ),
+        "BZM_E2E_ACTION": action,
         "BZM_E2E_ACTOR": args.actor,
         "BZM_E2E_ROOM_NAME": "BZM E2E",
         "BZM_E2E_SLOT": args.slot,
@@ -214,7 +219,13 @@ def canonical_energy(report: dict[str, Any]) -> dict[str, tuple[str, int, int]]:
     return result
 
 
-def compare_reports(host: dict[str, Any], guest: dict[str, Any]) -> list[str]:
+def compare_reports(
+    host: dict[str, Any],
+    guest: dict[str, Any],
+    *,
+    compare_time: bool = True,
+    compare_runtime_state: bool = True,
+) -> list[str]:
     errors: list[str] = []
     if not host.get("ok"):
         errors.append(f"host 失败：{host.get('error')}")
@@ -265,11 +276,14 @@ def compare_reports(host: dict[str, Any], guest: dict[str, Any]) -> list[str]:
             errors.append(f"host 独有电池槽 {key}")
         elif host_energy[key] != guest_energy[key]:
             errors.append(f"电池槽 {key} 状态不一致")
-    errors.extend(compare_runtime(host, guest))
+    if compare_runtime_state:
+        errors.extend(compare_runtime(host, guest, compare_time=compare_time))
     return errors
 
 
-def compare_runtime(host: dict[str, Any], guest: dict[str, Any]) -> list[str]:
+def compare_runtime(
+    host: dict[str, Any], guest: dict[str, Any], *, compare_time: bool = True
+) -> list[str]:
     host_runtime = host.get("runtime")
     guest_runtime = guest.get("runtime")
     if not isinstance(host_runtime, dict) or not isinstance(guest_runtime, dict):
@@ -285,7 +299,7 @@ def compare_runtime(host: dict[str, Any], guest: dict[str, Any]) -> list[str]:
 
     h_time = str(host_runtime.get("time", {}).get("world", "")).split("|")
     g_time = str(guest_runtime.get("time", {}).get("world", "")).split("|")
-    if len(h_time) >= 1 and len(g_time) >= 1:
+    if compare_time and len(h_time) >= 1 and len(g_time) >= 1:
         try:
             if abs(float(h_time[0]) - float(g_time[0])) > 3.0:
                 errors.append("昼夜时间差超过 3 秒")
@@ -371,6 +385,7 @@ def main() -> int:
     server_process: subprocess.Popen[bytes] | None = None
     host_process: subprocess.Popen[bytes] | None = None
     guest_process: subprocess.Popen[bytes] | None = None
+    reopen_process: subprocess.Popen[bytes] | None = None
     plugin_target: Path | None = None
     plugin_backup: Path | None = None
 
@@ -393,23 +408,44 @@ def main() -> int:
             print(f"使用外部服务器：{server_host}:{port}", flush=True)
         else:
             server_log = (run_dir / "server.log").open("wb")
+            server_command = [str(server_binary), "-port", str(port), "-net", "tcp"]
+            world_root = run_dir / "worlds"
+            if args.scenario == "persistent-world":
+                world_root.mkdir()
+                server_command.extend(["-world-root", str(world_root)])
             server_process = subprocess.Popen(
-                [str(server_binary), "-port", str(port), "-net", "tcp"],
+                server_command,
                 cwd=run_dir,
                 stdout=server_log,
                 stderr=subprocess.STDOUT,
             )
+            server_process._bzm_log_file = server_log  # type: ignore[attr-defined]
             wait_port(server_host, port)
 
         host_process = launch_game(game_dir, run_dir, "host", args, server_host, port)
-        room_file = run_dir / "room.txt"
+        room_file = run_dir / ("world.txt" if args.scenario == "persistent-world" else "room.txt")
+        host_ready = run_dir / "ready-host.txt"
+        host_warmup_until = 0.0
         deadline = time.monotonic() + min(args.timeout, 180.0)
-        while time.monotonic() < deadline and not room_file.exists():
+        while time.monotonic() < deadline:
+            ready = room_file.exists() and (
+                args.scenario != "persistent-world" or host_ready.exists())
+            if ready and args.scenario == "persistent-world" and host_warmup_until == 0.0:
+                # Keep the first Unity instance foreground briefly after the
+                # restore handshake so its scene streaming can finish before
+                # the guest takes focus.
+                host_warmup_until = time.monotonic() + 15.0
+                print("host 已恢复，等待场景流式加载完成…", flush=True)
+            if ready and (args.scenario != "persistent-world"
+                          or time.monotonic() >= host_warmup_until):
+                break
             if host_process.poll() is not None:
                 raise RuntimeError("房主游戏进程提前退出")
             time.sleep(0.5)
-        if not room_file.exists():
-            raise RuntimeError("等待房主建房超时")
+        if not room_file.exists() or (
+            args.scenario == "persistent-world" and not host_ready.exists()
+        ):
+            raise RuntimeError("等待房主准备世界超时")
         print(f"房主已建房：{room_file.read_text().strip()}", flush=True)
 
         guest_process = launch_game(game_dir, run_dir, "guest", args, server_host, port)
@@ -435,10 +471,62 @@ def main() -> int:
 
         host_report = read_json(host_result)
         guest_report = read_json(guest_result)
+        reopen_report = None
+        if args.scenario == "persistent-world" and host_report and guest_report:
+            # Stop both clients, restart the durable server on the same root,
+            # then launch one fresh Unity process to verify actual restoration.
+            stop_process(guest_process)
+            guest_process = None
+            stop_process(host_process)
+            host_process = None
+            stop_process(server_process)
+            server_process = None
+
+            restart_log = (run_dir / "server-restart.log").open("wb")
+            server_process = subprocess.Popen(
+                server_command,
+                cwd=run_dir,
+                stdout=restart_log,
+                stderr=subprocess.STDOUT,
+            )
+            server_process._bzm_log_file = restart_log  # type: ignore[attr-defined]
+            wait_port(server_host, port)
+            reopen_process = launch_game(
+                game_dir, run_dir, "reopen", args, server_host, port)
+            reopen_result = run_dir / "result-reopen.json"
+            reopen_deadline = time.monotonic() + args.timeout + 60.0
+            while time.monotonic() < reopen_deadline:
+                if reopen_result.exists():
+                    break
+                if reopen_process.poll() is not None:
+                    raise RuntimeError("重启后的 Unity 实例提前退出")
+                time.sleep(0.5)
+            reopen_report = read_json(reopen_result)
+            stop_process(reopen_process)
+            reopen_process = None
+
         if host_report is None or guest_report is None:
             errors = ["等待游戏内结果超时"]
         else:
-            errors = compare_reports(host_report, guest_report)
+            errors = compare_reports(
+                host_report,
+                guest_report,
+                compare_runtime_state=args.scenario != "persistent-world",
+            )
+            if args.scenario == "persistent-world":
+                if reopen_report is None:
+                    errors.append("重启后 Unity 实例没有写出 result-reopen.json")
+                else:
+                    # A fresh session is allowed to advance clock while the
+                    # save loads; compare durable object/progress state here.
+                    errors.extend(compare_reports(
+                        guest_report,
+                        reopen_report,
+                        compare_time=False,
+                        compare_runtime_state=False,
+                    ))
+                    if guest_report.get("world_id") != reopen_report.get("world_id"):
+                        errors.append("重启前后 world_id 不一致")
 
         summary = {
             "ok": not errors,
@@ -452,6 +540,7 @@ def main() -> int:
             "run_dir": str(run_dir),
             "host": host_report,
             "guest": guest_report,
+            "reopen": reopen_report,
         }
         (run_dir / "summary.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
@@ -473,6 +562,7 @@ def main() -> int:
             return 1
         return 0
     finally:
+        stop_process(reopen_process)
         stop_process(guest_process)
         stop_process(host_process)
         stop_process(server_process)

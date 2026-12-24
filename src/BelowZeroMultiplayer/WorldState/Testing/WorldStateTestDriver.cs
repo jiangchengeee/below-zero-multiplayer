@@ -17,6 +17,9 @@ namespace BelowZeroMultiplayer.WorldState
         private enum Phase
         {
             Connect,
+            WorldCreate,
+            WorldJoin,
+            WorldOpen,
             Room,
             World,
             Settle,
@@ -46,6 +49,8 @@ namespace BelowZeroMultiplayer.WorldState
         private double _phaseAt;
         private bool _createSent;
         private bool _joinSent;
+        private bool _openSent;
+        private string _worldID = "";
         private string _actionResult = "";
         private string _error = "";
         private bool _reported;
@@ -113,6 +118,15 @@ namespace BelowZeroMultiplayer.WorldState
                 case Phase.Connect:
                     TickConnect();
                     break;
+                case Phase.WorldCreate:
+                    TickWorldCreate();
+                    break;
+                case Phase.WorldJoin:
+                    TickWorldJoin();
+                    break;
+                case Phase.WorldOpen:
+                    TickWorldOpen();
+                    break;
                 case Phase.Room:
                     TickRoom();
                     break;
@@ -136,7 +150,74 @@ namespace BelowZeroMultiplayer.WorldState
             // Awake 比主菜单早得多。等 uGUI_MainMenu.main 真正创建后再建房，
             // 否则 ROOM_CREATED 会立即调用 SaveLoader.Load，但此时没有菜单可加载。
             if (_plugin.NetworkPlayerId == 0 || !_plugin.IsMainMenuReadyForTest) return;
+            if (_scenario == "persistent-world")
+            {
+                if (_role == "host") Advance(Phase.WorldCreate);
+                else if (_role == "guest") Advance(Phase.WorldJoin);
+                else if (_role == "reopen") Advance(Phase.WorldOpen);
+                else Fail("未知 BZM_E2E_ROLE: " + _role);
+                return;
+            }
             Advance(Phase.Room);
+        }
+
+        private void TickWorldCreate()
+        {
+            if (!_createSent)
+            {
+                _createSent = _ui.CreateWorldForTest(_roomName, 4, _saveSlot);
+                if (!_createSent) Fail("无法发送 WORLD_CREATE");
+                return;
+            }
+            string worldID = _ui.LastCreatedWorldID;
+            if (string.IsNullOrEmpty(worldID) || !_ui.IsWorldPreparedForTest) return;
+            _worldID = worldID;
+            _openSent = _ui.OpenWorldForTest(worldID);
+            if (!_openSent)
+            {
+                Fail("无法发送 WORLD_OPEN");
+                return;
+            }
+            // Publish after sending OPEN so the guest validates that the
+            // creator has already become the initial runtime coordinator.
+            WriteAtomic(Path.Combine(_directory, "world.txt"), worldID);
+            Advance(Phase.WorldOpen);
+        }
+
+        private void TickWorldJoin()
+        {
+            if (!_openSent)
+            {
+                string worldID = ReadTextIfExists(Path.Combine(_directory, "world.txt")).Trim();
+                if (string.IsNullOrEmpty(worldID)) return;
+                _worldID = worldID;
+                _openSent = _ui.JoinWorldForTest(worldID);
+                if (!_openSent)
+                {
+                    Fail("无法发送 WORLD_JOIN");
+                    return;
+                }
+                Advance(Phase.WorldOpen);
+            }
+        }
+
+        private void TickWorldOpen()
+        {
+            if (string.IsNullOrEmpty(_worldID))
+                _worldID = ReadTextIfExists(Path.Combine(_directory, "world.txt")).Trim();
+            if (!_openSent && !string.IsNullOrEmpty(_worldID))
+                _openSent = _ui.OpenWorldForTest(_worldID);
+            if (!_plugin.IsWorldReadyForTest) return;
+            OnWorldReady();
+        }
+
+        private void OnWorldReady()
+        {
+            WriteAtomic(Path.Combine(_directory, "ready-" + _role + ".txt"), "1");
+            if (_role != "reopen"
+                && (!File.Exists(Path.Combine(_directory, "ready-host.txt"))
+                    || !File.Exists(Path.Combine(_directory, "ready-guest.txt")))) return;
+            Advance(Phase.Settle);
         }
 
         private void TickRoom()
@@ -175,10 +256,14 @@ namespace BelowZeroMultiplayer.WorldState
         private void TickWorld()
         {
             if (!_plugin.IsWorldReadyForTest) return;
-            WriteAtomic(Path.Combine(_directory, "ready-" + _role + ".txt"), "1");
-            if (!File.Exists(Path.Combine(_directory, "ready-host.txt"))
-                || !File.Exists(Path.Combine(_directory, "ready-guest.txt"))) return;
-            Advance(Phase.Settle);
+            if (_scenario == "persistent-world") OnWorldReady();
+            else
+            {
+                WriteAtomic(Path.Combine(_directory, "ready-" + _role + ".txt"), "1");
+                if (!File.Exists(Path.Combine(_directory, "ready-host.txt"))
+                    || !File.Exists(Path.Combine(_directory, "ready-guest.txt"))) return;
+                Advance(Phase.Settle);
+            }
         }
 
         private void TickAction()
@@ -254,6 +339,8 @@ namespace BelowZeroMultiplayer.WorldState
             json.Append("  \"role\": ").Append(Quote(_role)).Append(",\n");
             json.Append("  \"scenario\": ").Append(Quote(_scenario)).Append(",\n");
             json.Append("  \"room_id\": ").Append(Quote(_ui != null ? _ui.RoomId : "")).Append(",\n");
+            json.Append("  \"world_id\": ").Append(Quote(
+                _ui != null ? _ui.WorldSessionId : "")).Append(",\n");
             json.Append("  \"player_id\": ").Append(_plugin.NetworkPlayerId).Append(",\n");
             json.Append("  \"action\": ").Append(Quote(_action)).Append(",\n");
             json.Append("  \"action_result\": ").Append(Quote(_actionResult)).Append(",\n");

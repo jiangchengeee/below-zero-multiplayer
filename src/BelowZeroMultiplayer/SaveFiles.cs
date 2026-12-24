@@ -450,6 +450,16 @@ namespace BelowZeroMultiplayer
                 {
                     try
                     {
+                        string name = Path.GetFileName(dirs[i]);
+                        if (name.StartsWith("bzm_p", StringComparison.Ordinal))
+                        {
+                            // Per-process world copies may belong to another
+                            // game instance sharing SavedGames. Only remove
+                            // abandoned copies after a full day.
+                            DateTime written = Directory.GetLastWriteTimeUtc(dirs[i]);
+                            if (DateTime.UtcNow - written < TimeSpan.FromHours(24))
+                                continue;
+                        }
                         Directory.Delete(dirs[i], true);
                         count++;
                     }
@@ -464,6 +474,14 @@ namespace BelowZeroMultiplayer
                 Plugin.Log.LogWarning("BZM: 清理临时存档失败: " + e.Message);
             }
             return count;
+        }
+
+        public static string ProcessTempSlotName(string tag)
+        {
+            int pid = 0;
+            try { pid = System.Diagnostics.Process.GetCurrentProcess().Id; }
+            catch { }
+            return "bzm_p" + pid + "_" + tag;
         }
 
         /// <summary>

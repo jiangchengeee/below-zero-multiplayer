@@ -39,3 +39,8 @@
   - Unity container/energy adapter 捕获 Owner Transform；restore 完成、发布基线和 mutation 时上报
   - E2E 用 exact source cell 覆盖 author 近似，初始 restore 过滤并跨 cell 补发；revision 14
   - 新增 P-68/P-69、R-33、D-28；真实 Unity 上报仍需双游戏验证
+- 2026-12-24 深夜 · commit `4548f3c` 之后：真实双游戏持久恢复
+  - 新增 `persistent-world` 自动驱动与三阶段 host/guest→server restart→reopen 编排
+  - 修复共享 `bzm_world` 临时槽/清理竞态；增加 host foreground warmup；comparator 聚焦 durable containers/energy
+  - 实际运行：host 33/guest 33/reopen 33 containers，energy 6/6/6，真实搬运跨重启恢复
+  - 新增 P-70..P-72、R-34、D-29；进程 E2E 继续作为秒级回归，真实 Unity 场景作为发布验收

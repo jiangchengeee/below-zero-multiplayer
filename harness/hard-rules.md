@@ -115,3 +115,7 @@ revision 与恢复结果。容器/电池/基地/半成品恢复变化还要同�
 **R-33 `ENTITY_CELLS` 是元数据覆盖，不是业务 mutation。**
 未知/未 materialize 实体只更新 Session cell map，后续 snapshot/mutation 一起持久化；已 materialize 实体 cell 改变才写 `spatial-cells` action（P-68）。
 上报真实坐标必须来自拥有该对象的 Unity Owner Transform，不能把集合类强转 Component（P-69）。
+
+**R-34 同机多实例的临时存档必须按进程隔离，清理器不能碰活进程目录。**
+World 下载槽用 `bzm_p<pid>_*`；清理只删除本进程可确定废弃或超过保留期的 `bzm_p*`（P-70）。
+双游戏持久验收必须等第一个前台实例完成 streaming 后再启动第二实例（P-71）。

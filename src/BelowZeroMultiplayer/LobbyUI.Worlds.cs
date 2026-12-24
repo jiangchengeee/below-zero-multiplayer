@@ -49,6 +49,8 @@ namespace BelowZeroMultiplayer
         private int _worldUploadNext;
         private int _worldUploadCount;
         private bool _worldUploadStarted;
+        private string _lastCreatedWorldID;
+        private bool _worldPreparedForTest;
         private string _worldDownloadID;
         private string _worldReadySlot;
         private volatile bool _worldDownloading;
@@ -86,6 +88,32 @@ namespace BelowZeroMultiplayer
 
         public bool HasActiveSession { get { return InRoom || IsInWorldSession; } }
         public string WorldSessionId { get { return _worldSessionId ?? ""; } }
+        public string LastCreatedWorldID { get { return _lastCreatedWorldID ?? ""; } }
+        public bool IsWorldPreparedForTest { get { return _worldPreparedForTest; } }
+
+        public bool CreateWorldForTest(string name, int maxPlayers, string slot)
+        {
+            if (Sender == null || string.IsNullOrEmpty(name)
+                || string.IsNullOrEmpty(slot)) return false;
+            _lastCreatedWorldID = null;
+            _worldPreparedForTest = false;
+            _pendingWorldImportSlot = slot;
+            _pendingWorldImportID = null;
+            Sender("WORLD_CREATE", new[] { name, maxPlayers.ToString() });
+            return true;
+        }
+
+        public bool OpenWorldForTest(string worldID)
+        {
+            if (Sender == null || string.IsNullOrEmpty(worldID)) return false;
+            Sender("WORLD_OPEN", new[] { worldID });
+            return true;
+        }
+
+        public bool CloseWorldForTest()
+        {
+            return FreezeWorldSession();
+        }
 
         /// <summary>Test/UI-preview hook. Normal hotkey behavior is unchanged.</summary>
         public bool OpenWorldPageForPreview(bool createPage)
@@ -119,7 +147,8 @@ namespace BelowZeroMultiplayer
                 new Vector2(205f, 208f), new Vector2(110f, 42f), RequestWorldList);
             _worldFreezeButton = MakeButton(_worldHubPage.transform,
                 Loc.T("冻结世界", "Freeze world"),
-                new Vector2(-90f, 208f), new Vector2(150f, 42f), FreezeWorldSession,
+                new Vector2(-90f, 208f), new Vector2(150f, 42f),
+                () => { FreezeWorldSession(); },
                 BtnKind.Danger);
             MakeButton(_worldHubPage.transform, Loc.T("＋ 创建世界", "＋ Create world"),
                 new Vector2(365f, 208f), new Vector2(170f, 42f), () => ShowPage(_worldCreatePage),
@@ -269,6 +298,8 @@ namespace BelowZeroMultiplayer
             {
                 case "WORLD_CREATED":
                     _pendingWorldImportID = msg.Arg(0);
+                    _lastCreatedWorldID = msg.Arg(0);
+                    _worldPreparedForTest = false;
                     if (!string.IsNullOrEmpty(_pendingWorldImportSlot))
                     {
                         StartWorldUpload(_pendingWorldImportSlot);
@@ -295,6 +326,8 @@ namespace BelowZeroMultiplayer
                         StartWorldTcpUpload(msg.Arg(1));
                     break;
                 case "WORLD_IMPORT_DONE":
+                    if (msg.Arg(0) == _lastCreatedWorldID)
+                        _worldPreparedForTest = true;
                     FinishWorldImport(msg.Arg(0));
                     break;
                 case "WORLD_OPENED":
@@ -486,12 +519,13 @@ namespace BelowZeroMultiplayer
             if (Sender != null) Sender("WORLD_JOIN", new[] { worldID });
         }
 
-        private void FreezeWorldSession()
+        private bool FreezeWorldSession()
         {
             if (!IsWorldCoordinator(MyId) || string.IsNullOrEmpty(_worldSessionId))
-                return;
+                return false;
             _hint.text = Loc.T("正在冻结世界…", "Freezing world…");
             if (Sender != null) Sender("WORLD_CLOSE", new[] { _worldSessionId });
+            return true;
         }
 
         private void ClearWorldSession()
@@ -751,7 +785,7 @@ namespace BelowZeroMultiplayer
                     if (packed.Length != total) throw new Exception("World save size mismatch");
                     byte[] raw = packed;
                     try { raw = SaveFiles.Gunzip(packed); } catch { }
-                    string slot = "bzm_world_" + worldID;
+                    string slot = SaveFiles.ProcessTempSlotName("world_" + worldID);
                     if (!SaveFiles.WriteSlot(slot, new List<string>(paths),
                         new List<int>(sizes), raw))
                         throw new Exception("Could not write world save");

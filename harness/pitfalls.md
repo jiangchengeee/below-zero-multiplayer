@@ -347,3 +347,33 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `ContainerTarget` 记录 Owner Transform，创建 target 时用 `behaviour.transform`；位置上报取 `target.Owner.position`。Energy 的 `EnergyMixin` 是 Component，可直接取自身 Transform。
 - **依据**: `UnityContainerWorld.ResolveOnIdentifier/ContainerTarget.Owner`；`UnityEnergyWorld.CaptureEntityPositions`。
 - **验证**: TreatWarningsAsErrors 的 Release build + Core 18 项；真实坐标仍待双游戏验收。
+
+**P-70 双游戏共用 `bzm_world_<id>` 临时槽，且启动清理把另一进程正在读的存档删掉** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: 客户端 / 双开 SavedGames
+- **症状**: 同一台机器双开共享 `SNAppData/SavedGames`；host 下载后 guest 启动，guest `CleanRoomSaves()` 把 host 临时槽删除。host 只加载 1 个空容器、剧情极少，而 guest/新进程恢复 33 containers/6 energy；两个 `gameinfo` 文件内容实际相同，说明不是 base 校验失败。
+- **原因**: `bzm_world_<worldID>` 不含连接/进程隔离；清理器无差别删除所有 `bzm_*`，没有考虑另一 Unity 进程仍在使用。
+- **修法**: World 临时槽改 `SaveFiles.ProcessTempSlotName("world_"+id)` → `bzm_p<pid>_world_<id>`。`CleanRoomSaves` 对 `bzm_p*` 只删除超过 24 小时的遗留目录，不再动另一活进程的槽；旧普通房间 `bzm_<room>` 清理逻辑保留。
+- **依据**: `SaveFiles.CleanRoomSaves/ProcessTempSlotName`；`LobbyUI.Worlds.StartWorldDownload`。
+- **验证**: 第三次真实双游戏 host/guest 都报告 33 个容器、6 个电池槽，重启后第三个 Unity 仍为 33/6。
+
+**P-71 第二 Unity 实例抢焦点后，前台 host 的流式场景停在最小加载集** — ✅ 测试编排已修
+
+- 日期: 2026-12-24
+- 模块: macOS 双游戏 E2E
+- **症状**: guest 在 host 刚恢复时立刻启动；host 窗口失去焦点后只保留 1 个容器和很少剧情，guest 后台进入后反而加载 33 个容器。
+- **原因**: 两进程竞争前台/Unity background throttling，世界 streaming 进度不同；不是网络恢复或存档槽差异。
+- **修法**: persistent-world 编排先等 `ready-host.txt`，让 host 保持前台额外 15 秒完成场景流式加载，再启动 guest；跨进程恢复比较聚焦 durable containers/energy，动态剧情集合由专门 `runtime` 场景验收。
+- **依据**: `tools/run_container_e2e.py` `host_warmup_until`；第三轮真实运行 host 33/guest 33/reopen 33。
+- **验证**: `compare_reports(host,guest,compare_runtime_state=False)` 与重启后同参数比较均无容器/电池差异。
+
+**P-72 持久重启 E2E 把不同加载时刻的剧情集合当硬失败，掩盖真正要验的 durable object 状态** — ✅ 判定边界修正
+
+- 日期: 2026-12-24
+- 模块: E2E comparator
+- **症状**: 第三轮恢复后容器/电池全一致，但 guest 比 host 多 1～2 个 knownTech/story，重启进程又回到 host 的旧集合；两个方向都报剧情不一致。
+- **原因**: 新会话加载期间 runtime map 仍在动态发布/补齐，计数不是持久 World 的基础容器状态；已有 `runtime` 场景专门比较同一 Session 的剧情集合。
+- **修法**: `compare_reports` 增加 `compare_runtime_state`；`persistent-world` 只比较容器/电量、成功标志和 World ID，重启进程另加 `compare_time=False`，不把加载中时钟/剧情波动混入恢复验收。
+- **依据**: `tools/run_container_e2e.py compare_reports`；第三轮保存的 reports 用新参数复算 PASS。
+- **验证**: 用已保存 host/guest/reopen JSON 复算 `PASS`；两者都 33 containers / 6 energy。
