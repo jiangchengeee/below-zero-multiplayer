@@ -18,6 +18,7 @@ namespace BelowZeroMultiplayer
             if (ApplyingContainer || _instance == null || _instance._net == null) return;
             if (_instance._ui == null || !_instance._ui.InRoom) return;
             if (item == null || item.item == null) return;
+            if (c.tr != null && c.tr.GetComponentInParent<Player>() != null) return;   // 玩家自己的背包/装备：不同步
             string iuid = UidOf(item.item.transform);
             string cuid = UidOf(c.tr);
             if (string.IsNullOrEmpty(iuid) || string.IsNullOrEmpty(cuid)) return;
@@ -29,6 +30,7 @@ namespace BelowZeroMultiplayer
             if (ApplyingContainer || _instance == null || _instance._net == null) return;
             if (_instance._ui == null || !_instance._ui.InRoom) return;
             if (item == null || item.item == null) return;
+            if (c.tr != null && c.tr.GetComponentInParent<Player>() != null) return;
             string iuid = UidOf(item.item.transform);
             string cuid = UidOf(c.tr);
             if (string.IsNullOrEmpty(iuid) || string.IsNullOrEmpty(cuid)) return;
