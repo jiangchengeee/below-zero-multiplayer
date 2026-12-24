@@ -620,6 +620,7 @@ namespace BelowZeroMultiplayer
 
             Player p = Player.main;
             if (p == null) return;   // 还在加载存档，等 Player.main 出来
+            if (WaitScreen.IsWaiting) return;   // 还在加载/读盘 → 等加载真正结束再传
             int host = _ui.RoomHostId;
             if (host == 0 || host == _net.PlayerId) { _spawnNearHost = false; return; }
 
@@ -663,8 +664,9 @@ namespace BelowZeroMultiplayer
             catch { }
             try { p.SetCurrentSub(null); } catch { }
 
-            // 加载可能还没结束、后面还会把玩家摆回存档里的位置 → 再重复摆 4 秒
-            _spawnNearHostUntil = Time.unscaledTime + 4f;
+            // 一次就够（等 WaitScreen 结束才传）——之前每帧都传 + 每次都把截止时间 +4 秒
+            // → 永远停不下来，人就被钉在房主旁边动不了
+            _spawnNearHost = false;
             if (!_spawnNearHostLogged)
             {
                 _spawnNearHostLogged = true;

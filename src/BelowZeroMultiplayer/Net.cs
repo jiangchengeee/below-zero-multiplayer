@@ -437,9 +437,9 @@ namespace BelowZeroMultiplayer
                             SendReliable("PING");   // 心跳（服务器会忽略；KCP 的 ACK 也算“收到”）
                         }
 
-                        if (Environment.TickCount - lastRecv > 8000)
+                        if (Environment.TickCount - lastRecv > 20000)
                         {
-                            Plugin.Log.LogWarning("BZM: KCP 8 秒没收到任何包 → 重连");
+                            Plugin.Log.LogWarning("BZM: KCP 20 秒没收到任何包 → 重连");
                             break;
                         }
 
