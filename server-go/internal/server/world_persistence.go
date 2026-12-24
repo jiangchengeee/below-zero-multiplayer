@@ -510,6 +510,8 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 				strconv.FormatUint(snapshot.Revision, 10), domain, key, exists, runtime.Value))
 		case value.Kind == "energy.slot":
 			sendRestoreEnergy(c, worldID, snapshot.Revision, value.Payload)
+		case value.Kind == "base.snapshot" || value.Kind == "base.removed":
+			sendRestoreBase(c, worldID, snapshot.Revision, value.Payload)
 		}
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldRestoreEnd, worldID,

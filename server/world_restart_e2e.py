@@ -75,6 +75,7 @@ class RestoreState:
     container_counts: dict[str, int] = field(default_factory=dict)
     runtime: dict[str, tuple[bool, str]] = field(default_factory=dict)
     energy: dict[str, tuple[bool, str, int, float]] = field(default_factory=dict)
+    bases: dict[str, list[str] | None] = field(default_factory=dict)
 
     def consume(self, message: list[str]) -> bool:
         typ = message[0]
@@ -93,6 +94,11 @@ class RestoreState:
         elif typ == "WORLD_RESTORE_ENERGY":
             self.energy[message[3] + "|" + message[4]] = (
                 message[5] == "1", message[6], int(message[7]), float(message[8]))
+        elif typ == "WORLD_RESTORE_BASE":
+            if message[3] == "1":
+                self.bases[message[4]] = message[5:]
+            else:
+                self.bases[message[4]] = None
         return typ == "WORLD_RESTORE_END"
 
     def container_items(self, uid: str) -> list[tuple[str, int, str]]:
@@ -111,6 +117,7 @@ class RestoreState:
             },
             "runtime": {key: list(value) for key, value in sorted(self.runtime.items())},
             "energy": {key: list(value) for key, value in sorted(self.energy.items())},
+            "bases": {key: value for key, value in sorted(self.bases.items())},
         }
 
 
@@ -298,6 +305,12 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.send("ENERGY_SYNC_END", "energy-gen")
         guest.wait_for({"ENERGY_SET"}, predicate=lambda message: message[1] == str(guest.player_id))
 
+        base_data = base64.b64encode(b"protobuf-base-fixture").decode()
+        host.send("BASE", "base-a", 1, 2, 3, 0, 0, 0, 1, base_data)
+        host.send("BASE", "base-b", 4, 5, 6, 0, 0, 0, 1, base_data)
+        host.send("BASEGONE", "base-b")
+        time.sleep(0.1)
+
         host.send("WORLD_CLOSE", world_id)
         host.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
     finally:
@@ -309,7 +322,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
     manifest_path = root / world_id / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    if manifest["latest_revision"] != 5 or manifest["checkpoint_revision"] != 5:
+    if manifest["latest_revision"] != 8 or manifest["checkpoint_revision"] != 8:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
     server = start_server(binary, root, port, work_dir / "server-2.log")
@@ -324,13 +337,17 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         reopened.send("WORLD_RESTORE_REQ", world_id)
         restored = collect_restore(reopened, world_id)
         expected = {
-            "revision": 5,
+            "revision": 8,
             "containers": {
                 "destination": [["item-a", 42, ""]],
                 "source": [],
             },
             "runtime": {"time|cycle": [True, "42.5"]},
             "energy": {"owner-1|0": [True, "battery-b", 43, 0.9]},
+            "bases": {
+                "base-a": ["1", "2", "3", "0", "0", "0", "1", base_data],
+                "base-b": None,
+            },
         }
         actual = restored.as_dict()
         if actual != expected:

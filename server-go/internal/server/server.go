@@ -1618,6 +1618,18 @@ func (s *Server) handleBase(c *hub.Client, msg proto.Message) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 {
 		return
 	}
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		actor, ok := persistentIdentity(c)
+		if !ok {
+			s.worldError(c, "sync", "identity_required")
+			return
+		}
+		if err := s.worldPersistence.applyBase(c.Room.ID, actor, true, msg.Args); err != nil {
+			log.Printf("[世界] 基地快照写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
+			return
+		}
+	}
 	args := make([]string, 0, len(msg.Args)+1)
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
@@ -1629,6 +1641,17 @@ func (s *Server) handleBase(c *hub.Client, msg proto.Message) {
 func (s *Server) handleBaseGone(c *hub.Client, msg proto.Message) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
 		return
+	}
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		actor, ok := persistentIdentity(c)
+		if !ok {
+			return
+		}
+		if err := s.worldPersistence.applyBase(c.Room.ID, actor, false, msg.Args); err != nil {
+			log.Printf("[世界] 基地删除写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
+			return
+		}
 	}
 	args := make([]string, 0, len(msg.Args)+1)
 	args = append(args, strconv.Itoa(c.PlayerID))
