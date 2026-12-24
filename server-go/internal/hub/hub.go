@@ -13,7 +13,7 @@ import (
 
 // sendQueueSize 是每个连接自己的发送队列长度。
 // 10Hz 位置包 + 聊天，64 条 ≈ 几秒的缓冲，够了。
-const sendQueueSize = 64
+const sendQueueSize = 1024
 
 // Client 表示一个已连接的客户端。
 type Client struct {

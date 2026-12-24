@@ -99,7 +99,7 @@ func (l *kcpListener) Accept() (Conn, error) {
 	}
 	// 规则 12：interval 10ms / fastresend 2 / nodelay 1 / nocwnd 1
 	s.SetNoDelay(1, 10, 2, 1)
-	s.SetWindowSize(128, 128)
+	s.SetWindowSize(1024, 1024)   // 存档 10MB 的传输窗口：128→1024
 	// 不设 SetStreamMode(true)：kcp-go 默认 message 模式和客户端 kcp2k 一致。
 	s.SetMtu(1200)
 	return newKCPConn(s, l), nil

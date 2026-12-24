@@ -387,7 +387,7 @@ namespace BelowZeroMultiplayer
 
                     kcp2k.Kcp k = new kcp2k.Kcp(conv, KcpOutput);
                     k.SetNoDelay(1, 10, 2, true);   // interval 10ms / fastresend 2 / nodelay 1 / nocwnd
-                    k.SetWindowSize(128, 128);
+                    k.SetWindowSize(1024, 1024);   // 存档传 10MB：128 段窗口太小（~0.5MB/s）→ 放大
                     _kcp = k;
 
                     _connected = true;

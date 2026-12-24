@@ -30,7 +30,7 @@ const saveChunkSize = 4096
 const maxSaveSize = 64 * 1024 * 1024
 
 // 一次 SAVE_GET 最多要多少块（防止一次塞爆发送队列）
-const maxSaveGetCount = 32
+const maxSaveGetCount = 256
 
 type saveFile struct {
 	Path string

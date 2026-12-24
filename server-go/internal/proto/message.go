@@ -68,6 +68,10 @@ const (
 	// S→C 前面加 <playerId>
 	TypePStat = "PSTAT"
 
+	// 玩家死亡后的复活点（GetRespawnPosition）：C→S: RESPAWN <x> <y> <z>
+	// S→C 前面加 <playerId>
+	TypeRespawn = "RESPAWN"
+
 	// 房间
 	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
 	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>

@@ -363,7 +363,7 @@ namespace BelowZeroMultiplayer
 
             // 每帧最多发 8 块（32KB），别把这一帧卡死
             int sent = 0;
-            while (_uploadNextChunk * SaveFiles.ChunkSize < _uploadTotal && sent < 8)
+            while (_uploadNextChunk * SaveFiles.ChunkSize < _uploadTotal && sent < 32)
             {
                 int off = _uploadNextChunk * SaveFiles.ChunkSize;
                 int len = Math.Min(SaveFiles.ChunkSize, _uploadTotal - off);
@@ -464,9 +464,9 @@ namespace BelowZeroMultiplayer
             }
 
             // 保持 8 块左右的"在途"窗口：收到一批再要下一批
-            while (_downRequested < _downChunkCount && _downRequested - _downReceived < 8)
+            while (_downRequested < _downChunkCount && _downRequested - _downReceived < 64)
             {
-                int want = Math.Min(16, _downChunkCount - _downRequested);
+                int want = Math.Min(64, _downChunkCount - _downRequested);
                 Sender("SAVE_GET", new[] { _downRequested.ToString(), want.ToString() });
                 _downRequested += want;
             }

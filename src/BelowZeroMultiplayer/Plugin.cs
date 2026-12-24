@@ -613,6 +613,35 @@ namespace BelowZeroMultiplayer
             return null;
         }
 
+        private readonly Dictionary<int, Vector3> _remoteRespawn = new Dictionary<int, Vector3>();
+        private readonly Dictionary<int, float> _remoteRespawnAt = new Dictionary<int, float>();
+        private float _respawnSendAt;
+
+        private void PollRespawnPoint()
+        {
+            if (_net == null || _net.PlayerId == 0) return;
+            if (Time.unscaledTime < _respawnSendAt) return;
+            _respawnSendAt = Time.unscaledTime + 1f;
+            Player p = Player.main;
+            if (p == null) return;
+            Vector3 rp;
+            try { rp = p.GetRespawnPosition(); } catch { return; }
+            if (rp.sqrMagnitude < 0.001f) return;
+            _net.Send("RESPAWN",
+                rp.x.ToString("F1", CultureInfo.InvariantCulture),
+                rp.y.ToString("F1", CultureInfo.InvariantCulture),
+                rp.z.ToString("F1", CultureInfo.InvariantCulture));
+        }
+
+        private void OnRespawn(NetMessage msg)
+        {
+            if (msg.Args.Length < 4) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            _remoteRespawn[id] = new Vector3(PF(msg.Arg(1)), PF(msg.Arg(2)), PF(msg.Arg(3)));
+            _remoteRespawnAt[id] = Time.unscaledTime;
+        }
+
         /// <summary>在房主（海蛟号里的座位）周围找一个“没有碰撞体”的最近点当出生点。</summary>
         private static bool FindSafeSpawnPointNear(Vector3 center, float yaw, out Vector3 result)
         {
@@ -672,11 +701,20 @@ namespace BelowZeroMultiplayer
             Quaternion rot = Quaternion.Euler(0f, s.Yaw, 0f);
             Vector3 target = s.Pos + rot * new Vector3(1.2f, 0f, -1.2f);
 
+            // 优先：房主的「死亡后复活点」（Player.GetRespawnPosition：基地的床/救生舱）
+            Vector3 rpPos;
+            float rpAt;
+            bool useRespawn = _remoteRespawn.TryGetValue(host, out rpPos)
+                && _remoteRespawnAt.TryGetValue(host, out rpAt)
+                && Time.unscaledTime - rpAt < 5f
+                && rpPos.sqrMagnitude > 0.001f;
+            if (useRespawn) target = rpPos;
+
             // 房主在海蛟号里（正在开/坐着）→ 别直接传到车里面（会卡在车里/穿模）。
             // 之前用 FindExitPoint（车尾出口，离房主有点远）→ 先试「车旁边最近的安全点」，
             // 都不行再用出口点。
             string hostTruckUid;
-            if (_remoteTruckIn.TryGetValue(host, out hostTruckUid))
+            if (!useRespawn && _remoteTruckIn.TryGetValue(host, out hostTruckUid))
             {
                 SeaTruckSegment hostTruck = FindTruckSegmentByUid(hostTruckUid);
                 if (hostTruck != null)
@@ -716,7 +754,8 @@ namespace BelowZeroMultiplayer
             if (!_spawnNearHostLogged)
             {
                 _spawnNearHostLogged = true;
-                Log.LogInfo("BZM: 队友出生 → 传送到房主旁边 " + target.ToString("F1") + " (host=" + host
+                Log.LogInfo("BZM: 队友出生 → 传送到" + (useRespawn ? "房主复活点" : "房主旁边") + " "
+                    + target.ToString("F1") + " (host=" + host
                     + " interior=" + (p.currentInterior != null ? "set" : "null") + ")");
             }
         }
@@ -1119,6 +1158,7 @@ namespace BelowZeroMultiplayer
             SendVehicleState();
             PollTruckInside();
             PollPlayerVitals();
+            PollRespawnPoint();
             PollBaseSync();
             TrySpawnNearHost();
 
@@ -1558,6 +1598,8 @@ namespace BelowZeroMultiplayer
             _seatruckLockAfter = Time.unscaledTime + 30f;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
             _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
+            _remoteRespawn.Clear();
+            _remoteRespawnAt.Clear();
             // 切场景后 10 秒内看到的基地当作“读档自带的”（只记录不发）；
             // 10 秒后新冒出来的才是玩家新建的。之前用“第一次扫就算初始化”，
             // 但读档时第一次扫可能基地还没生成 → 已有基地会被误判成新基地发出去。
@@ -1683,6 +1725,9 @@ namespace BelowZeroMultiplayer
                         break;
                     case "PSTAT":
                         OnPStat(msg);
+                        break;
+                    case "RESPAWN":
+                        OnRespawn(msg);
                         break;
                     case "WELCOME":
                         // Net 已经处理过了（分配 playerId）。
