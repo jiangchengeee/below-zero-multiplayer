@@ -23,6 +23,7 @@ var (
 	ErrNotCreator     = errors.New("only the world creator can do this")
 	ErrNotReady       = errors.New("world has no base save yet")
 	ErrActive         = errors.New("world already has an active session")
+	ErrNotActive      = errors.New("world has no active session")
 	ErrNotCoordinator = errors.New("only the active coordinator can close this session")
 	ErrWorldLimit     = errors.New("creator reached the world limit")
 	ErrInvalidInput   = errors.New("invalid world request")
@@ -122,6 +123,30 @@ func (m *Manager) GetForMember(actor identity.ID, worldID string) (world.Record,
 	return record, nil
 }
 
+// Join adds a player to the persistent membership list. Invite/permission
+// policy is intentionally minimal for the first cooperative-world version.
+func (m *Manager) Join(actor identity.ID, worldID string) (world.Record, error) {
+	if !actor.Valid() {
+		return world.Record{}, ErrInvalidInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var joined world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if record.Status == world.StatusDeleting || record.Status == world.StatusDeleted {
+			return world.ErrInvalidTransition
+		}
+		if !record.IsMember(actor) {
+			if err := record.AddMember(actor); err != nil {
+				return err
+			}
+		}
+		joined = *record
+		return nil
+	})
+	return joined, err
+}
+
 func (m *Manager) ListFor(actor identity.ID) ([]world.Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -166,6 +191,52 @@ func (m *Manager) Open(actor identity.ID, worldID string) (world.Record, error) 
 	return opened, err
 }
 
+// JoinActive returns the active session to an existing member without
+// changing its coordinator. The server calls it only when it already owns a
+// live runtime room, so the ACTIVE marker and the runtime host cannot diverge.
+func (m *Manager) JoinActive(actor identity.ID, worldID string) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, err := m.store.Get(worldID)
+	if err != nil {
+		return world.Record{}, err
+	}
+	if !record.IsMember(actor) {
+		return world.Record{}, ErrNotMember
+	}
+	if record.Status != world.StatusActive {
+		return world.Record{}, ErrNotActive
+	}
+	return record, nil
+}
+
+// ReclaimActive adopts an ACTIVE marker left by a previous server process.
+// The caller must have verified that this process has no live runtime room
+// for the world. It makes the first reconnecting member the new coordinator
+// instead of leaving the durable marker owned by an offline server.
+func (m *Manager) ReclaimActive(actor identity.ID, worldID string) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var reclaimed world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if !record.IsMember(actor) {
+			return ErrNotMember
+		}
+		if record.Status != world.StatusActive {
+			return ErrNotActive
+		}
+		record.Coordinator = actor
+		record.LastPlayedAt = m.now().UTC()
+		record.UpdatedAt = m.now().UTC()
+		if err := record.Validate(); err != nil {
+			return err
+		}
+		reclaimed = *record
+		return nil
+	})
+	return reclaimed, err
+}
+
 // DisconnectCoordinator suspends worlds coordinated by a player whose network
 // session ended. A later coordinator failover layer may replace this with a
 // handoff, but the first persistent-world version freezes safely.
@@ -204,6 +275,30 @@ func (m *Manager) Suspend(worldID string) (world.Record, error) {
 			return err
 		}
 		suspended = *record
+		return nil
+	})
+	return suspended, err
+}
+
+// SuspendIfActive is the idempotent cleanup used when a live runtime room
+// disappears. A room teardown after an explicit Close or coordinator
+// disconnect must not turn successful shutdown into an error.
+func (m *Manager) SuspendIfActive(worldID string) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, err := m.store.Get(worldID)
+	if err != nil {
+		return world.Record{}, err
+	}
+	if record.Status != world.StatusActive {
+		return record, nil
+	}
+	var suspended world.Record
+	_, err = m.store.Update(worldID, func(current *world.Record) error {
+		if err := current.Suspend(m.now()); err != nil {
+			return err
+		}
+		suspended = *current
 		return nil
 	})
 	return suspended, err

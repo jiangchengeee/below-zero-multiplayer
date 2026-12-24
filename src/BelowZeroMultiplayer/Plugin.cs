@@ -428,7 +428,7 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
-            if (_ui.InRoom)
+            if (_ui.HasActiveSession)
             {
                 _ui.SetOpen(true);      // 会自己弹房间页
                 return;
@@ -834,7 +834,7 @@ namespace BelowZeroMultiplayer
         {
             if (_inWorldAnnounced) return;
             if (_net == null || _net.PlayerId == 0) return;
-            if (_ui == null || !_ui.InRoom) return;
+            if (_ui == null || !_ui.HasActiveSession) return;
             if (Player.main == null || WaitScreen.IsWaiting) return;
             if (_spawnNearHost) return;   // 出生传送还没做完
             _inWorldAnnounced = true;
@@ -895,7 +895,7 @@ namespace BelowZeroMultiplayer
         {
             List<VitalsEntry> list = new List<VitalsEntry>();
             Plugin inst = _instance;
-            if (inst == null || inst._ui == null || !inst._ui.InRoom) return list;
+            if (inst == null || inst._ui == null || !inst._ui.HasActiveSession) return list;
             if (Player.main == null) return list;
 
             int my = inst._net != null ? inst._net.PlayerId : 0;
@@ -1875,7 +1875,7 @@ namespace BelowZeroMultiplayer
                         // 如果是重连（之前还在房间里）→ 服务器已经把咱们当新人了 →
                         // 清掉本地残留的房间状态，不然 Ctrl+R 打开的是早就没了的旧房间。
                         _containerReplication.ResetSession();
-                        if (_ui != null && _ui.InRoom)
+                        if (_ui != null && _ui.HasActiveSession)
                         {
                             _ui.OnReconnected();
                         }
@@ -2164,7 +2164,7 @@ namespace BelowZeroMultiplayer
 
             // 房主：人在海蛟号里、但没在开（刚下车/站着）→ 也要续发它的位置。
             // 不然别人读完档后，他本地那辆会停在存档里的旧位置（房主早开远了）→ 看不见车。
-            if (_ui != null && _net.PlayerId == _ui.RoomHostId)
+            if (_ui != null && _net.PlayerId == _ui.SessionHostId)
             {
                 string myTruckUid = GetLocalTruckInUid();
                 if (!string.IsNullOrEmpty(myTruckUid) && myTruckUid != "-")

@@ -560,6 +560,11 @@ namespace BelowZeroMultiplayer
                     ShowPage(_roomPage);
                     RequestRoomInfo();     // 顺便刷新一下成员表
                 }
+                else if (IsInWorldSession)
+                {
+                    ShowPage(_worldHubPage);
+                    RequestWorldList();
+                }
                 else
                 {
                     ShowPage(_lobbyPage);

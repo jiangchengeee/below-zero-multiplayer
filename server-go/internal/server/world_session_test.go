@@ -1,0 +1,225 @@
+package server
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
+)
+
+type worldSessionFixture struct {
+	server  *Server
+	manager *worldmanager.Manager
+	record  world.Record
+	creator identity.ID
+	guest   identity.ID
+	host    *hub.Client
+	member  *hub.Client
+}
+
+func newWorldSessionFixture(t *testing.T) *worldSessionFixture {
+	t.Helper()
+	store, err := worldstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := worldmanager.New(store)
+	creator, _ := identity.Development("world-session-creator")
+	guest, _ := identity.Development("world-session-guest")
+	record, err := manager.Create(creator, "Session World", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.ImportBase(creator, record.ID, bytes.NewReader([]byte("base save")),
+		world.BaseFile{Path: "gameinfo.json", Size: 9}); err != nil {
+		t.Fatal(err)
+	}
+	record, err = manager.GetForMember(creator, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(false)
+	srv.SetWorldManager(manager)
+	f := &worldSessionFixture{
+		server:  srv,
+		manager: manager,
+		record:  record,
+		creator: creator,
+		guest:   guest,
+		host: &hub.Client{
+			PlayerID: 1, Name: "host", PersistentID: string(creator),
+			Send: make(chan []byte, 32), // done is intentionally nil in this unit fixture
+		},
+		member: &hub.Client{
+			PlayerID: 2, Name: "guest", PersistentID: string(guest),
+			Send: make(chan []byte, 32),
+		},
+	}
+	srv.clients[f.host.PlayerID] = f.host
+	srv.clients[f.member.PlayerID] = f.member
+	return f
+}
+
+func TestWorldSessionSharesRuntimeAndMemberLeaveDoesNotFreeze(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	opened := f.openAndRead(t, f.host, false)
+	if opened.Arg(0) != f.record.ID || opened.Arg(1) != "ACTIVE" || sessionInt(t, opened, 4) != 1 {
+		t.Fatalf("host open = %#v", opened)
+	}
+
+	joined := f.openAndRead(t, f.member, true)
+	if joined.Arg(0) != f.record.ID || sessionInt(t, joined, 4) != f.host.PlayerID {
+		t.Fatalf("member join = %#v", joined)
+	}
+	if f.host.Room == nil || f.host.Room != f.member.Room {
+		t.Fatal("member did not attach to the coordinator's runtime room")
+	}
+	record, err := f.manager.GetForMember(f.guest, f.record.ID)
+	if err != nil || len(record.Members) != 2 {
+		t.Fatalf("membership = %#v, %v", record.Members, err)
+	}
+
+	f.server.handleCont(f.member, proto.Message{
+		Type: proto.TypeContMove,
+		Args: []string{"item", "container", "12"},
+	})
+	assertSessionMessage(t, f.host, "CONT_MOVE 2 item container 12")
+
+	f.server.leaveRoom(f.member, "left")
+	assertSessionMessage(t, f.host, `ROOM_LEFT 2 guest`)
+	record, err = f.manager.GetForMember(f.creator, f.record.ID)
+	if err != nil || record.Status != world.StatusActive {
+		t.Fatalf("world after member leave = %#v, %v", record, err)
+	}
+	if f.host.Room == nil || f.host.Room.Count() != 1 {
+		t.Fatal("member leave changed the coordinator runtime")
+	}
+}
+
+func TestWorldSessionOnlyCoordinatorCanClose(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+
+	f.server.handleWorldClose(f.member, proto.Message{Args: []string{f.record.ID}})
+	assertSessionMessage(t, f.member, "WORLD_ERROR close not_coordinator")
+	record, err := f.manager.GetForMember(f.creator, f.record.ID)
+	if err != nil || record.Status != world.StatusActive {
+		t.Fatalf("non-coordinator close changed world = %#v, %v", record, err)
+	}
+
+	f.server.handleWorldClose(f.host, proto.Message{Args: []string{f.record.ID}})
+	closed := assertSessionMessage(t, f.host, "")
+	if closed.Type != proto.TypeWorldClosed || closed.Arg(1) != "OFFLINE" {
+		t.Fatalf("close response = %#v", closed)
+	}
+	record, err = f.manager.GetForMember(f.creator, f.record.ID)
+	if err != nil || record.Status != world.StatusOffline {
+		t.Fatalf("closed world = %#v, %v", record, err)
+	}
+	if _, ok := f.server.worldRuntime.get(f.record.ID); ok {
+		t.Fatal("runtime room survived explicit close")
+	}
+}
+
+func TestCoordinatorDisconnectFreezesAndDissolvesRuntime(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+
+	if _, err := f.manager.DisconnectCoordinator(f.creator); err != nil {
+		t.Fatal(err)
+	}
+	f.server.leaveRoom(f.host, "disconnected")
+	assertSessionMessage(t, f.member, "ROOM_DISSOLVED disconnected")
+	record, err := f.manager.GetForMember(f.creator, f.record.ID)
+	if err != nil || record.Status != world.StatusOffline || record.Coordinator != "" {
+		t.Fatalf("world after coordinator disconnect = %#v, %v", record, err)
+	}
+	if f.member.Room != nil {
+		t.Fatal("member still references dissolved runtime room")
+	}
+	if _, ok := f.server.worldRuntime.get(f.record.ID); ok {
+		t.Fatal("runtime room survived coordinator disconnect")
+	}
+}
+
+func TestStaleActiveWorldIsReclaimedByFirstReconnectingMember(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	if _, err := f.manager.Join(f.guest, f.record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.manager.Open(f.creator, f.record.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A fresh server process has the durable ACTIVE marker but no live room.
+	f.server = New(false)
+	f.server.SetWorldManager(f.manager)
+	opened := f.openAndRead(t, f.member, false)
+	if opened.Arg(2) != string(f.guest) || sessionInt(t, opened, 4) != f.member.PlayerID {
+		t.Fatalf("reclaimed open = %#v", opened)
+	}
+	record, err := f.manager.GetForMember(f.guest, f.record.ID)
+	if err != nil || record.Coordinator != f.guest || record.Status != world.StatusActive {
+		t.Fatalf("reclaimed record = %#v, %v", record, err)
+	}
+}
+
+func (f *worldSessionFixture) openAndRead(
+	t *testing.T, client *hub.Client, join bool,
+) proto.Message {
+	t.Helper()
+	msg := proto.Message{Type: proto.TypeWorldOpen, Args: []string{f.record.ID}}
+	if join {
+		msg.Type = proto.TypeWorldJoin
+		f.server.handleWorldJoin(client, msg)
+	} else {
+		f.server.handleWorldOpen(client, msg)
+	}
+	return assertSessionMessage(t, client, "")
+}
+
+func assertSessionMessage(t *testing.T, client *hub.Client, want string) proto.Message {
+	t.Helper()
+	select {
+	case raw := <-client.Send:
+		if want != "" && string(raw) != want {
+			t.Fatalf("message = %q, want %q", raw, want)
+		}
+		msg, err := proto.Parse(string(raw))
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		return msg
+	case <-time.After(time.Second):
+		if want == "" {
+			t.Fatal("timed out waiting for server message")
+		}
+		t.Fatalf("timed out waiting for %q", want)
+		return proto.Message{}
+	}
+}
+
+func sessionInt(t *testing.T, msg proto.Message, index int) int {
+	t.Helper()
+	value, err := msg.IntArg(index)
+	if err != nil {
+		t.Fatalf("argument %d of %#v: %v", index, msg, err)
+	}
+	return value
+}
+
+func TestSessionMessageFormattingGuard(t *testing.T) {
+	msg := proto.Build(proto.TypeWorldOpened, "world_12345678", "ACTIVE", "steam:1", "0", "7")
+	if len(strings.Split(string(msg), " ")) != 6 {
+		t.Fatalf("WORLD_OPENED wire shape = %q", msg)
+	}
+}

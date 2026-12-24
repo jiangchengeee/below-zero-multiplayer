@@ -256,6 +256,7 @@ func TestPersistentWorldManagementLifecycle(t *testing.T) {
 	if closed[0] != "WORLD_CLOSED" || closed[2] != "OFFLINE" {
 		t.Fatalf("closed = %v", closed)
 	}
+	assertNextMessage(t, client, "ROOM_DISSOLVED world%20closed")
 	srv.handleWorldDelete(client, proto.Message{Args: []string{worldID}})
 	assertNextMessage(t, client, "WORLD_DELETED "+worldID)
 }

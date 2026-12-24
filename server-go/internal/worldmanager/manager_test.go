@@ -40,12 +40,19 @@ func TestCreateImportOpenSuspendDeleteLifecycle(t *testing.T) {
 	if record.Status != world.StatusReady {
 		t.Fatalf("status = %s", record.Status)
 	}
+	if _, err := m.Join(member, record.ID); err != nil {
+		t.Fatal(err)
+	}
 	opened, err := m.Open(creator, record.ID)
 	if err != nil || opened.Status != world.StatusActive {
 		t.Fatalf("open = %#v, %v", opened, err)
 	}
-	if _, err := m.Open(member, record.ID); err == nil {
-		t.Fatal("second active open should fail")
+	if _, err := m.Open(member, record.ID); !errors.Is(err, ErrActive) {
+		t.Fatalf("second active open error = %v", err)
+	}
+	joined, err := m.JoinActive(member, record.ID)
+	if err != nil || joined.Coordinator != creator {
+		t.Fatalf("member join active = %#v, %v", joined, err)
 	}
 	if _, err := m.Delete(creator, record.ID); !errors.Is(err, ErrActive) {
 		t.Fatalf("delete active error = %v", err)

@@ -27,14 +27,14 @@ namespace BelowZeroMultiplayer
                 _spawnNearHost = false;
                 return;
             }
-            if (_net == null || _ui == null || !_ui.InRoom) { _spawnNearHost = false; return; }
+            if (_net == null || _ui == null || !_ui.HasActiveSession) { _spawnNearHost = false; return; }
 
             Player p = Player.main;
             if (p == null) return;   // 还在加载存档，等 Player.main 出来
             if (WaitScreen.IsWaiting) return;   // 还在加载/读盘 → 等加载真正结束再传
             // 读档后玩家本来就在海蛟号里（下载的是房主存档，位置一样）→ 不用再传。
             // 之前无条件传送：一旦房主那边短暂 (bed=False) 就会把你从海蛟号丢到“房主旁边”.
-            int host = _ui.RoomHostId;
+            int host = _ui.SessionHostId;
             if (host == 0 || host == _net.PlayerId) { _spawnNearHost = false; return; }
 
             RemotePlayer rp;

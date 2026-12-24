@@ -23,7 +23,7 @@ namespace BelowZeroMultiplayer
                     && _net.Connected
                     && _net.PlayerId != 0
                     && _ui != null
-                    && _ui.InRoom
+                    && (_ui.InRoom || _ui.IsInWorldSession)
                     && Player.main != null
                     && !WaitScreen.IsWaiting;
             }
@@ -37,7 +37,7 @@ namespace BelowZeroMultiplayer
                     && _net.Connected
                     && _net.PlayerId != 0
                     && _ui != null
-                    && _ui.InRoom;
+                    && (_ui.InRoom || _ui.IsInWorldSession);
             }
         }
 
@@ -75,8 +75,8 @@ namespace BelowZeroMultiplayer
             get
             {
                 return CanSendWorldState
-                    && _ui.RoomHostId != 0
-                    && _ui.RoomHostId == _net.PlayerId;
+                    && ((_ui.InRoom && _ui.RoomHostId != 0 && _ui.RoomHostId == _net.PlayerId)
+                        || _ui.IsWorldCoordinator(_net.PlayerId));
             }
         }
 

@@ -28,6 +28,8 @@ namespace BelowZeroMultiplayer
         private Transform _worldListRoot;
         private Text _worldSummary;
         private InputField _worldNameInput;
+        private InputField _worldJoinInput;
+        private Button _worldFreezeButton;
         private Text _worldCreateSummary;
         private readonly List<Button> _worldMaxButtons = new List<Button>();
         private readonly List<WorldEntry> _worlds = new List<WorldEntry>();
@@ -44,8 +46,37 @@ namespace BelowZeroMultiplayer
         private volatile bool _worldDownloading;
         private volatile int _worldDownloadReceived;
         private volatile string _worldDownloadError;
+        private string _worldSessionId;
+        private int _worldCoordinatorPid;
+        private int _pendingWorldCoordinatorPid;
         private readonly List<string> _worldDownloadPaths = new List<string>();
         private readonly List<int> _worldDownloadSizes = new List<int>();
+
+        public bool IsInWorldSession
+        {
+            get { return !string.IsNullOrEmpty(_worldSessionId); }
+        }
+
+        public bool IsWorldCoordinator(int playerId)
+        {
+            return IsInWorldSession && playerId != 0 && playerId == _worldCoordinatorPid;
+        }
+
+        /// <summary>
+        /// The live host for either transport mode. Persistent worlds use the
+        /// runtime coordinator selected by the server, not a traditional room
+        /// creator, because the coordinator can change between sessions.
+        /// </summary>
+        public int SessionHostId
+        {
+            get
+            {
+                if (InRoom) return _roomHostId;
+                return IsInWorldSession ? _worldCoordinatorPid : 0;
+            }
+        }
+
+        public bool HasActiveSession { get { return InRoom || IsInWorldSession; } }
 
         /// <summary>Test/UI-preview hook. Normal hotkey behavior is unchanged.</summary>
         public bool OpenWorldPageForPreview(bool createPage)
@@ -77,6 +108,10 @@ namespace BelowZeroMultiplayer
                 new Vector2(-392f, 208f), new Vector2(150f, 42f), () => ShowPage(_lobbyPage));
             MakeButton(_worldHubPage.transform, Loc.T("刷新", "Refresh"),
                 new Vector2(205f, 208f), new Vector2(110f, 42f), RequestWorldList);
+            _worldFreezeButton = MakeButton(_worldHubPage.transform,
+                Loc.T("冻结世界", "Freeze world"),
+                new Vector2(-90f, 208f), new Vector2(150f, 42f), FreezeWorldSession,
+                BtnKind.Danger);
             MakeButton(_worldHubPage.transform, Loc.T("＋ 创建世界", "＋ Create world"),
                 new Vector2(365f, 208f), new Vector2(170f, 42f), () => ShowPage(_worldCreatePage),
                 BtnKind.Primary);
@@ -87,6 +122,12 @@ namespace BelowZeroMultiplayer
             _worldSummary = MakeText(_worldHubPage.transform, Loc.T("正在读取世界…", "Loading worlds…"),
                 17, TextAnchor.MiddleLeft, new Vector2(70f, 164f), new Vector2(610f, 26f));
             _worldSummary.color = UiStyle.TextDim;
+
+            _worldJoinInput = MakeInput(_worldHubPage.transform,
+                Loc.T("输入世界 ID 加入…", "Join by world ID…"),
+                new Vector2(-90f, 121f), new Vector2(500f, 36f));
+            MakeButton(_worldHubPage.transform, Loc.T("加入", "Join"),
+                new Vector2(250f, 121f), new Vector2(130f, 36f), JoinWorldFromInput);
 
             GameObject scrollGo = NewStretch("WorldScroll", _worldHubPage.transform,
                 new Vector2(50f, 48f), new Vector2(-50f, -142f));
@@ -256,6 +297,8 @@ namespace BelowZeroMultiplayer
                     break;
                 case "WORLD_OPENED":
                     _worldDownloadID = msg.Arg(0);
+                    _pendingWorldCoordinatorPid = msg.IntArg(4);
+                    Plugin.ResetWorldAnnounce();
                     _worldDownloadPaths.Clear();
                     _worldDownloadSizes.Clear();
                     _worldDownloadReceived = 0;
@@ -281,6 +324,12 @@ namespace BelowZeroMultiplayer
                     _hint.text = Loc.T("世界已恢复", "World restored");
                     RequestWorldList();
                     break;
+                case "WORLD_CLOSED":
+                    ClearWorldSession();
+                    _hint.text = Loc.T("世界已冻结，可随时继续", "World frozen and ready to resume");
+                    RequestWorldList();
+                    ShowPage(_worldHubPage);
+                    break;
                 case "WORLD_ERROR":
                     _hint.text = WorldErrorText(msg.Arg(1));
                     break;
@@ -290,6 +339,8 @@ namespace BelowZeroMultiplayer
         private void RebuildWorldList()
         {
             if (_worldListRoot == null) return;
+            if (_worldFreezeButton != null)
+                _worldFreezeButton.gameObject.SetActive(IsWorldCoordinator(MyId));
             for (int i = _worldListRoot.childCount - 1; i >= 0; i--)
                 DestroyImmediate(_worldListRoot.GetChild(i).gameObject);
             if (_worldSummary != null)
@@ -344,6 +395,11 @@ namespace BelowZeroMultiplayer
                 world.Status, world.Members, world.Max, PlayedText(world.LastPlayed)),
                 14, TextAnchor.MiddleLeft, new Vector2(-170f, -18f), new Vector2(400f, 24f));
             meta.color = UiStyle.TextDim;
+            Text id = MakeText(card.transform, world.Id, 13, TextAnchor.MiddleLeft,
+                new Vector2(-30f, -42f), new Vector2(280f, 20f));
+            id.color = UiStyle.TextDim;
+            id.horizontalOverflow = HorizontalWrapMode.Wrap;
+            id.verticalOverflow = VerticalWrapMode.Truncate;
 
             if (world.IsCreator != 0)
             {
@@ -352,10 +408,13 @@ namespace BelowZeroMultiplayer
                 owner.color = UiStyle.Accent;
             }
 
-            if (world.Status == "READY" || world.Status == "OFFLINE")
+            if (world.Status == "READY" || world.Status == "OFFLINE" || world.Status == "ACTIVE")
             {
                 WorldEntry captured = world;
-                MakeButton(card.transform, world.Status == "OFFLINE" ? Loc.T("继续", "Resume") : Loc.T("打开", "Open"),
+                string action = world.Status == "OFFLINE"
+                    ? Loc.T("继续", "Resume")
+                    : world.Status == "ACTIVE" ? Loc.T("加入", "Join") : Loc.T("打开", "Open");
+                MakeButton(card.transform, action,
                     new Vector2(250f, -20f), new Vector2(120f, 40f),
                     () => { if (Sender != null) Sender("WORLD_OPEN", new[] { captured.Id }); },
                     BtnKind.Primary);
@@ -367,6 +426,41 @@ namespace BelowZeroMultiplayer
                     () => { if (Sender != null) Sender("WORLD_DELETE", new[] { captured.Id }); },
                     BtnKind.Danger);
             }
+        }
+
+        private void JoinWorldFromInput()
+        {
+            string worldID = _worldJoinInput != null ? _worldJoinInput.text.Trim() : "";
+            if (string.IsNullOrEmpty(worldID))
+            {
+                _hint.text = Loc.T("请输入世界 ID", "Enter a world ID");
+                return;
+            }
+            _hint.text = Loc.T("正在加入世界…", "Joining world…");
+            if (Sender != null) Sender("WORLD_JOIN", new[] { worldID });
+        }
+
+        private void FreezeWorldSession()
+        {
+            if (!IsWorldCoordinator(MyId) || string.IsNullOrEmpty(_worldSessionId))
+                return;
+            _hint.text = Loc.T("正在冻结世界…", "Freezing world…");
+            if (Sender != null) Sender("WORLD_CLOSE", new[] { _worldSessionId });
+        }
+
+        private void ClearWorldSession()
+        {
+            _worldSessionId = null;
+            _worldCoordinatorPid = 0;
+            _pendingWorldCoordinatorPid = 0;
+            _worldReadySlot = null;
+        }
+
+        public bool JoinWorldForTest(string worldID)
+        {
+            if (Sender == null || string.IsNullOrEmpty(worldID)) return false;
+            Sender("WORLD_JOIN", new[] { worldID.Trim() });
+            return true;
         }
 
         private void StartWorldUpload(string slot)
@@ -506,6 +600,8 @@ namespace BelowZeroMultiplayer
                         new List<int>(sizes), raw))
                         throw new Exception("Could not write world save");
                     _worldReadySlot = slot;
+                    _worldSessionId = worldID;
+                    _worldCoordinatorPid = _pendingWorldCoordinatorPid;
                 }
                 catch (Exception e)
                 {
@@ -561,6 +657,12 @@ namespace BelowZeroMultiplayer
                 case "not_creator": return Loc.T("只有创建者可以执行此操作", "Only the creator can do that");
                 case "already_active": return Loc.T("世界正在另一场会话中运行", "The world already has an active session");
                 case "world_limit": return Loc.T("已达到可创建世界数量上限", "World limit reached");
+                case "not_member": return Loc.T("你还不是这个世界成员，请先通过世界 ID 加入", "Join this world by ID first");
+                case "not_ready": return Loc.T("世界还没有可用的基础存档", "The world has no base save yet");
+                case "not_coordinator": return Loc.T("只有当前协调者可以冻结世界", "Only the current coordinator can freeze the world");
+                case "session_full": return Loc.T("世界人数已满", "This world is full");
+                case "already_in_session": return Loc.T("请先离开当前房间", "Leave your current room first");
+                case "session_conflict": return Loc.T("世界正在启动，请稍后重试", "The world is starting; try again");
                 default: return Loc.T("世界操作失败：", "World operation failed: ") + code;
             }
         }

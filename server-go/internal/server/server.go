@@ -92,6 +92,7 @@ type Server struct {
 	worldImports     map[string]*worldImportState
 	worldDownloadsMu sync.Mutex
 	worldDownloads   map[string]*worldDownloadTicket
+	worldRuntime     *worldRuntime
 }
 
 func (s *Server) SetWorldManager(manager *worldmanager.Manager) {
@@ -99,7 +100,7 @@ func (s *Server) SetWorldManager(manager *worldmanager.Manager) {
 }
 
 func New(verbose bool) *Server {
-	return &Server{
+	srv := &Server{
 		hub:            hub.New(),
 		reg:            room.NewRegistry(),
 		verbose:        verbose,
@@ -110,6 +111,8 @@ func New(verbose bool) *Server {
 		worldImports:   make(map[string]*worldImportState),
 		worldDownloads: make(map[string]*worldDownloadTicket),
 	}
+	srv.worldRuntime = newWorldRuntime(srv.reg)
+	return srv
 }
 
 type worldImportState struct {
@@ -403,6 +406,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldList(c)
 	case proto.TypeWorldOpen:
 		s.handleWorldOpen(c, msg)
+	case proto.TypeWorldJoin:
+		s.handleWorldJoin(c, msg)
 	case proto.TypeWorldClose:
 		s.handleWorldClose(c, msg)
 	case proto.TypeWorldDelete:
@@ -944,6 +949,14 @@ func (s *Server) handleWorldList(c *hub.Client) {
 }
 
 func (s *Server) handleWorldOpen(c *hub.Client, msg proto.Message) {
+	s.openWorldSession(c, msg.Arg(0), false)
+}
+
+func (s *Server) handleWorldJoin(c *hub.Client, msg proto.Message) {
+	s.openWorldSession(c, msg.Arg(0), true)
+}
+
+func (s *Server) openWorldSession(c *hub.Client, worldID string, join bool) {
 	if s.worlds == nil {
 		s.worldError(c, "open", "world_store_unavailable")
 		return
@@ -953,14 +966,53 @@ func (s *Server) handleWorldOpen(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "open", "identity_required")
 		return
 	}
-	record, err := s.worlds.Open(actor, msg.Arg(0))
+	if c.PlayerID == 0 {
+		s.worldError(c, "open", "identity_required")
+		return
+	}
+	if c.Room != nil && c.Room.ID != worldID {
+		s.worldError(c, "open", "already_in_session")
+		return
+	}
+	if join {
+		if _, err := s.worlds.Join(actor, worldID); err != nil {
+			s.worldError(c, "join", worldErrorCode(err))
+			return
+		}
+	}
+
+	_, hasRuntime := s.worldRuntime.get(worldID)
+	var record world.Record
+	var err error
+	if hasRuntime {
+		record, err = s.worlds.JoinActive(actor, worldID)
+	} else {
+		record, err = s.worlds.Open(actor, worldID)
+		if errors.Is(err, worldmanager.ErrActive) {
+			// There is no runtime room in this process, so an ACTIVE
+			// manifest is left over from a previous server process.
+			record, err = s.worlds.ReclaimActive(actor, worldID)
+		}
+	}
 	if err != nil {
 		s.worldError(c, "open", worldErrorCode(err))
 		return
 	}
+
+	runtimeRoom, err := s.worldRuntime.attach(c, record)
+	if err != nil {
+		if !hasRuntime {
+			if _, rollbackErr := s.worlds.SuspendIfActive(worldID); rollbackErr != nil {
+				log.Printf("[世界] 绑定 runtime 失败后回滚 %s 失败: %v", worldID, rollbackErr)
+			}
+		}
+		s.worldError(c, "open", worldSessionErrorCode(err))
+		return
+	}
 	c.SendMessage(proto.Build(proto.TypeWorldOpened,
 		record.ID, string(record.Status), string(record.Coordinator),
-		strconv.FormatUint(record.LatestRevision, 10)))
+		strconv.FormatUint(record.LatestRevision, 10),
+		strconv.Itoa(runtimeRoom.HostID)))
 }
 
 func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
@@ -973,7 +1025,12 @@ func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "close", "identity_required")
 		return
 	}
-	record, err := s.worlds.Close(actor, msg.Arg(0))
+	worldID := msg.Arg(0)
+	if c.Room == nil || c.Room.ID != worldID || !c.Room.IsHost(c.PlayerID) {
+		s.worldError(c, "close", "not_coordinator")
+		return
+	}
+	record, err := s.worlds.Close(actor, worldID)
 	if err != nil {
 		s.worldError(c, "close", worldErrorCode(err))
 		return
@@ -981,6 +1038,7 @@ func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
 	c.SendMessage(proto.Build(proto.TypeWorldClosed,
 		record.ID, string(record.Status),
 		strconv.FormatUint(record.CheckpointRevision, 10)))
+	s.leaveRoom(c, "world closed")
 }
 
 func (s *Server) handleWorldDelete(c *hub.Client, msg proto.Message) {
@@ -1817,6 +1875,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 	if r == nil {
 		return
 	}
+	worldBacked := s.worldRuntime.isManaged(r.ID)
 
 	wasHost, _ := r.RemoveMember(c.PlayerID)
 	c.Room = nil
@@ -1828,10 +1887,18 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 		c.SendMessage(msg)
 		r.Broadcast(msg, 0)
 		s.reg.Remove(r.ID)
+		if worldBacked {
+			s.worldRuntime.forget(r.ID)
+		}
 		s.clearRoomRefs(r)
 		s.dropSave(r.ID)
 		delete(s.containerSyncs, r.ID)
 		delete(s.energySyncs, r.ID)
+		if worldBacked && s.worlds != nil {
+			if _, err := s.worlds.SuspendIfActive(r.ID); err != nil {
+				log.Printf("[世界] 运行时房间解散后冻结 %s 失败: %v", r.ID, err)
+			}
+		}
 		log.Printf("[解散] 房间 %q（%s）", r.ID, why)
 		return
 	}

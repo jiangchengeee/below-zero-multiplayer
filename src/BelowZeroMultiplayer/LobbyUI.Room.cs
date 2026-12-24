@@ -116,6 +116,8 @@ namespace BelowZeroMultiplayer
             _pending.Clear();
             _chatLines.Clear();
             _downloadedRoom = null;
+            ClearWorldSession();
+            Plugin.ResetWorldAnnounce();
             RefreshRoomPage();
             Plugin.Log.LogInfo("BZM: 断线重连 → 清掉本地旧房间状态");
         }
@@ -382,6 +384,7 @@ namespace BelowZeroMultiplayer
                     _downloading = false;
                     _uploading = false;
                     _roomId = null;
+                    ClearWorldSession();
                     _roomName = null;
                     _members.Clear();
                     _pending.Clear();

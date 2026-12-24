@@ -82,6 +82,7 @@ const (
 	TypeWorldItem          = "WORLD_ITEM"
 	TypeWorldListEnd       = "WORLD_LIST_END"
 	TypeWorldOpen          = "WORLD_OPEN"
+	TypeWorldJoin          = "WORLD_JOIN" // C→S: <worldId>；加入成员并进入同一 Session
 	TypeWorldOpened        = "WORLD_OPENED"
 	TypeWorldClose         = "WORLD_CLOSE"
 	TypeWorldClosed        = "WORLD_CLOSED"
