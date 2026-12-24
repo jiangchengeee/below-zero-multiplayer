@@ -862,6 +862,12 @@ namespace BelowZeroMultiplayer
             Text t = MakeText(go.transform, label, 20, align, Vector2.zero, size);
             t.color = kind == BtnKind.Primary ? UiStyle.OnAccent : UiStyle.Text;
 
+            // 有的语言比中文/英文长很多（比如荷兰语 Search = Zoekopdracht）→
+            // 文字超出按钮边框。开 Best Fit：放不下就自动把字号缩小（最小 10）。
+            t.resizeTextForBestFit = true;
+            t.resizeTextMinSize = 10;
+            t.resizeTextMaxSize = 20;
+
             RectTransform trt = t.GetComponent<RectTransform>();
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
@@ -908,6 +914,9 @@ namespace BelowZeroMultiplayer
 
             Text ph = MakeText(go.transform, placeholder, 18, TextAnchor.MiddleLeft, Vector2.zero, size);
             ph.color = UiStyle.TextDim;
+            ph.resizeTextForBestFit = true;
+            ph.resizeTextMinSize = 10;
+            ph.resizeTextMaxSize = 18;
             Stretch(ph.GetComponent<RectTransform>(), 12f);
 
             Text txt = MakeText(go.transform, "", 18, TextAnchor.MiddleLeft, Vector2.zero, size);

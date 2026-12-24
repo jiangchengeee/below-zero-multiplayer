@@ -793,7 +793,7 @@ namespace BelowZeroMultiplayer
                     { "Saved to local save: ", "Opgeslagen in lokale opslag: " },
                     { "Saved to local save: “", "Opgeslagen in lokale opslag: “" },
                     { "Say something…", "Zeg iets…" },
-                    { "Search", "Zoekopdracht" },
+                    { "Search", "Zoeken" },
                     { "Search by room ID…", "Zoeken op kamer-ID..." },
                     { "Selected: ", "Gekozen: " },
                     { "Selected: New Game", "Geselecteerd: Nieuw spel" },
