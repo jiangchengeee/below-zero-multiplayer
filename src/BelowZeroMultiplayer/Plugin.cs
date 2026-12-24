@@ -786,11 +786,16 @@ namespace BelowZeroMultiplayer
         private bool _bedDiagDone;
 
         /// <summary>读档完打一次诊断：海蛟号在不在、有没有电、能不能当复活点（找 '为什么又出生在海面' 用）。</summary>
+        private int _bedDiagStage;
+        private float _bedDiagNextAt;
+
         private void LogBedDiagOnce()
         {
-            if (_bedDiagDone) return;
+            if (_bedDiagStage >= 4) return;
             if (Player.main == null || WaitScreen.IsWaiting) return;
-            _bedDiagDone = true;
+            if (_bedDiagStage > 0 && Time.unscaledTime < _bedDiagNextAt) return;
+            _bedDiagStage++;
+            _bedDiagNextAt = Time.unscaledTime + 4f;
             try
             {
                 SeaTruckSegment[] segs = UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
@@ -800,10 +805,13 @@ namespace BelowZeroMultiplayer
                     SeaTruckSegment sg = segs[i];
                     if (sg == null) continue;
                     bool pw = false, dock = false, valid = false;
+                    float pp = 0f, pmm = 0f;
                     try { pw = sg.relay != null && sg.relay.IsPowered(); } catch { }
                     try { dock = sg.isDocked; } catch { }
                     try { valid = sg.IsValidForRespawn(); } catch { }
-                    s += " [" + sg.name + " main=" + sg.isMainCab + " powered=" + pw + " docked=" + dock + " valid=" + valid + "]";
+                    try { pp = sg.relay.GetPower(); pmm = sg.relay.GetMaxPower(); } catch { }
+                    s += " [" + sg.name + " main=" + sg.isMainCab + " powered=" + pw + " docked=" + dock + " valid=" + valid
+                        + " p=" + pp.ToString("F0") + "/" + pmm.ToString("F0") + "]";
                 }
                 Log.LogInfo(s);
             }
@@ -1880,7 +1888,7 @@ namespace BelowZeroMultiplayer
             _entTracks.Clear();
             _remoteTruckIn.Clear();
             _seatruckLockAfter = Time.unscaledTime + 30f;
-            _bedDiagDone = false;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
+            _bedDiagStage = 0;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
             _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
             _remoteRespawn.Clear();
