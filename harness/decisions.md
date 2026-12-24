@@ -138,7 +138,7 @@ ANIM 节流也 0.033s。
 
 **D-30 持久服务首次上线以 `/srv/bzm/worlds` 为生产 world-root，并保留可回滚 unit**
 背景：旧服务只保存临时房间存档和内存 blob，没有持久 World 目录；仅换 binary 会让 World API 保持禁用或写错磁盘位置。
-决定：systemd 显式传 `-world-root /srv/bzm/worlds`；发布前备份 binary、unit（本次 stamp 20261224-233458），先 stop 再 scp，daemon-reload 后启动；验收双协议监听、active、hash 和日志。
+决定：systemd 显式传 `-world-root /srv/bzm/worlds`；发布前备份 binary、unit（首次启用 20261224-233458，最终前一版 20261225-000851），先 stop 再 scp，daemon-reload 后启动；验收双协议监听、active、hash 和日志。
 后果：云服务现在是持久模式；发布必须成对考虑客户端 DLL/协议版本。当前 `/srv/bzm/worlds` 初始为空，首个子环境创建后再做真实备份恢复演练。
 
 **D-31 新游戏接管使用“原生首存 + 当前进程 adopt”，不重载刚创建的世界**

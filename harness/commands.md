@@ -31,9 +31,9 @@ ssh root@8.148.11.139 "systemctl start bzm-server && systemctl is-active bzm-ser
 # 日志: ssh root@8.148.11.139 "journalctl -u bzm-server -n 20 --no-pager"
 ```
 
-2026-12-24 深夜已部署：systemd `ExecStart=/opt/bzm/bzm-server -port 7888 -world-root /srv/bzm/worlds`，
-旧二进制/unit 备份在 `/opt/bzm/backups/*.20261224-233458`，服务端 SHA-256
-`cba8a8ca96fda86bb220785d70e6ce2f8d3a4d1c53e11b9155fe22a407d97ed5`。
+2026-12-25 00:08 已部署最终版：systemd `ExecStart=/opt/bzm/bzm-server -port 7888 -world-root /srv/bzm/worlds`，
+备份保留首次启用 unit 的 `20261224-233458` 与最终前一版 `20261225-000851`，服务端 SHA-256
+`79b821a09a1c84a2d86ba7aa06bbea139ede8f236a46fa88150c736b8e29ad5e`。
 以后发布仍须先备份二进制、unit 和 world-root；客户端/服务端协议要配套升级。
 
 ## 客户端 DLL
