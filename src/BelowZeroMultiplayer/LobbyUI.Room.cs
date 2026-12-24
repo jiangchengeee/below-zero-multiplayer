@@ -35,6 +35,7 @@ namespace BelowZeroMultiplayer
         private Text _roomInfoText;
         private Text _roomIdText;
         private Button _saveLocalBtn;
+        private Text _vitalsToggleText;
         private Text _roomMembersText;
         private Text _pendingLabel;
         private Transform _pendingRoot;
@@ -87,6 +88,14 @@ namespace BelowZeroMultiplayer
             _downloadedRoom = null;
             RefreshRoomPage();
             Plugin.Log.LogInfo("BZM: 断线重连 → 清掉本地旧房间状态");
+        }
+
+        private void RefreshVitalsToggle()
+        {
+            if (_vitalsToggleText == null) return;
+            _vitalsToggleText.text = Plugin.ShowTeammateVitals
+                ? Loc.T("队友状态：开", "Teammate vitals: On")
+                : Loc.T("队友状态：关", "Teammate vitals: Off");
         }
 
         // ================= 造界面 =================
@@ -148,6 +157,12 @@ namespace BelowZeroMultiplayer
             _saveLocalBtn = MakeButton(_roomPage.transform, Loc.T("保存到本地", "Save locally"), new Vector2(-20f, -270f),
                 new Vector2(170f, 44f), DoSaveLocal);
             _saveLocalBtn.gameObject.SetActive(false);
+
+            // 队友头顶状态显示 开关（Ctrl+R 房间页里）
+            Button vb = MakeButton(_roomPage.transform, "", new Vector2(180f, -270f), new Vector2(210f, 44f),
+                () => { Plugin.ToggleTeammateVitals(); RefreshVitalsToggle(); });
+            _vitalsToggleText = vb.GetComponentInChildren<Text>(true);
+            RefreshVitalsToggle();
 
             // ---- 右边：聊天 ----
             Text chatTitle = MakeText(_roomPage.transform, Loc.T("聊天", "Chat"), 22, TextAnchor.MiddleLeft,

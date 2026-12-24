@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using RootMotion.FinalIK;
 using UnityEngine;
@@ -155,6 +156,8 @@ namespace BelowZeroMultiplayer
         {
             public GameObject Go;                                        // 克隆的玩家模型
             public Animator Animator;                                    // 它身上的动画器
+            public RemoteVitalsHud Vitals;                               // 头顶 血/氧/食/水 圆环（Nitrox 式）
+            public bool VitalsTried;
             public FullBodyBipedIK IK;                                   // 只用来做驾驶座“双手扶舵”的 IK
             public Vector3 LastPos;                                      // 上一帧位置（算速度用）
             public double LastTime;
@@ -291,8 +294,11 @@ namespace BelowZeroMultiplayer
                 Log.LogInfo("BZM: 启动时清理了 " + cleaned + " 个临时房间存档");
             }
 
+            _showVitalsCfg = Config.Bind("界面", "ShowTeammateVitals", true,
+                "队友头顶显示 血/氧/食/水 圆环（Ctrl+R 房间页里也能开关）");
+            _showVitals = _showVitalsCfg.Value;
+
             CreateUI();
-            TeamVitalsHud.Create();
             StartNetworking();
 
             // 场景切换的"心跳"：看插件在切场景之后还活着没有
@@ -545,6 +551,39 @@ namespace BelowZeroMultiplayer
         }
 
         // ---------------- 玩家状态（血量/食物/水/氧气） ----------------
+
+        private bool _showVitals = true;
+
+        public static bool ShowTeammateVitals
+        {
+            get { Plugin i = _instance; return i == null || i._showVitals; }
+        }
+
+        public static void ToggleTeammateVitals()
+        {
+            Plugin i = _instance;
+            if (i == null) return;
+            i._showVitals = !i._showVitals;
+            try { if (i._showVitalsCfg != null) i._showVitalsCfg.Value = i._showVitals; } catch { }
+            Log.LogInfo("BZM: 队友头顶状态显示 = " + i._showVitals);
+        }
+
+        private ConfigEntry<bool> _showVitalsCfg;
+
+        private void UpdateRemoteVitalsHuds()
+        {
+            if (_remotePlayers.Count == 0) return;
+            foreach (KeyValuePair<int, RemotePlayer> kv in _remotePlayers)
+            {
+                RemotePlayer rp = kv.Value;
+                if (rp == null || rp.Vitals == null) continue;
+                PlayerVitals v;
+                if (_remoteVitals.TryGetValue(kv.Key, out v) && Time.unscaledTime - v.At <= 5f)
+                {
+                    rp.Vitals.SetValues(v.Health, v.MaxHealth, v.Oxygen, v.MaxOxygen, v.Food, v.Water);
+                }
+            }
+        }
 
         private class PlayerVitals
         {
@@ -1222,6 +1261,7 @@ namespace BelowZeroMultiplayer
             SendVehicleState();
             PollTruckInside();
             PollPlayerVitals();
+            UpdateRemoteVitalsHuds();
             PollRespawnPoint();
             PollBaseSync();
             TrySpawnNearHost();
@@ -1389,6 +1429,12 @@ namespace BelowZeroMultiplayer
                     if (rp.Animator == null)
                     {
                         rp.Animator = FindBodyAnimator(rp.Go);
+
+                        if (!rp.VitalsTried)
+                        {
+                            rp.VitalsTried = true;
+                            rp.Vitals = RemoteVitalsHud.Create(rp.Go.transform);
+                        }
 
                         // 驾驶座用的 IK：平时关着，只有对方在开海蛟号的时候才开
                         rp.IK = rp.Go.GetComponentInChildren<FullBodyBipedIK>(true);
