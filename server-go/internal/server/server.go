@@ -1675,6 +1675,17 @@ func (s *Server) handleGhost(c *hub.Client, msg proto.Message) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
 		return
 	}
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		actor, ok := persistentIdentity(c)
+		if !ok {
+			return
+		}
+		if err := s.worldPersistence.applyGhost(c.Room.ID, actor, true, msg.Args); err != nil {
+			log.Printf("[世界] 半成品建造写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
+			return
+		}
+	}
 	args := make([]string, 0, len(msg.Args)+1)
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
@@ -1686,6 +1697,17 @@ func (s *Server) handleGhost(c *hub.Client, msg proto.Message) {
 func (s *Server) handleGhostGone(c *hub.Client, msg proto.Message) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
 		return
+	}
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		actor, ok := persistentIdentity(c)
+		if !ok {
+			return
+		}
+		if err := s.worldPersistence.applyGhost(c.Room.ID, actor, false, msg.Args); err != nil {
+			log.Printf("[世界] 半成品删除写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
+			return
+		}
 	}
 	args := make([]string, 0, len(msg.Args)+1)
 	args = append(args, strconv.Itoa(c.PlayerID))

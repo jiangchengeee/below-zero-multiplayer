@@ -512,6 +512,8 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 			sendRestoreEnergy(c, worldID, snapshot.Revision, value.Payload)
 		case value.Kind == "base.snapshot" || value.Kind == "base.removed":
 			sendRestoreBase(c, worldID, snapshot.Revision, value.Payload)
+		case value.Kind == "ghost.snapshot" || value.Kind == "ghost.removed":
+			sendRestoreGhost(c, worldID, snapshot.Revision, value.Payload)
 		}
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldRestoreEnd, worldID,

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
@@ -20,6 +21,38 @@ type persistedBase struct {
 
 func (p *worldPersistence) applyBase(
 	worldID string, actor identity.ID, present bool, args []string,
+) error {
+	return p.applyBuildArtifact(worldID, actor, "base:", "base.snapshot",
+		"base.removed", present, args)
+}
+
+func sendRestoreBase(
+	c *hub.Client, worldID string, revision uint64, payload json.RawMessage,
+) {
+	var base persistedBase
+	if json.Unmarshal(payload, &base) != nil || len(base.Args) == 0 || base.Args[0] == "" {
+		return
+	}
+	present := "0"
+	args := []string{worldID, strconv.FormatUint(revision, 10), present, base.Args[0]}
+	if base.Present {
+		present = "1"
+		args[2] = present
+		args = append(args, base.Args[1:]...)
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldRestoreBase, args...))
+}
+
+func (p *worldPersistence) applyGhost(
+	worldID string, actor identity.ID, present bool, args []string,
+) error {
+	return p.applyBuildArtifact(worldID, actor, "ghost:", "ghost.snapshot",
+		"ghost.removed", present, args)
+}
+
+func (p *worldPersistence) applyBuildArtifact(
+	worldID string, actor identity.ID, prefix, presentKind, removedKind string,
+	present bool, args []string,
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -38,16 +71,16 @@ func (p *worldPersistence) applyBase(
 		return err
 	}
 	if len(encoded) > maxBaseStateBytes {
-		return fmt.Errorf("base state exceeds %d bytes", maxBaseStateBytes)
+		return fmt.Errorf("build artifact exceeds %d bytes", maxBaseStateBytes)
 	}
-	kind := "base.removed"
+	kind := removedKind
 	if present {
-		kind = "base.snapshot"
+		kind = presentKind
 	}
 	result, err := state.store.Apply(
-		state.nextActionID("base"), actor, state.epoch,
+		state.nextActionID(strings.TrimSuffix(prefix, ":")), actor, state.epoch,
 		[]worlddelta.Change{{
-			Entity: "base:" + args[0], Kind: kind, Payload: encoded,
+			Entity: prefix + args[0], Kind: kind, Payload: encoded,
 		}},
 	)
 	if err != nil {
@@ -58,19 +91,18 @@ func (p *worldPersistence) applyBase(
 	return err
 }
 
-func sendRestoreBase(
+func sendRestoreGhost(
 	c *hub.Client, worldID string, revision uint64, payload json.RawMessage,
 ) {
-	var base persistedBase
-	if json.Unmarshal(payload, &base) != nil || len(base.Args) == 0 || base.Args[0] == "" {
+	var ghost persistedBase
+	if json.Unmarshal(payload, &ghost) != nil || len(ghost.Args) == 0 || ghost.Args[0] == "" {
 		return
 	}
 	present := "0"
-	args := []string{worldID, strconv.FormatUint(revision, 10), present, base.Args[0]}
-	if base.Present {
-		present = "1"
-		args[2] = present
-		args = append(args, base.Args[1:]...)
+	args := []string{worldID, strconv.FormatUint(revision, 10), present, ghost.Args[0]}
+	if ghost.Present {
+		args[2] = "1"
+		args = append(args, ghost.Args[1:]...)
 	}
-	c.SendMessage(proto.Build(proto.TypeWorldRestoreBase, args...))
+	c.SendMessage(proto.Build(proto.TypeWorldRestoreGhost, args...))
 }

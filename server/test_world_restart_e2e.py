@@ -25,6 +25,10 @@ class RestoreStateTests(unittest.TestCase):
             "WORLD_RESTORE_BASE", "world", "5", "1", "base-a", "payload"])
         state.consume([
             "WORLD_RESTORE_BASE", "world", "5", "0", "base-b"])
+        state.consume([
+            "WORLD_RESTORE_GHOST", "world", "5", "1", "ghost-a", "payload"])
+        state.consume([
+            "WORLD_RESTORE_GHOST", "world", "5", "0", "ghost-b"])
         self.assertTrue(state.consume(["WORLD_RESTORE_END", "world", "5"]))
 
         self.assertEqual(5, state.revision)
@@ -36,6 +40,8 @@ class RestoreStateTests(unittest.TestCase):
         self.assertEqual((True, "battery", 44, 0.9), state.energy["owner|0"])
         self.assertEqual(["payload"], state.bases["base-a"])
         self.assertIsNone(state.bases["base-b"])
+        self.assertEqual(["payload"], state.ghosts["ghost-a"])
+        self.assertIsNone(state.ghosts["ghost-b"])
 
     def test_empty_container_has_one_empty_chunk(self):
         state = world_restart_e2e.RestoreState()

@@ -1934,6 +1934,35 @@ namespace BelowZeroMultiplayer
                             }
                         }
                         break;
+                    case "WORLD_RESTORE_GHOST":
+                        if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
+                        {
+                            if (msg.BoolArg(2))
+                            {
+                                string[] args = new string[msg.Args.Length - 2];
+                                args[0] = "0";
+                                for (int i = 1; i < args.Length; i++)
+                                    args[i] = msg.Arg(i + 2);
+                                OnGhost(new NetMessage
+                                {
+                                    Type = "GHOST",
+                                    Args = args,
+                                    Session = msg.Session,
+                                    RecvTime = msg.RecvTime,
+                                });
+                            }
+                            else
+                            {
+                                OnGhostGone(new NetMessage
+                                {
+                                    Type = "GHOSTGONE",
+                                    Args = new[] { "0", msg.Arg(3) },
+                                    Session = msg.Session,
+                                    RecvTime = msg.RecvTime,
+                                });
+                            }
+                        }
+                        break;
                     case "BASE":
                         OnBase(msg);
                         break;

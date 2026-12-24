@@ -107,6 +107,7 @@ const (
 	TypeWorldRestoreSet    = "WORLD_RESTORE_SET"       // S→C: <worldId> <revision> <domain> <key> <exists> <value>
 	TypeWorldRestoreEnergy = "WORLD_RESTORE_ENERGY"    // S→C: <worldId> <revision> <owner> <index> <exists> <battery> <tech> <charge>
 	TypeWorldRestoreBase   = "WORLD_RESTORE_BASE"      // S→C: <worldId> <revision> <present> <base args...>
+	TypeWorldRestoreGhost  = "WORLD_RESTORE_GHOST"     // S→C: <worldId> <revision> <present> <ghost args...>
 	TypeWorldRestoreEnd    = "WORLD_RESTORE_END"       // S→C: <worldId> <revision>
 
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>

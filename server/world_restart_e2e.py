@@ -76,6 +76,7 @@ class RestoreState:
     runtime: dict[str, tuple[bool, str]] = field(default_factory=dict)
     energy: dict[str, tuple[bool, str, int, float]] = field(default_factory=dict)
     bases: dict[str, list[str] | None] = field(default_factory=dict)
+    ghosts: dict[str, list[str] | None] = field(default_factory=dict)
 
     def consume(self, message: list[str]) -> bool:
         typ = message[0]
@@ -99,6 +100,11 @@ class RestoreState:
                 self.bases[message[4]] = message[5:]
             else:
                 self.bases[message[4]] = None
+        elif typ == "WORLD_RESTORE_GHOST":
+            if message[3] == "1":
+                self.ghosts[message[4]] = message[5:]
+            else:
+                self.ghosts[message[4]] = None
         return typ == "WORLD_RESTORE_END"
 
     def container_items(self, uid: str) -> list[tuple[str, int, str]]:
@@ -118,6 +124,7 @@ class RestoreState:
             "runtime": {key: list(value) for key, value in sorted(self.runtime.items())},
             "energy": {key: list(value) for key, value in sorted(self.energy.items())},
             "bases": {key: value for key, value in sorted(self.bases.items())},
+            "ghosts": {key: value for key, value in sorted(self.ghosts.items())},
         }
 
 
@@ -309,6 +316,15 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.send("BASE", "base-a", 1, 2, 3, 0, 0, 0, 1, base_data)
         host.send("BASE", "base-b", 4, 5, 6, 0, 0, 0, 1, base_data)
         host.send("BASEGONE", "base-b")
+        ghost_args = [
+            "ghost-a", 42, "0.5", "10", "20", "30",
+            "0", "0", "0", "1", "", "Z2hvc3QtYQ==", "Z2hvc3QtYmFzZQ==",
+        ]
+        host.send("GHOST", *ghost_args)
+        second_ghost = list(ghost_args)
+        second_ghost[0] = "ghost-b"
+        host.send("GHOST", *second_ghost)
+        host.send("GHOSTGONE", "ghost-b")
         time.sleep(0.1)
 
         host.send("WORLD_CLOSE", world_id)
@@ -322,7 +338,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
     manifest_path = root / world_id / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    if manifest["latest_revision"] != 8 or manifest["checkpoint_revision"] != 8:
+    if manifest["latest_revision"] != 11 or manifest["checkpoint_revision"] != 11:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
     server = start_server(binary, root, port, work_dir / "server-2.log")
@@ -337,7 +353,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         reopened.send("WORLD_RESTORE_REQ", world_id)
         restored = collect_restore(reopened, world_id)
         expected = {
-            "revision": 8,
+            "revision": 11,
             "containers": {
                 "destination": [["item-a", 42, ""]],
                 "source": [],
@@ -347,6 +363,10 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             "bases": {
                 "base-a": ["1", "2", "3", "0", "0", "0", "1", base_data],
                 "base-b": None,
+            },
+            "ghosts": {
+                "ghost-a": [str(value) for value in ghost_args[1:]],
+                "ghost-b": None,
             },
         }
         actual = restored.as_dict()
