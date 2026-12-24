@@ -10,6 +10,7 @@ def make_args(**overrides):
         port=7888,
         room="TEST",
         name="bot",
+        identity="",
         cx=0.0,
         cy=0.0,
         cz=0.0,

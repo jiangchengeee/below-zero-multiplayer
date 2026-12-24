@@ -21,7 +21,7 @@ func TestWorldLifecycle(t *testing.T) {
 	if err := r.MarkReady("sha256:base", now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Activate(now.Add(2 * time.Minute)); err != nil {
+	if err := r.Activate(creator, now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.SetRevision(10, 12, now.Add(3*time.Minute)); err != nil {
@@ -46,7 +46,7 @@ func TestCannotDeleteActiveOrMoveRevisionBackwards(t *testing.T) {
 	now := time.Now().UTC()
 	r, _ := New("world_12345678", "Co-op save", creator, 4, now)
 	_ = r.MarkReady("sha256:base", now)
-	_ = r.Activate(now)
+	_ = r.Activate(creator, now)
 	if err := r.SoftDelete(now); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("soft delete active error = %v", err)
 	}
@@ -71,5 +71,18 @@ func TestMembership(t *testing.T) {
 	third, _ := identity.SteamID64("76561199684220344")
 	if err := r.AddMember(third); err == nil {
 		t.Fatal("world accepted member over max")
+	}
+}
+
+func TestBaseFilesRejectTraversalAndDuplicates(t *testing.T) {
+	creator, _ := identity.SteamID64("76561199684220342")
+	r, _ := New("world_12345678", "Co-op save", creator, 4, time.Now())
+	r.BaseFiles = []BaseFile{{Path: "../escape", Size: 1}}
+	if err := r.Validate(); !errors.Is(err, ErrInvalidRecord) {
+		t.Fatalf("traversal error = %v", err)
+	}
+	r.BaseFiles = []BaseFile{{Path: "a.bin", Size: 1}, {Path: "a.bin", Size: 1}}
+	if err := r.Validate(); !errors.Is(err, ErrInvalidRecord) {
+		t.Fatalf("duplicate error = %v", err)
 	}
 }

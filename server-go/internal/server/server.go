@@ -9,7 +9,11 @@
 package server
 
 import (
+	"bytes"
+	cryptorand "crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -23,9 +27,13 @@ import (
 	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
 )
 
 // 房间 id 用的字符：去掉了容易看错的 0/O/1/I。
@@ -78,6 +86,14 @@ type Server struct {
 	// 受 dispatchMu 保护，不另加锁。
 	containerSyncs map[string]*containerSyncState
 	energySyncs    map[string]*containerSyncState
+
+	worlds         *worldmanager.Manager
+	worldImportsMu sync.Mutex
+	worldImports   map[string]*worldImportState
+}
+
+func (s *Server) SetWorldManager(manager *worldmanager.Manager) {
+	s.worlds = manager
 }
 
 func New(verbose bool) *Server {
@@ -89,7 +105,20 @@ func New(verbose bool) *Server {
 		saves:          make(map[string]*roomSave),
 		containerSyncs: make(map[string]*containerSyncState),
 		energySyncs:    make(map[string]*containerSyncState),
+		worldImports:   make(map[string]*worldImportState),
 	}
+}
+
+type worldImportState struct {
+	worldID string
+	actor   identity.ID
+	total   int
+	files   []world.BaseFile
+	count   int
+	token   string
+	blob    []byte
+	created time.Time
+	client  *hub.Client
 }
 
 const maxBufferedContainerMessages = 512
@@ -132,6 +161,10 @@ func (s *Server) HandleConn(conn transport.Conn) {
 		// 房主上传 blob：同样走 TCP（KCP/UDP 被 QoS 限到 ~0.07MB/s）。首条 SAVE_UP_TCP <roomId> <total>
 		if strings.HasPrefix(string(raw), "SAVE_UP_TCP ") {
 			s.serveSaveUpTCP(conn, strings.TrimSpace(string(raw)[len("SAVE_UP_TCP "):]))
+			return
+		}
+		if strings.HasPrefix(string(raw), "WORLD_UP_TCP ") {
+			s.serveWorldUpTCP(conn, strings.TrimSpace(string(raw)[len("WORLD_UP_TCP "):]))
 			return
 		}
 		s.dispatchMu.Lock()
@@ -261,6 +294,18 @@ func (s *Server) serveSaveUpTCP(conn transport.Conn, rest string) {
 
 // cleanup 在连接断开时收尾：退房、解散、注销。
 func (s *Server) cleanup(c *hub.Client) {
+	if s.worlds != nil {
+		if actor, err := identity.Parse(c.PersistentID); err == nil {
+			if suspended, suspendErr := s.worlds.DisconnectCoordinator(actor); suspendErr != nil {
+				log.Printf("[世界] 断线挂起失败: player=%s err=%v", actor, suspendErr)
+			} else {
+				for _, record := range suspended {
+					log.Printf("[世界] 协调者断线，世界 %s 已冻结于 revision %d",
+						record.ID, record.LatestRevision)
+				}
+			}
+		}
+	}
 	if c.Room != nil {
 		s.leaveRoom(c, "disconnected")
 	}
@@ -297,6 +342,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleHello(c, msg)
 	case proto.TypeRename:
 		s.handleRename(c, msg)
+	case proto.TypeIdentity:
+		s.handleIdentity(c, msg)
 	case proto.TypePos:
 		s.handlePos(c, msg, 0)
 	case proto.TypeAnim:
@@ -337,6 +384,24 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldState(c, msg)
 	case proto.TypeWorldRemove:
 		s.handleWorldState(c, msg)
+	case proto.TypeWorldCreate:
+		s.handleWorldCreate(c, msg)
+	case proto.TypeWorldList:
+		s.handleWorldList(c)
+	case proto.TypeWorldOpen:
+		s.handleWorldOpen(c, msg)
+	case proto.TypeWorldClose:
+		s.handleWorldClose(c, msg)
+	case proto.TypeWorldDelete:
+		s.handleWorldDelete(c, msg)
+	case proto.TypeWorldRestore:
+		s.handleWorldRestore(c, msg)
+	case proto.TypeWorldImportBegin:
+		s.handleWorldImportBegin(c, msg)
+	case proto.TypeWorldImportFile:
+		s.handleWorldImportFile(c, msg)
+	case proto.TypeWorldImportReady:
+		s.handleWorldImportReady(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -411,6 +476,17 @@ func (s *Server) handleHello(c *hub.Client, msg proto.Message) {
 	if name == "" {
 		name = "Unnamed player"
 	}
+	persistentID, idErr := identity.Parse(msg.Arg(1))
+	if idErr != nil {
+		// Compatibility fallback for old clients and protocol bots. It is
+		// deterministic within a remote address + name but not a Steam identity.
+		remote := "unknown"
+		if c.Conn != nil && c.Conn.RemoteAddr() != nil {
+			remote = c.Conn.RemoteAddr().String()
+		}
+		persistentID, _ = identity.Development(
+			"fallback:" + remote + ":" + name)
+	}
 
 	s.mu.Lock()
 	s.nextPlayerID++
@@ -420,8 +496,9 @@ func (s *Server) handleHello(c *hub.Client, msg proto.Message) {
 
 	c.PlayerID = id
 	c.Name = name
+	c.PersistentID = string(persistentID)
 
-	c.SendMessage(proto.Build(proto.TypeWelcome, strconv.Itoa(id)))
+	c.SendMessage(proto.Build(proto.TypeWelcome, strconv.Itoa(id), string(persistentID)))
 	log.Printf("[上线] %s（playerId=%d）", name, id)
 }
 
@@ -445,6 +522,17 @@ func (s *Server) handleRename(c *hub.Client, msg proto.Message) {
 	if c.Room != nil {
 		c.Room.Broadcast(proto.Build(proto.TypeRoomMember, strconv.Itoa(c.PlayerID), name), 0)
 	}
+}
+
+func (s *Server) handleIdentity(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 {
+		return
+	}
+	persistentID, err := identity.Parse(msg.Arg(0))
+	if err != nil {
+		return
+	}
+	c.PersistentID = string(persistentID)
 }
 
 // ---------------- 不可靠通道（裸 UDP） ----------------
@@ -778,6 +866,364 @@ func (s *Server) handleWorldState(c *hub.Client, msg proto.Message) {
 	}
 	args := append([]string{strconv.Itoa(c.PlayerID)}, msg.Args...)
 	c.Room.Broadcast(proto.Build(msg.Type, args...), c.PlayerID)
+}
+
+// ---------------- 持久联机世界管理 ----------------
+
+func (s *Server) handleWorldCreate(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "create", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "create", "identity_required")
+		return
+	}
+	maxPlayers, err := msg.IntArg(1)
+	if err != nil {
+		s.worldError(c, "create", "invalid_max_players")
+		return
+	}
+	record, err := s.worlds.Create(actor, msg.Arg(0), maxPlayers)
+	if err != nil {
+		s.worldError(c, "create", worldErrorCode(err))
+		return
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldCreated,
+		record.ID, record.Name, string(record.Status),
+		strconv.Itoa(record.MaxPlayers)))
+}
+
+func (s *Server) handleWorldList(c *hub.Client) {
+	if s.worlds == nil {
+		s.worldError(c, "list", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "list", "identity_required")
+		return
+	}
+	records, err := s.worlds.ListFor(actor)
+	for _, record := range records {
+		creator := 0
+		if record.Creator == actor {
+			creator = 1
+		}
+		last := int64(0)
+		if !record.LastPlayedAt.IsZero() {
+			last = record.LastPlayedAt.Unix()
+		}
+		c.SendMessage(proto.Build(proto.TypeWorldItem,
+			record.ID, record.Name, string(record.Status),
+			strconv.Itoa(len(record.Members)), strconv.Itoa(record.MaxPlayers),
+			strconv.Itoa(creator), strconv.FormatInt(last, 10),
+			strconv.FormatUint(record.LatestRevision, 10),
+			strconv.FormatUint(record.CheckpointRevision, 10)))
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldListEnd))
+	if err != nil {
+		log.Printf("[世界] 列出 %s 的世界时有损坏记录: %v", actor, err)
+	}
+}
+
+func (s *Server) handleWorldOpen(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "open", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "open", "identity_required")
+		return
+	}
+	record, err := s.worlds.Open(actor, msg.Arg(0))
+	if err != nil {
+		s.worldError(c, "open", worldErrorCode(err))
+		return
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldOpened,
+		record.ID, string(record.Status), string(record.Coordinator),
+		strconv.FormatUint(record.LatestRevision, 10)))
+}
+
+func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "close", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "close", "identity_required")
+		return
+	}
+	record, err := s.worlds.Close(actor, msg.Arg(0))
+	if err != nil {
+		s.worldError(c, "close", worldErrorCode(err))
+		return
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldClosed,
+		record.ID, string(record.Status),
+		strconv.FormatUint(record.CheckpointRevision, 10)))
+}
+
+func (s *Server) handleWorldDelete(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "delete", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "delete", "identity_required")
+		return
+	}
+	record, err := s.worlds.Delete(actor, msg.Arg(0))
+	if err != nil {
+		s.worldError(c, "delete", worldErrorCode(err))
+		return
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldDeleted, record.ID))
+}
+
+func (s *Server) handleWorldRestore(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "restore", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "restore", "identity_required")
+		return
+	}
+	record, err := s.worlds.Restore(actor, msg.Arg(0))
+	if err != nil {
+		s.worldError(c, "restore", worldErrorCode(err))
+		return
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldRestored,
+		record.ID, string(record.Status)))
+}
+
+func (s *Server) handleWorldImportBegin(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "import", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "import", "identity_required")
+		return
+	}
+	worldID := msg.Arg(0)
+	total, errTotal := msg.IntArg(1)
+	fileCount, errCount := msg.IntArg(2)
+	if errTotal != nil || errCount != nil || total <= 0 || total > maxSaveSize ||
+		fileCount < 0 || fileCount > 4096 {
+		s.worldError(c, "import", "invalid_import")
+		return
+	}
+	record, err := s.worlds.GetForMember(actor, worldID)
+	if err != nil {
+		s.worldError(c, "import", worldErrorCode(err))
+		return
+	}
+	if record.Creator != actor || record.Status != world.StatusCreating {
+		s.worldError(c, "import", "invalid_state")
+		return
+	}
+	s.worldImportsMu.Lock()
+	s.pruneWorldImportsLocked()
+	s.worldImports[worldID] = &worldImportState{
+		worldID: worldID,
+		actor:   actor,
+		total:   total,
+		files:   make([]world.BaseFile, 0, fileCount),
+		count:   fileCount,
+		blob:    make([]byte, 0, min(total, 1<<20)),
+		created: time.Now(),
+		client:  c,
+	}
+	s.worldImportsMu.Unlock()
+}
+
+func (s *Server) handleWorldImportFile(c *hub.Client, msg proto.Message) {
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "import", "identity_required")
+		return
+	}
+	worldID := msg.Arg(0)
+	path := msg.Arg(1)
+	size, err := msg.IntArg(2)
+	if !world.ValidBaseFilePath(path) || err != nil || size < 0 {
+		s.worldError(c, "import", "invalid_import")
+		return
+	}
+	s.worldImportsMu.Lock()
+	s.pruneWorldImportsLocked()
+	state := s.worldImports[worldID]
+	if state == nil || state.actor != actor {
+		s.worldImportsMu.Unlock()
+		s.worldError(c, "import", "invalid_import")
+		return
+	}
+	if len(state.files) >= state.count {
+		s.worldImportsMu.Unlock()
+		s.worldError(c, "import", "invalid_import")
+		return
+	}
+	for _, file := range state.files {
+		if file.Path == path {
+			s.worldImportsMu.Unlock()
+			s.worldError(c, "import", "invalid_import")
+			return
+		}
+	}
+	state.files = append(state.files, world.BaseFile{Path: path, Size: size})
+	s.worldImportsMu.Unlock()
+}
+
+func (s *Server) handleWorldImportReady(c *hub.Client, msg proto.Message) {
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "import", "identity_required")
+		return
+	}
+	worldID := msg.Arg(0)
+	s.worldImportsMu.Lock()
+	s.pruneWorldImportsLocked()
+	state := s.worldImports[worldID]
+	if state == nil || state.actor != actor || len(state.files) != state.count {
+		s.worldImportsMu.Unlock()
+		s.worldError(c, "import", "invalid_import")
+		return
+	}
+	raw := make([]byte, 16)
+	if _, err := cryptorand.Read(raw); err != nil {
+		s.worldImportsMu.Unlock()
+		s.worldError(c, "import", "internal_error")
+		return
+	}
+	state.token = hex.EncodeToString(raw)
+	state.created = time.Now()
+	token := state.token
+	s.worldImportsMu.Unlock()
+	c.SendMessage(proto.Build(proto.TypeWorldImportTicket, worldID, token))
+}
+
+func (s *Server) pruneWorldImportsLocked() {
+	cutoff := time.Now().Add(-5 * time.Minute)
+	for id, state := range s.worldImports {
+		if state.created.Before(cutoff) {
+			delete(s.worldImports, id)
+		}
+	}
+}
+
+// serveWorldUpTCP accepts the gzip blob after a KCP-issued one-time ticket.
+func (s *Server) serveWorldUpTCP(conn transport.Conn, rest string) {
+	fields := strings.Fields(rest)
+	if len(fields) < 2 || len(fields[0]) != 32 {
+		return
+	}
+	token := fields[0]
+	total, _ := strconv.Atoi(fields[1])
+
+	s.worldImportsMu.Lock()
+	s.pruneWorldImportsLocked()
+	var state *worldImportState
+	for _, candidate := range s.worldImports {
+		if candidate.token == token {
+			state = candidate
+			break
+		}
+	}
+	s.worldImportsMu.Unlock()
+	if state == nil || total != state.total {
+		return
+	}
+	defer func() {
+		s.worldImportsMu.Lock()
+		if current := s.worldImports[state.worldID]; current == state {
+			delete(s.worldImports, state.worldID)
+		}
+		s.worldImportsMu.Unlock()
+	}()
+
+	for {
+		raw, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		line := string(raw)
+		if line == "UDATA_END" {
+			break
+		}
+		if !strings.HasPrefix(line, "UDATA ") {
+			continue
+		}
+		rest2 := line[len("UDATA "):]
+		sp := strings.IndexByte(rest2, ' ')
+		if sp < 0 {
+			continue
+		}
+		data, err := base64.RawURLEncoding.DecodeString(rest2[sp+1:])
+		if err != nil || len(state.blob)+len(data) > state.total {
+			return
+		}
+		state.blob = append(state.blob, data...)
+	}
+	if len(state.blob) != state.total {
+		state.client.SendMessage(proto.Build(proto.TypeWorldError, "import", "size_mismatch"))
+		return
+	}
+	record, err := s.worlds.ImportBase(
+		state.actor, state.worldID, bytes.NewReader(state.blob), state.files...)
+	if err != nil {
+		log.Printf("[世界] %s 导入 base save 失败: %v", state.worldID, err)
+		state.client.SendMessage(proto.Build(proto.TypeWorldError, "import", worldErrorCode(err)))
+		return
+	}
+	log.Printf("[世界] %s base save 导入完成: %s（%d 字节 / %d 文件）",
+		record.ID, record.BaseSaveID, state.total, len(state.files))
+	state.client.SendMessage(proto.Build(proto.TypeWorldImportDone,
+		record.ID, record.BaseSaveID))
+}
+
+func persistentIdentity(c *hub.Client) (identity.ID, bool) {
+	id, err := identity.Parse(c.PersistentID)
+	return id, err == nil
+}
+
+func (s *Server) worldError(c *hub.Client, operation, code string) {
+	c.SendMessage(proto.Build(proto.TypeWorldError, operation, code))
+}
+
+func worldErrorCode(err error) string {
+	switch {
+	case errors.Is(err, worldstore.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, worldmanager.ErrNotMember), errors.Is(err, world.ErrNotMember):
+		return "not_member"
+	case errors.Is(err, worldmanager.ErrNotCreator):
+		return "not_creator"
+	case errors.Is(err, worldmanager.ErrNotReady):
+		return "not_ready"
+	case errors.Is(err, worldmanager.ErrActive):
+		return "already_active"
+	case errors.Is(err, worldmanager.ErrNotCoordinator):
+		return "not_coordinator"
+	case errors.Is(err, worldmanager.ErrWorldLimit):
+		return "world_limit"
+	case errors.Is(err, world.ErrInvalidRecord), errors.Is(err, world.ErrInvalidTransition),
+		errors.Is(err, worldmanager.ErrInvalidInput), errors.Is(err, worldstore.ErrInvalidID):
+		return "invalid_state"
+	case errors.Is(err, worldstore.ErrBaseTooLarge), errors.Is(err, worldstore.ErrBaseIncomplete):
+		return "invalid_import"
+	default:
+		return "internal_error"
+	}
 }
 
 // validContainerMessage keeps malformed container traffic off the room

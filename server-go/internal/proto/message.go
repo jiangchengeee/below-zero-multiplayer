@@ -16,10 +16,11 @@ import (
 // 两边用同一套：C# 是 Uri.EscapeDataString，Go 是 url.PathEscape。
 const (
 	// 连接与身份
-	TypeHello   = "HELLO"   // C→S: HELLO <名字>
-	TypeWelcome = "WELCOME" // S→C: WELCOME <playerId> <服务器分配>
-	TypeRename  = "RENAME"  // C→S: RENAME <新名字>（Steam 昵称晚于插件加载才拿到时用）
-	TypeError   = "ERROR"   // S→C: ERROR <原因>（给客户端看的）
+	TypeHello    = "HELLO"    // C→S: HELLO <名字> [持久 identity]
+	TypeWelcome  = "WELCOME"  // S→C: WELCOME <临时 playerId> [服务器确认的持久 identity]
+	TypeRename   = "RENAME"   // C→S: RENAME <新名字>（Steam 昵称晚于插件加载才拿到时用）
+	TypeIdentity = "IDENTITY" // C→S：Steam 昵称初始化后补报稳定身份
+	TypeError    = "ERROR"    // S→C: ERROR <原因>（给客户端看的）
 
 	// 位置
 	TypePos = "POS" // 双向: POS <playerId> <x> <y> <z> <yaw>
@@ -73,6 +74,27 @@ const (
 	// S→C 在前面加 hostPlayerId。
 	TypeWorldSet    = "WORLD_SET"
 	TypeWorldRemove = "WORLD_REMOVE"
+
+	// 持久联机世界管理
+	TypeWorldCreate       = "WORLD_CREATE"
+	TypeWorldCreated      = "WORLD_CREATED"
+	TypeWorldList         = "WORLD_LIST"
+	TypeWorldItem         = "WORLD_ITEM"
+	TypeWorldListEnd      = "WORLD_LIST_END"
+	TypeWorldOpen         = "WORLD_OPEN"
+	TypeWorldOpened       = "WORLD_OPENED"
+	TypeWorldClose        = "WORLD_CLOSE"
+	TypeWorldClosed       = "WORLD_CLOSED"
+	TypeWorldDelete       = "WORLD_DELETE"
+	TypeWorldDeleted      = "WORLD_DELETED"
+	TypeWorldRestore      = "WORLD_RESTORE"
+	TypeWorldRestored     = "WORLD_RESTORED"
+	TypeWorldError        = "WORLD_ERROR"
+	TypeWorldImportBegin  = "WORLD_IMPORT_BEGIN"     // C→S: <worldId> <gzipBytes> <fileCount>
+	TypeWorldImportFile   = "WORLD_IMPORT_FILE"      // C→S: <worldId> <relativePath> <originalSize>
+	TypeWorldImportReady  = "WORLD_IMPORT_READY_REQ" // C→S: <worldId>
+	TypeWorldImportTicket = "WORLD_IMPORT_READY"     // S→C: <worldId> <token>
+	TypeWorldImportDone   = "WORLD_IMPORT_DONE"      // S→C: <worldId> <baseSaveId>
 
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 

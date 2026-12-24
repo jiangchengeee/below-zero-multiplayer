@@ -93,6 +93,7 @@ namespace BelowZeroMultiplayer
         public string Host = "127.0.0.1";
         public int Port = 7888;
         public string PlayerName = "玩家";
+        public string PlayerIdentity = "";
         public int SendIntervalMs = 100;
 
         /// <summary>位置来源。返回 null = 还没拿到位置，先不发。</summary>
@@ -278,7 +279,7 @@ namespace BelowZeroMultiplayer
                         Plugin.Log.LogInfo($"BZM: 已连接服务器 {Host}:{Port}");
 
                         // 先报名字，服务器回 WELCOME <playerId>
-                        Send("HELLO", PlayerName);
+                        Send("HELLO", PlayerName, PlayerIdentity);
 
                         using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
                         {
@@ -416,7 +417,7 @@ namespace BelowZeroMultiplayer
                     _kcpLineBuf.Length = 0;
                     Plugin.Log.LogInfo("BZM: KCP 连接 " + Host + ":" + Port + " conv=" + conv);
 
-                    SendReliable("HELLO", PlayerName);
+                    SendReliable("HELLO", PlayerName, PlayerIdentity);
 
                     byte[] dbuf = new byte[4096];
                     byte[] rbuf = new byte[65536];

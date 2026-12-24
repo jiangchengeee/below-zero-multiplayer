@@ -19,6 +19,14 @@ var (
 	ErrInvalidDevID   = errors.New("invalid development identity")
 )
 
+func Parse(raw string) (ID, error) {
+	id := ID(strings.TrimSpace(raw))
+	if !id.Valid() {
+		return "", errors.New("invalid persistent identity")
+	}
+	return id, nil
+}
+
 // SteamID64 returns the canonical identity used by real clients.
 func SteamID64(raw string) (ID, error) {
 	raw = strings.TrimSpace(raw)

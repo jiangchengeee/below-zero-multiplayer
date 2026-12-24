@@ -27,6 +27,9 @@ type Client struct {
 	// ---- 玩家身份（HELLO 之后才填得上）----
 	PlayerID int
 	Name     string
+	// PersistentID is Stable across reconnects (SteamID64/dev token identity).
+	// It is used by persistent worlds; PlayerID remains connection-local.
+	PersistentID string
 
 	// ---- 当前所在房间（nil = 不在任何房间）----
 	// 只是记着"你在哪个房间"；房间内部的逻辑归 room 包管。

@@ -47,6 +47,7 @@ namespace BelowZeroMultiplayer
         /// （游戏自带 Steamworks.NET），拿不到就先用"玩家"。
         /// </summary>
         private string _playerName;
+        private string _playerIdentity = "";
 
         /// <summary>从 Steam 昵称拿一个默认名字。拿不到就回退。</summary>
         private static string TryGetSteamName()
@@ -64,6 +65,21 @@ namespace BelowZeroMultiplayer
                 // Steam 还没初始化好：不要报错，等一会儿再试
             }
             return null;
+        }
+
+        private static string TryGetSteamIdentity()
+        {
+            try
+            {
+                ulong steamID = Steamworks.SteamUser.GetSteamID().m_SteamID;
+                if (steamID != 0)
+                    return "steam:" + steamID.ToString(CultureInfo.InvariantCulture);
+            }
+            catch
+            {
+                // Steamworks may still be initializing after plugin Awake.
+            }
+            return "";
         }
 
         /// <summary>Steam 昵称拿到没有。</summary>
@@ -300,6 +316,7 @@ namespace BelowZeroMultiplayer
             string steamName = TryGetSteamName();
             _nameFromSteam = steamName != null;
             _playerName = steamName ?? "玩家";
+            _playerIdentity = TryGetSteamIdentity();
             Log.LogInfo("BZM: 玩家名 = " + _playerName + (_nameFromSteam ? "" : "（Steam 昵称还没拿到，稍后重试）"));
 
             // 启动时把上次留下的"临时房间存档"清掉（bzm_*）
@@ -1213,6 +1230,20 @@ namespace BelowZeroMultiplayer
             {
                 TryResolveName();
             }
+            if (string.IsNullOrEmpty(_playerIdentity))
+            {
+                string id = TryGetSteamIdentity();
+                if (!string.IsNullOrEmpty(id))
+                {
+                    _playerIdentity = id;
+                    if (_net != null)
+                    {
+                        _net.PlayerIdentity = id;
+                        if (_net.PlayerId != 0) _net.Send("IDENTITY", id);
+                    }
+                    Log.LogInfo("BZM: 持久玩家身份 = " + id);
+                }
+            }
 
             HandleHotkey();
             PumpNetwork();
@@ -1694,6 +1725,7 @@ namespace BelowZeroMultiplayer
                 Host = _serverHost,
                 Port = _serverPort,
                 PlayerName = _playerName,
+                PlayerIdentity = _playerIdentity,
                 SendIntervalMs = SendIntervalMs,
                 Transport = _transport,
                 GetPosition = ReadMyPosition,

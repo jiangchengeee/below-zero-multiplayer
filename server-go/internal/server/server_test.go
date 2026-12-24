@@ -1,11 +1,21 @@
 package server
 
 import (
+	"bytes"
+	"encoding/base64"
+	"io"
+	"net"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
 )
 
 func TestValidContainerMessage(t *testing.T) {
@@ -199,6 +209,126 @@ func TestWorldStateIsHostAuthoritative(t *testing.T) {
 		t.Fatal("房主状态不需要回送给自己")
 	}
 	assertNextMessage(t, guest, "WORLD_SET 1 runtime.time world 123")
+}
+
+func TestPersistentWorldManagementLifecycle(t *testing.T) {
+	store, err := worldstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := worldmanager.New(store)
+	srv := New(false)
+	srv.SetWorldManager(manager)
+	actorID, _ := identity.SteamID64("76561199684220342")
+	client := &hub.Client{
+		PlayerID:     1,
+		PersistentID: string(actorID),
+		Send:         make(chan []byte, 16),
+	}
+
+	srv.handleWorldCreate(client, proto.Message{
+		Type: proto.TypeWorldCreate,
+		Args: []string{"Shared World", "4"},
+	})
+	created := strings.Split(string(<-client.Send), " ")
+	if len(created) < 5 || created[0] != "WORLD_CREATED" {
+		t.Fatalf("created response = %v", created)
+	}
+	worldID := created[1]
+
+	if _, err := manager.ImportBase(actorID, worldID, bytes.NewReader([]byte("base save"))); err != nil {
+		t.Fatal(err)
+	}
+	srv.handleWorldList(client)
+	item := strings.Split(string(<-client.Send), " ")
+	if item[0] != "WORLD_ITEM" || item[1] != worldID || item[3] != "READY" {
+		t.Fatalf("world item = %v", item)
+	}
+	assertNextMessage(t, client, "WORLD_LIST_END")
+
+	srv.handleWorldOpen(client, proto.Message{Args: []string{worldID}})
+	opened := strings.Split(string(<-client.Send), " ")
+	if opened[0] != "WORLD_OPENED" || opened[2] != "ACTIVE" {
+		t.Fatalf("opened = %v", opened)
+	}
+	srv.handleWorldClose(client, proto.Message{Args: []string{worldID}})
+	closed := strings.Split(string(<-client.Send), " ")
+	if closed[0] != "WORLD_CLOSED" || closed[2] != "OFFLINE" {
+		t.Fatalf("closed = %v", closed)
+	}
+	srv.handleWorldDelete(client, proto.Message{Args: []string{worldID}})
+	assertNextMessage(t, client, "WORLD_DELETED "+worldID)
+}
+
+func TestWorldManagementRequiresPersistentIdentity(t *testing.T) {
+	srv := New(false)
+	client := &hub.Client{PlayerID: 1, Send: make(chan []byte, 2)}
+	srv.handleWorldCreate(client, proto.Message{Args: []string{"World", "4"}})
+	assertNextMessage(t, client, "WORLD_ERROR create world_store_unavailable")
+}
+
+type worldUploadConn struct {
+	messages [][]byte
+}
+
+func (c *worldUploadConn) ReadMessage() ([]byte, error) {
+	if len(c.messages) == 0 {
+		return nil, io.EOF
+	}
+	msg := c.messages[0]
+	c.messages = c.messages[1:]
+	return msg, nil
+}
+func (c *worldUploadConn) WriteMessage([]byte) error { return nil }
+func (c *worldUploadConn) Close() error              { return nil }
+func (c *worldUploadConn) RemoteAddr() net.Addr      { return nil }
+
+func TestWorldImportTicketStreamsBaseSaveIntoStore(t *testing.T) {
+	store, err := worldstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := worldmanager.New(store)
+	srv := New(false)
+	srv.SetWorldManager(manager)
+	actorID, _ := identity.SteamID64("76561199684220342")
+	record, err := manager.Create(actorID, "Import World", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &hub.Client{
+		PlayerID:     1,
+		PersistentID: string(actorID),
+		Send:         make(chan []byte, 8),
+	}
+	blob := []byte("compressed-save-blob")
+	srv.handleWorldImportBegin(client, proto.Message{Args: []string{
+		record.ID, strconv.Itoa(len(blob)), "1",
+	}})
+	srv.handleWorldImportFile(client, proto.Message{Args: []string{
+		record.ID, "gameinfo.json", "123",
+	}})
+	srv.handleWorldImportReady(client, proto.Message{Args: []string{record.ID}})
+	ticket := strings.Split(string(<-client.Send), " ")
+	if len(ticket) != 3 || ticket[0] != "WORLD_IMPORT_READY" || len(ticket[2]) != 32 {
+		t.Fatalf("ticket = %v", ticket)
+	}
+	conn := &worldUploadConn{messages: [][]byte{
+		proto.Build("UDATA", "0", base64.RawURLEncoding.EncodeToString(blob)),
+		[]byte("UDATA_END"),
+	}}
+	srv.serveWorldUpTCP(conn, ticket[2]+" "+strconv.Itoa(len(blob)))
+	done := strings.Split(string(<-client.Send), " ")
+	if len(done) != 3 || done[0] != "WORLD_IMPORT_DONE" || done[1] != record.ID {
+		t.Fatalf("done = %v", done)
+	}
+	updated, err := store.Get(record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != world.StatusReady || len(updated.BaseFiles) != 1 {
+		t.Fatalf("updated record = %#v", updated)
+	}
 }
 
 func assertNextMessage(t *testing.T, client *hub.Client, want string) {

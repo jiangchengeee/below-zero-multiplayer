@@ -21,9 +21,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/server"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
 )
 
 func acceptLoop(ln transport.Listener, srv *server.Server, what string) {
@@ -41,10 +44,20 @@ func main() {
 	port := flag.Int("port", 7888, "监听端口（TCP 和 UDP/KCP 用同一个数字）")
 	network := flag.String("net", "both", "传输方式: tcp | kcp | both（both = TCP 7888 + UDP 7888 都开）")
 	verbose := flag.Bool("verbose", false, "打印每一条收到的消息（调试用，10Hz 会刷屏）")
+	worldRoot := flag.String("world-root", os.Getenv("BZM_WORLD_ROOT"),
+		"持久联机世界目录；为空则暂不启用 WORLD_* 管理接口")
 	flag.Parse()
 
 	addr := fmt.Sprintf(":%d", *port)
 	srv := server.New(*verbose)
+	if *worldRoot != "" {
+		store, err := worldstore.Open(*worldRoot)
+		if err != nil {
+			log.Fatalf("打开世界存储 %s 失败: %v", *worldRoot, err)
+		}
+		srv.SetWorldManager(worldmanager.New(store))
+		log.Printf("BZM 持久世界目录: %s", store.Root())
+	}
 
 	// 双栈：TCP 7888 保留（老客户端 / tcp 配置），同时开 UDP 7888 的 KCP 可靠通道
 	// + 同端口的裸 UDP 不可靠通道（同一个 socket，靠首字节 rawMagic 区分）。

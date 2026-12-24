@@ -6,7 +6,9 @@ package world
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
@@ -48,13 +50,20 @@ type Record struct {
 	MaxPlayers         int           `json:"max_players"`
 	Status             Status        `json:"status"`
 	BaseSaveID         string        `json:"base_save_id,omitempty"`
+	BaseFiles          []BaseFile    `json:"base_files,omitempty"`
 	CheckpointRevision uint64        `json:"checkpoint_revision"`
 	LatestRevision     uint64        `json:"latest_revision"`
 	CreatedAt          time.Time     `json:"created_at"`
 	UpdatedAt          time.Time     `json:"updated_at"`
 	LastPlayedAt       time.Time     `json:"last_played_at,omitempty"`
+	Coordinator        identity.ID   `json:"coordinator,omitempty"`
 	DeletingAt         time.Time     `json:"deleting_at,omitempty"`
 	DeletedAt          time.Time     `json:"deleted_at,omitempty"`
+}
+
+type BaseFile struct {
+	Path string `json:"path"`
+	Size int    `json:"size"`
 }
 
 func New(id, name string, creator identity.ID, maxPlayers int, now time.Time) (Record, error) {
@@ -120,6 +129,13 @@ func (r Record) Validate() error {
 	if !hasCreator {
 		return fmt.Errorf("%w: creator is not a member", ErrInvalidRecord)
 	}
+	filePaths := make(map[string]bool, len(r.BaseFiles))
+	for _, file := range r.BaseFiles {
+		if file.Size < 0 || !ValidBaseFilePath(file.Path) || filePaths[file.Path] {
+			return fmt.Errorf("%w: invalid base file path", ErrInvalidRecord)
+		}
+		filePaths[file.Path] = true
+	}
 	if r.CreatedAt.IsZero() || r.UpdatedAt.IsZero() {
 		return fmt.Errorf("%w: timestamps", ErrInvalidRecord)
 	}
@@ -133,7 +149,19 @@ func (r Record) Validate() error {
 			return fmt.Errorf("%w: world has no base save", ErrInvalidRecord)
 		}
 	}
+	if r.Status == StatusActive {
+		if !r.Coordinator.Valid() || !r.IsMember(r.Coordinator) {
+			return fmt.Errorf("%w: active world coordinator", ErrInvalidRecord)
+		}
+	} else if r.Coordinator != "" {
+		return fmt.Errorf("%w: coordinator on non-active world", ErrInvalidRecord)
+	}
 	return nil
+}
+
+func ValidBaseFilePath(path string) bool {
+	return path != "" && !filepath.IsAbs(path) && filepath.Clean(path) == path &&
+		!strings.HasPrefix(path, "../") && !strings.Contains(path, `\`)
 }
 
 func (r *Record) MarkReady(baseSaveID string, now time.Time) error {
@@ -149,11 +177,15 @@ func (r *Record) MarkReady(baseSaveID string, now time.Time) error {
 	return r.Validate()
 }
 
-func (r *Record) Activate(now time.Time) error {
+func (r *Record) Activate(coordinator identity.ID, now time.Time) error {
 	if r.Status != StatusReady && r.Status != StatusOffline {
 		return fmt.Errorf("%w: %s -> ACTIVE", ErrInvalidTransition, r.Status)
 	}
+	if !r.IsMember(coordinator) {
+		return ErrNotMember
+	}
 	r.Status = StatusActive
+	r.Coordinator = coordinator
 	now = now.UTC()
 	r.LastPlayedAt = now
 	touch(r, now)
@@ -165,6 +197,7 @@ func (r *Record) Suspend(now time.Time) error {
 		return fmt.Errorf("%w: %s -> OFFLINE", ErrInvalidTransition, r.Status)
 	}
 	r.Status = StatusOffline
+	r.Coordinator = ""
 	touch(r, now)
 	return r.Validate()
 }

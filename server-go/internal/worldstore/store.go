@@ -174,7 +174,7 @@ func (s *Store) List() ([]world.Record, error) {
 //
 // If a previous attempt renamed save.blob but crashed before updating the
 // manifest, the existing blob is verified and adopted instead of overwritten.
-func (s *Store) ImportBase(id string, source io.Reader) (string, error) {
+func (s *Store) ImportBase(id string, source io.Reader, files ...world.BaseFile) (string, error) {
 	if !world.ValidID(id) {
 		return "", ErrInvalidID
 	}
@@ -192,6 +192,7 @@ func (s *Store) ImportBase(id string, source io.Reader) (string, error) {
 	finalPath := filepath.Join(baseDir, baseBlobName)
 	if digest, statErr := verifyFile(finalPath); statErr == nil {
 		baseID := "sha256:" + digest
+		record.BaseFiles = append([]world.BaseFile(nil), files...)
 		record.MarkReady(baseID, s.now())
 		if err := s.writeManifest(s.WorldDir(id), record); err != nil {
 			return "", err
@@ -239,6 +240,7 @@ func (s *Store) ImportBase(id string, source io.Reader) (string, error) {
 
 	digest := hex.EncodeToString(hash.Sum(nil))
 	baseID := "sha256:" + digest
+	record.BaseFiles = append([]world.BaseFile(nil), files...)
 	if err := record.MarkReady(baseID, s.now()); err != nil {
 		return "", err
 	}

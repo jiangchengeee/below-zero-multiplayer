@@ -134,7 +134,7 @@ class FakePlayer:
 
     def connect_and_join(self) -> None:
         self.connection = ProtocolConnection(self.args.host, self.args.port)
-        self.send("HELLO", self.args.name)
+        self.send("HELLO", self.args.name, self.args.identity)
         welcome = self.read_until({"WELCOME"}, 5.0)
         if welcome is None:
             raise RuntimeError("没有收到 WELCOME，服务器是否已启动？")
@@ -351,6 +351,7 @@ class FakePlayer:
             "ok": self.error is None,
             "error": self.error,
             "name": self.args.name,
+            "identity": self.args.identity,
             "player_id": self.player_id,
             "room_id": self.room_id,
             "scenario": self.args.scenario,
@@ -406,6 +407,9 @@ def build_parser() -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--room", default=None)
     parser.add_argument("--name", default=None)
+    parser.add_argument(
+        "--identity", default="",
+        help="稳定身份，例如 steam:76561199684220342；世界协议测试应显式提供")
     parser.add_argument("--cx", type=float, default=None)
     parser.add_argument("--cy", type=float, default=None)
     parser.add_argument("--cz", type=float, default=None)
@@ -431,6 +435,7 @@ def build_parser() -> argparse.Namespace:
     args.port = args.port or args.port_pos or 7888
     args.room = args.room or args.room_pos or "test"
     args.name = args.name or args.name_pos or "假玩家"
+    args.identity = args.identity or ""
     args.cx = args.cx if args.cx is not None else (
         args.cx_pos if args.cx_pos is not None else -176.9)
     args.cy = args.cy if args.cy is not None else (
