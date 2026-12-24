@@ -105,6 +105,7 @@ namespace BelowZeroMultiplayer
             BuildCanvas();
             BuildPanel();
             SetOpen(false);
+            _locSeen = Loc.CurrentLanguage;
         }
 
         private void BuildCanvas()
@@ -609,8 +610,44 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        // 界面文字是在 Build 的时候写死的；游戏里从设置切换语言后，这里重建一次面板。
+        private string _locSeen;
+
+        private void CheckLanguageChanged()
+        {
+            string cur = Loc.CurrentLanguage;
+            if (_locSeen == null) { _locSeen = cur; return; }
+            if (cur == _locSeen) return;
+            _locSeen = cur;
+            RebuildUiForLanguage();
+        }
+
+        /// <summary>游戏语言变了 → 重建整个面板（保留房间/成员/聊天等状态字段）。</summary>
+        private void RebuildUiForLanguage()
+        {
+            bool wasOpen = _isOpen;
+            Plugin.Log.LogInfo("BZM: 游戏语言变了 → " + Loc.CurrentLanguage + "，重建界面文字");
+            try
+            {
+                if (_panel != null) Destroy(_panel);
+                if (_toastGo != null) Destroy(_toastGo);
+                _panel = null;
+                _toastGo = null;
+
+                BuildPanel();
+                SetOpen(false);
+                if (wasOpen) SetOpen(true);
+                _roomPageDirty = true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM: 重建界面失败: " + e.Message);
+            }
+        }
+
         private void Update()
         {
+            CheckLanguageChanged();
             TickSave();      // 存档传输：上传/下载的每帧进度
             UpdateToast();
 
