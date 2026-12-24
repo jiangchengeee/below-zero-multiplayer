@@ -162,3 +162,5 @@
 | P-72 | 重启 E2E 把动态剧情噪声混入 durable comparator | ✅ 判定修正 |
 | R-34 | 多实例临时槽按 PID 隔离；前台预热后双开 | ✅ |
 | D-29 | 三进程真实恢复：host/guest 写入→重启服务→reopen | ✅ |
+| R-35 | 持久服务发布：备份 binary/unit/world-root，显式启动参数并验收 | ✅ |
+| D-30 | 生产 world-root=/srv/bzm/worlds；备份 stamp 20261224-233458 | ✅ |

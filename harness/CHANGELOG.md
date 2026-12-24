@@ -44,3 +44,6 @@
   - 修复共享 `bzm_world` 临时槽/清理竞态；增加 host foreground warmup；comparator 聚焦 durable containers/energy
   - 实际运行：host 33/guest 33/reopen 33 containers，energy 6/6/6，真实搬运跨重启恢复
   - 新增 P-70..P-72、R-34、D-29；进程 E2E 继续作为秒级回归，真实 Unity 场景作为发布验收
+- 2026-12-24 深夜 · commit `a4ca26d` 部署：
+  - `8.148.11.139` 切换为持久模式，`-world-root /srv/bzm/worlds`，备份 stamp `20261224-233458`
+  - 新增 R-35、D-30；commands/open-questions 更新为云端已部署

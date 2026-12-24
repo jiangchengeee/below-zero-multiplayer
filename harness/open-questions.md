@@ -17,4 +17,4 @@
 - **容器/电池 exact cell 已编码但未在双游戏中验收**：`ENTITY_CELLS` 会从 Owner Transform 覆盖 author cell，仍需验证上报频率、Transform 尚未就绪、流式加载半径与本地 despawn。
 - **协调者客户端行为只完成编译/协议 E2E**：新 owner 会 RequestPublish/OnPeerEnteredWorld，但旧 owner 的本地 UI/同步器是否完全停止 authority、切换瞬间是否产生重叠 snapshot，需要真实双游戏验证。
 - **粗 cell 参数需实测**：当前 64m、半径 1、三维 3×3×3 是首个可测模型；尚未对照 BZ 实际 EntityCells/流式加载距离调参。
-- **云端未部署新版**：新 DLL/协议不能假设 8.148.11.139 已支持 World restore/lease；先本地双游戏验收，再备份并部署服务端与客户端。
+- **云端已部署持久模式，但 world-root 仍是空环境**：需要创建一个真实小世界、验证服务器备份/恢复流程，并确保测试数据不污染正式玩家目录。

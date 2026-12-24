@@ -135,3 +135,8 @@ ANIM 节流也 0.033s。
 背景：同一机双开共享 SavedGames 且前台 streaming 会互相影响；只比较两个同时在线客户端不能证明磁盘恢复。
 决定：`persistent-world` 阶段一 host 建 World/导入 base、guest 执行真实容器移动，保存 reports；随后停止两游戏与 Go，用同 world-root 重启，再启动第三 Unity 进程 reopen。临时槽按 PID 隔离（R-34），host 预热前台；持久恢复 comparator 聚焦容器/电池和世界 ID，runtime 剧情由专门场景负责。
 后果：真实测试耗时仍高于协议 E2E，但无需人工点击，且实测 host/guest/reopen 均有 33 容器、6 电池槽，guest 的真实搬运跨进程保留。
+
+**D-30 持久服务首次上线以 `/srv/bzm/worlds` 为生产 world-root，并保留可回滚 unit**
+背景：旧服务只保存临时房间存档和内存 blob，没有持久 World 目录；仅换 binary 会让 World API 保持禁用或写错磁盘位置。
+决定：systemd 显式传 `-world-root /srv/bzm/worlds`；发布前备份 binary、unit（本次 stamp 20261224-233458），先 stop 再 scp，daemon-reload 后启动；验收双协议监听、active、hash 和日志。
+后果：云服务现在是持久模式；发布必须成对考虑客户端 DLL/协议版本。当前 `/srv/bzm/worlds` 初始为空，首个子环境创建后再做真实备份恢复演练。

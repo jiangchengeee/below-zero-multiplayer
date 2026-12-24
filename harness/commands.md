@@ -31,8 +31,10 @@ ssh root@8.148.11.139 "systemctl start bzm-server && systemctl is-active bzm-ser
 # 日志: ssh root@8.148.11.139 "journalctl -u bzm-server -n 20 --no-pager"
 ```
 
-注意：截至 2026-12-24 深夜，云端仍是旧二进制；新版持久 World 协议（World/restore/lease 等）只在本地验证过。
-部署前先备份 `/opt/bzm` 与 world-root；发布后确认客户端、服务端协议版本一致，不能只替换一边。
+2026-12-24 深夜已部署：systemd `ExecStart=/opt/bzm/bzm-server -port 7888 -world-root /srv/bzm/worlds`，
+旧二进制/unit 备份在 `/opt/bzm/backups/*.20261224-233458`，服务端 SHA-256
+`cba8a8ca96fda86bb220785d70e6ce2f8d3a4d1c53e11b9155fe22a407d97ed5`。
+以后发布仍须先备份二进制、unit 和 world-root；客户端/服务端协议要配套升级。
 
 ## 客户端 DLL
 ```bash

@@ -119,3 +119,7 @@ revision 与恢复结果。容器/电池/基地/半成品恢复变化还要同�
 **R-34 同机多实例的临时存档必须按进程隔离，清理器不能碰活进程目录。**
 World 下载槽用 `bzm_p<pid>_*`；清理只删除本进程可确定废弃或超过保留期的 `bzm_p*`（P-70）。
 双游戏持久验收必须等第一个前台实例完成 streaming 后再启动第二实例（P-71）。
+
+**R-35 发布持久服务必须同时备份 binary + unit + world-root，并把配置写进启动参数。**
+不能只替换 `/opt/bzm/bzm-server`：首次启用持久世界要设置 `-world-root`（当前 `/srv/bzm/worlds`），
+更新 unit 后 `daemon-reload`；验收 `systemctl active`、TCP/KCP 监听、二进制 hash 与日志中的 world-root。
