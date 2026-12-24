@@ -69,15 +69,15 @@ namespace BelowZeroMultiplayer
 
             if (!_saveSlotChosen)
             {
-                _saveDescText.text = "Not selected yet (pick on the left)";
+                _saveDescText.text = Loc.T("还没选（点左边选）", "Not selected yet (pick on the left)");
             }
             else if (string.IsNullOrEmpty(_saveSlot))
             {
-                _saveDescText.text = "Selected: New Game";
+                _saveDescText.text = Loc.T("已选：新游戏", "Selected: New Game");
             }
             else
             {
-                _saveDescText.text = "Selected: " + SaveFiles.Friendly(_saveSlot);
+                _saveDescText.text = Loc.T("已选：", "Selected: ") + SaveFiles.Friendly(_saveSlot);
             }
         }
 
@@ -93,7 +93,7 @@ namespace BelowZeroMultiplayer
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            MakeButton(_savePickPage.transform, "← Back", new Vector2(-400f, 210f), new Vector2(130f, 44f),
+            MakeButton(_savePickPage.transform, Loc.T("← 返回", "← Back"), new Vector2(-400f, 210f), new Vector2(130f, 44f),
                 () => ShowPage(_createPage));
 
             // ---- 滚动区域 ----
@@ -169,7 +169,7 @@ namespace BelowZeroMultiplayer
             _savePickTextures.Clear();
 
             // 新游戏
-            AddPickRow("", "New Game", "Start a brand new world from scratch", null);
+            AddPickRow("", Loc.T("新游戏", "New Game"), Loc.T("从零开始一个全新的世界", "Start a brand new world from scratch"), null);
 
             string[] slots = SaveFiles.ListSlots();
             for (int i = 0; i < slots.Length; i++)
@@ -178,7 +178,7 @@ namespace BelowZeroMultiplayer
 
                 // 跟游戏自己的存档列表一样：只显示 难度 + 时长 + 日期（不显示 slot0000）
                 string mode = SaveFiles.ModeName(slot);
-                string title = mode.Length > 0 ? mode : "存档";
+                string title = mode.Length > 0 ? mode : Loc.T("存档", "Save");
                 string desc = SaveFiles.FriendlyTime(slot);
 
                 Texture2D shot = SaveFiles.LoadScreenshot(slot);
@@ -330,12 +330,12 @@ namespace BelowZeroMultiplayer
             byte[] blob;
             if (!SaveFiles.ReadSlot(slot, out paths, out sizes, out blob))
             {
-                _hint.text = "Can't read save " + slot;
+                _hint.text = Loc.T("读不到存档 ", "Can't read save ") + slot;
                 return;
             }
             if (blob == null || blob.Length == 0)
             {
-                _hint.text = "This save is empty";
+                _hint.text = Loc.T("这个存档是空的", "This save is empty");
                 return;
             }
 
@@ -350,7 +350,7 @@ namespace BelowZeroMultiplayer
                 Sender("SAVE_FILE", new[] { paths[i], sizes[i].ToString() });
             }
 
-            _hint.text = "Uploading save…";
+            _hint.text = Loc.T("开始上传存档…", "Uploading save…");
         }
 
         private void TickUpload()
@@ -383,11 +383,11 @@ namespace BelowZeroMultiplayer
                 Sender("SAVE_END", new string[0]);
                 _uploading = false;
                 _uploadBlob = null;
-                _hint.text = string.Format("Save uploaded ({0} KB)", _uploadTotal / 1024);
+                _hint.text = string.Format(Loc.T("存档已上传（{0} KB）", "Save uploaded ({0} KB)"), _uploadTotal / 1024);
             }
             else
             {
-                _hint.text = string.Format("Uploading save… {0}%", done * 100 / Math.Max(1, _uploadTotal));
+                _hint.text = string.Format(Loc.T("正在上传存档… {0}%", "Uploading save… {0}%"), done * 100 / Math.Max(1, _uploadTotal));
             }
         }
 
@@ -404,7 +404,7 @@ namespace BelowZeroMultiplayer
             _downPaths.Clear();
             _downSizes.Clear();
 
-            _hint.text = "Fetching save…";
+            _hint.text = Loc.T("正在获取存档…", "Fetching save…");
             Sender("SAVE_REQ", new string[0]);
         }
 
@@ -472,7 +472,7 @@ namespace BelowZeroMultiplayer
             }
 
             int pct = Math.Min(100, _downReceived * SaveFiles.ChunkSize * 100 / Math.Max(1, _downTotal));
-            _hint.text = string.Format("Downloading save… {0}%", pct);
+            _hint.text = string.Format(Loc.T("正在下载存档… {0}%", "Downloading save… {0}%"), pct);
         }
 
         private void FinishDownload()
@@ -483,7 +483,7 @@ namespace BelowZeroMultiplayer
             bool ok = SaveFiles.WriteSlot(slot, _downPaths, _downSizes, _downBuf);
             if (!ok)
             {
-                _hint.text = "Save write failed (incomplete data)";
+                _hint.text = Loc.T("存档写入失败（数据不完整）", "Save write failed (incomplete data)");
                 return;
             }
 
@@ -492,8 +492,8 @@ namespace BelowZeroMultiplayer
             _roomSlotFingerprint = SaveFiles.Fingerprint(slot);
             _roomSlotCheckTimer = 0f;
 
-            _hint.text = "Save ready: “" + slot + "」";
-            Toast("Save ready, entering the game…");
+            _hint.text = Loc.T("存档已就绪：「", "Save ready: “") + slot + "」";
+            Toast(Loc.T("存档已就绪，正在进入游戏…", "Save ready, entering the game…"));
             Plugin.Log.LogInfo("BZM: 存档已下载并写入 " + slot);
 
             // 直接进游戏（这是房主存档的副本，你在这里的进度不会同步给房主）
@@ -558,8 +558,8 @@ namespace BelowZeroMultiplayer
             string slot = SaveFiles.SaveCopy(_roomId);
             if (slot != null)
             {
-                _hint.text = "Save detected → synced to local save: “" + slot + "」";
-                Toast("Saved to local save: " + slot);
+                _hint.text = Loc.T("检测到保存 → 已同步到本地存档：「", "Save detected → synced to local save: “") + slot + "」";
+                Toast(Loc.T("已保存到本地存档：", "Saved to local save: ") + slot);
                 Plugin.Log.LogInfo("BZM: 游戏内保存 → 自动同步到 " + slot);
             }
         }

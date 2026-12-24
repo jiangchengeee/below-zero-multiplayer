@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+
+namespace BelowZeroMultiplayer
+{
+    /// <summary>
+    /// 界面文字的多语言：跟着游戏当前语言走
+    /// （Language.main.GetCurrentLanguage() → "Chinese (Simplified)" / "French" / ...）。
+    ///   - 简体中文：用 Loc.T 第一参数（我们手写的）
+    ///   - 其他语言（含繁体中文）：查 LocData.All（英文 → 译文）
+    ///   - 找不到就用英文原文
+    /// 用法: Loc.T("中文", "English")。
+    /// </summary>
+    public static class Loc
+    {
+        public static string CurrentLanguage
+        {
+            get
+            {
+                try
+                {
+                    Language lang = Language.main;
+                    if (lang == null) return "English";
+                    string cur = lang.GetCurrentLanguage();
+                    return string.IsNullOrEmpty(cur) ? "English" : cur;
+                }
+                catch { return "English"; }
+            }
+        }
+
+        public static string T(string zh, string en)
+        {
+            if (CurrentLanguage == "Chinese (Simplified)") return zh;
+            string t = Lookup(CurrentLanguage, en);
+            return t ?? en;
+        }
+
+        private static string Lookup(string lang, string en)
+        {
+            Dictionary<string, string> map;
+            if (!LocData.All.TryGetValue(lang, out map)) return null;
+            string t;
+            if (map.TryGetValue(en, out t) && !string.IsNullOrEmpty(t)) return t;
+            return null;
+        }
+
+        // ---- 服务器发来的话 ----
+        // 服务器不知道客户端是什么语言，所以它统一发英文；
+        // 简体中文在这里用手写的表翻回去，其他语言查 LocData。
+        private static readonly Dictionary<string, string> ServerZh = new Dictionary<string, string>
+        {
+            { "You are already in a room", "你已经在房间里了" },
+            { "Max players must be a number", "人数上限不是数字" },
+            { "Max players must be 2-4", "人数上限只能是 2~4" },
+            { "Only the host can approve", "只有房主能批准" },
+            { "Only the host can reject", "只有房主能拒绝" },
+            { "The host rejected your request", "房主拒绝了你的申请" },
+            { "You are not in a room", "你不在房间里" },
+            { "Only the host can dissolve the room", "只有房主能解散房间" },
+            { "You are not in a room, cannot chat", "你不在房间里，没法聊天" },
+            { "Save file is too large to transfer", "存档太大，传不了" },
+            { "Save size mismatch, upload failed", "存档大小对不上，上传失败" },
+            { "The host has not finished uploading the save", "房主还没上传完存档" },
+            { "Room is full", "房间人数已满" },
+            { "Room ID is already in use", "房间 id 已经被占用" },
+            { "Room ID cannot be empty", "房间 id 不能为空" },
+            { "The host left; the room was dissolved", "房主离开了，房间已解散" },
+            { "You are not in this room", "不在这个房间里" },
+            { "No such request", "没有这个申请" },
+            { "Unnamed player", "无名玩家" },
+            { "disconnected", "掉线了" },
+            { "left the room", "离开了房间" },
+            { "the host dissolved the room", "房主解散了房间" },
+            { "No such room: ", "没有这个房间: " },
+            { " has disconnected", " 已经掉线了" },
+        };
+
+        public static string Server(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            string cur = CurrentLanguage;
+
+            if (cur == "Chinese (Simplified)")
+            {
+                string z;
+                if (ServerZh.TryGetValue(s, out z)) return z;
+                return ServerPattern(s, cur) ?? s;
+            }
+
+            string t = Lookup(cur, s);
+            if (t != null) return t;
+            return ServerPattern(s, cur) ?? s;
+        }
+
+        // "No such room: XXX" / "XXX has disconnected" 这类带动态部分的消息
+        private static string ServerPattern(string s, string cur)
+        {
+            Func<string, string> look = key =>
+            {
+                if (cur == "Chinese (Simplified)")
+                {
+                    string z;
+                    return ServerZh.TryGetValue(key, out z) ? z : null;
+                }
+                return Lookup(cur, key);
+            };
+
+            const string noRoom = "No such room: ";
+            if (s.StartsWith(noRoom, StringComparison.Ordinal))
+            {
+                string p = look(noRoom);
+                if (p != null) return p + s.Substring(noRoom.Length);
+            }
+            const string gone = " has disconnected";
+            if (s.EndsWith(gone, StringComparison.Ordinal))
+            {
+                string suf = look(gone);
+                if (suf != null) return s.Substring(0, s.Length - gone.Length) + suf;
+            }
+            return null;
+        }
+    }
+}

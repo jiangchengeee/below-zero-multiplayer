@@ -276,6 +276,7 @@ namespace BelowZeroMultiplayer
             _transport = Config.Bind("网络", "Transport", "tcp",
                 "传输方式：tcp = 原来的一条 TCP 长连接；kcp = UDP（KCP 可靠通道 + 裸 UDP 不可靠通道，服务器要开 -net both）").Value;
             Log.LogInfo("BZM: 服务器地址 = " + _serverHost + ":" + _serverPort + " 传输=" + _transport);
+            Log.LogInfo("BZM: 游戏语言 = " + Loc.CurrentLanguage);
 
             string steamName = TryGetSteamName();
             _nameFromSteam = steamName != null;
