@@ -928,6 +928,15 @@ namespace BelowZeroMultiplayer
             // 下载改 TCP 后读档变快，正好撞进这个窗口 → 出生到海面。等 5 秒再传。
             if (_spawnAfterAt == 0f) _spawnAfterAt = Time.unscaledTime + 5f;
             if (Time.unscaledTime < _spawnAfterAt) return;
+
+            // 读档后玩家本来就在海蛟号里（下载的是房主存档，位置一样）→ 不用再传。
+            // 之前无条件传送：一旦房主那边短暂 (bed=False) 就会把你从海蛟号丢到“房主旁边”.
+            if (p.currentInterior != null)
+            {
+                Diag("出生传送跳过：已经在 interior 里");
+                _spawnNearHost = false;
+                return;
+            }
             int host = _ui.RoomHostId;
             if (host == 0 || host == _net.PlayerId) { _spawnNearHost = false; return; }
 
