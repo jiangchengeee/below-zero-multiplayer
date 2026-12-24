@@ -38,6 +38,8 @@ const (
 
 	// 世界实体（载具位姿）：双向: ENT <playerId> <uid> <x> <y> <z> <qx> <qy> <qz> <qw>
 	TypeEnt = "ENT"
+	TypeContMove = "CONT_MOVE" // 物品放进容器：S→C <pid> <itemUid> <containerUid> <techType>
+	TypeContTake = "CONT_TAKE" // 物品从容器拿走：<pid> <itemUid> <containerUid>
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 
 	// 基地快照：双向: BASE <playerId> <key> <base64 protobuf>

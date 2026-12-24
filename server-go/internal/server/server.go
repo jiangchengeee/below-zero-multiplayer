@@ -290,6 +290,10 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleEnt(c, msg, 0)
 	case proto.TypeVehHealth:
 		s.handleVehHealth(c, msg)
+	case proto.TypeContMove:
+		s.handleCont(c, msg)
+	case proto.TypeContTake:
+		s.handleCont(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -514,6 +518,12 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 }
 
 // handleVehHealth：载具耐久（healthFraction）。同房间转发，带服务器记的 playerId。
+func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 { return }
+	args := append([]string{strconv.Itoa(c.PlayerID)}, msg.Args...)
+	c.Room.Broadcast(proto.Build(msg.Type, args...), c.PlayerID)
+}
+
 func (s *Server) handleVehHealth(c *hub.Client, msg proto.Message) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 {
 		return

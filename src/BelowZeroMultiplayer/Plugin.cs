@@ -1743,6 +1743,12 @@ namespace BelowZeroMultiplayer
                     case "VEHH":
                         OnVehHealth(msg);
                         break;
+                    case "CONT_MOVE":
+                        OnContMove(msg);
+                        break;
+                    case "CONT_TAKE":
+                        OnContTake(msg);
+                        break;
                     case "BASE":
                         OnBase(msg);
                         break;
