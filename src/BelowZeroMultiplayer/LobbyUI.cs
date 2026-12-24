@@ -940,11 +940,11 @@ namespace BelowZeroMultiplayer
             _detailName.color = UiStyle.Text;
 
             _detailSub = MakeText(_detailPage.transform, "", 16, TextAnchor.MiddleLeft,
-                new Vector2(-45f, 126f), new Vector2(470f, 24f));
+                new Vector2(-20f, 126f), new Vector2(470f, 24f));
             _detailSub.color = UiStyle.TextDim;
 
             _detailTags = MakeText(_detailPage.transform, "", 15, TextAnchor.MiddleLeft,
-                new Vector2(-45f, 98f), new Vector2(470f, 22f));
+                new Vector2(-20f, 98f), new Vector2(470f, 22f));
             _detailTags.color = UiStyle.Accent;
 
             MakeLine(_detailPage.transform, new Vector2(0f, 76f), new Vector2(900f, 1.5f), UiStyle.Border);
@@ -953,15 +953,15 @@ namespace BelowZeroMultiplayer
             MakeBox(_detailPage.transform, new Vector2(-240f, -25f), new Vector2(470f, 180f),
                 new Color(0.055f, 0.165f, 0.196f, 0.9f));
             Text saveLabel = MakeText(_detailPage.transform, Loc.T("存档", "SAVE"), 14, TextAnchor.MiddleLeft,
-                new Vector2(-415f, 40f), new Vector2(120f, 20f));
+                new Vector2(-405f, 40f), new Vector2(100f, 20f));
             saveLabel.color = UiStyle.Accent;
 
             _detailSaveName = MakeText(_detailPage.transform, "", 24, TextAnchor.MiddleLeft,
-                new Vector2(-405f, 5f), new Vector2(320f, 32f));
+                new Vector2(-295f, 5f), new Vector2(320f, 32f));
             _detailSaveName.color = UiStyle.Text;
 
             _detailSaveMeta = MakeText(_detailPage.transform, "", 15, TextAnchor.MiddleLeft,
-                new Vector2(-395f, -28f), new Vector2(400f, 24f));
+                new Vector2(-255f, -28f), new Vector2(400f, 24f));
             _detailSaveMeta.color = UiStyle.TextDim;
 
             _detailIconsRoot = new GameObject("Icons");
@@ -969,18 +969,18 @@ namespace BelowZeroMultiplayer
             RectTransform irt = _detailIconsRoot.AddComponent<RectTransform>();
             irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
             irt.pivot = new Vector2(0.5f, 0.5f);
-            irt.anchoredPosition = new Vector2(-455f, -68f);
+            irt.anchoredPosition = new Vector2(-235f, -68f);
             irt.sizeDelta = new Vector2(440f, 26f);
 
             // ---- 右卡片：玩家 ----
             MakeBox(_detailPage.transform, new Vector2(250f, -25f), new Vector2(440f, 180f),
                 new Color(0.055f, 0.165f, 0.196f, 0.9f));
             _detailPlayersLabel = MakeText(_detailPage.transform, "", 14, TextAnchor.MiddleLeft,
-                new Vector2(100f, 40f), new Vector2(180f, 20f));
+                new Vector2(140f, 40f), new Vector2(180f, 20f));
             _detailPlayersLabel.color = UiStyle.Accent;
 
             _detailMembers = MakeText(_detailPage.transform, "", 16, TextAnchor.UpperLeft,
-                new Vector2(210f, -30f), new Vector2(360f, 130f));
+                new Vector2(240f, -30f), new Vector2(380f, 130f));
             _detailMembers.horizontalOverflow = HorizontalWrapMode.Wrap;
             _detailMembers.verticalOverflow = VerticalWrapMode.Overflow;
 
