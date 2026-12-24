@@ -895,13 +895,11 @@ namespace BelowZeroMultiplayer
             }
             _detailGlyph.gameObject.SetActive(_detailShot.texture == null);
 
+            // 不再显示“已上传/存档已就绪”这种废话 —— 只留大小/文件数
             string saveStatus;
-            if (r.SaveReady)
-            {
-                saveStatus = string.Format("{0}  ·  {1:0.0} MB  ·  {2} {3}",
-                    Loc.T("已上传", "Ready"), r.SaveTotal / 1048576.0, r.SaveFiles, Loc.T("个文件", "files"));
-            }
-            else if (r.SaveTotal > 0) saveStatus = Loc.T("上传中…", "Uploading…");
+            if (r.SaveReady) saveStatus = string.Format("{0:0.0} MB  ·  {1} {2}",
+                r.SaveTotal / 1048576.0, r.SaveFiles, Loc.T("个文件", "files"));
+            else if (r.SaveTotal > 0) saveStatus = "";
             else saveStatus = Loc.T("无存档", "No save");
             _detailSaveMeta.text = saveStatus;
 
@@ -996,12 +994,15 @@ namespace BelowZeroMultiplayer
                 new Vector2(-405f, 40f), new Vector2(100f, 20f));
             saveLabel.color = UiStyle.Accent;
 
-            _detailSaveName = MakeText(_detailPage.transform, "", 24, TextAnchor.MiddleLeft,
-                new Vector2(-295f, 5f), new Vector2(320f, 32f));
+            // 描述可能很长（生存 · 17 小时 26 分钟 · 4 September 2026 · 3:48 PM）→ 要换行！
+            _detailSaveName = MakeText(_detailPage.transform, "", 20, TextAnchor.UpperLeft,
+                new Vector2(-255f, -5f), new Vector2(430f, 50f));
+            _detailSaveName.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _detailSaveName.verticalOverflow = VerticalWrapMode.Overflow;
             _detailSaveName.color = UiStyle.Text;
 
-            _detailSaveMeta = MakeText(_detailPage.transform, "", 15, TextAnchor.MiddleLeft,
-                new Vector2(-255f, -28f), new Vector2(400f, 24f));
+            _detailSaveMeta = MakeText(_detailPage.transform, "", 14, TextAnchor.MiddleLeft,
+                new Vector2(-255f, -55f), new Vector2(400f, 20f));
             _detailSaveMeta.color = UiStyle.TextDim;
 
             _detailIconsRoot = new GameObject("Icons");
@@ -1009,7 +1010,7 @@ namespace BelowZeroMultiplayer
             RectTransform irt = _detailIconsRoot.AddComponent<RectTransform>();
             irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
             irt.pivot = new Vector2(0.5f, 0.5f);
-            irt.anchoredPosition = new Vector2(-235f, -68f);
+            irt.anchoredPosition = new Vector2(-235f, -88f);
             irt.sizeDelta = new Vector2(440f, 26f);
 
             // ---- 右卡片：玩家 ----

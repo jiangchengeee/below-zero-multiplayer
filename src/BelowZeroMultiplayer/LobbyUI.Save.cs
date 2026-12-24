@@ -492,8 +492,7 @@ namespace BelowZeroMultiplayer
             _roomSlotFingerprint = SaveFiles.Fingerprint(slot);
             _roomSlotCheckTimer = 0f;
 
-            _hint.text = Loc.T("存档已就绪：「", "Save ready: “") + slot + "」";
-            Toast(Loc.T("存档已就绪，正在进入游戏…", "Save ready, entering the game…"));
+            _hint.text = "";
             Plugin.Log.LogInfo("BZM: 存档已下载并写入 " + slot);
 
             // 直接进游戏（这是房主存档的副本，你在这里的进度不会同步给房主）
