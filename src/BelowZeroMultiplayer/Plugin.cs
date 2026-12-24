@@ -826,6 +826,40 @@ namespace BelowZeroMultiplayer
             catch (Exception e) { Log.LogWarning("BZM-BED-DIAG interior 失败: " + e.Message); }
         }
 
+        private bool _hostRescueDone;
+        private float _hostRescueAt;
+
+        /// <summary>
+        /// 房主自己读档后如果被丢在了别处（比如海面检查点），但复活点(海蛟号卧铺)其实是有效的
+        /// → 5 秒后把房主自己移回自己的复活点。
+        /// </summary>
+        private void TryHostRescue()
+        {
+            if (_hostRescueDone) return;
+            if (_ui == null || _net == null || !_ui.InRoom || _ui.RoomHostId != _net.PlayerId) return;
+            if (Player.main == null || WaitScreen.IsWaiting) return;
+            if (_hostRescueAt == 0f) { _hostRescueAt = Time.unscaledTime + 5f; return; }
+            if (Time.unscaledTime < _hostRescueAt) return;
+            _hostRescueDone = true;
+
+            Vector3 rp;
+            try { rp = Player.main.GetRespawnPosition(); } catch { return; }
+            if (rp.sqrMagnitude < 0.001f) return;
+            Vector3 cur = Player.main.transform.position;
+            if ((cur - rp).sqrMagnitude < 100f * 100f) return;   // 本来就在附近 → 正常
+            bool has = false;
+            try
+            {
+                var mi = typeof(Player).GetMethod("GetRespawnInterior", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                object o = mi != null ? mi.Invoke(Player.main, null) : null;
+                has = o != null && !(o is UnityEngine.Object && (UnityEngine.Object)o == null);
+            }
+            catch { }
+            if (!has) return;   // 复活点是剧情检查点 → 别动
+            Log.LogWarning("BZM: 房主不在复活点附近（" + cur.ToString("F1") + " vs " + rp.ToString("F1") + "）→ 移回复活点");
+            try { Player.main.MovePlayerToRespawnPoint(false); } catch (Exception e) { Log.LogWarning("BZM: 房主移回复活点失败: " + e.Message); }
+        }
+
         private bool _inWorldAnnounced;
 
         /// <summary>存档加载完、出生传送也做完 → 告诉房间里的人“我进世界了”。</summary>
@@ -886,6 +920,13 @@ namespace BelowZeroMultiplayer
                 && Time.unscaledTime - rpAt < 5f
                 && rpPos.sqrMagnitude > 0.001f
                 && bedOk;   // 只认真正的床/复活舱；没有时是剧情检查点（海面），不能用
+            float _dbgAge = -1f;
+            float _dbgAt;
+            if (_remoteRespawnAt.TryGetValue(host, out _dbgAt)) _dbgAge = Time.unscaledTime - _dbgAt;
+            Log.LogInfo("BZM: 出生判定 useRespawn=" + useRespawn + " age=" + _dbgAge.ToString("F1")
+                + " bed=" + bedOk + " truckIn=" + _remoteTruckIn.ContainsKey(host)
+                + " rp=" + (useRespawn ? rpPos.ToString("F1") : "-"));
+
             if (useRespawn) target = rpPos;
 
             // 房主在海蛟号里（正在开/坐着）→ 别直接传到车里面（会卡在车里/穿模）。
@@ -1452,6 +1493,7 @@ namespace BelowZeroMultiplayer
             PollBaseSync();
             TrySpawnNearHost();
             TryAnnounceInWorld();
+            TryHostRescue();
             LogBedDiagOnce();
 
             string trig;
@@ -1894,7 +1936,9 @@ namespace BelowZeroMultiplayer
             _entTracks.Clear();
             _remoteTruckIn.Clear();
             _seatruckLockAfter = Time.unscaledTime + 30f;
-            _bedDiagStage = 0;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
+            _bedDiagStage = 0;
+            _hostRescueDone = false;
+            _hostRescueAt = 0f;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
             _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
             _remoteRespawn.Clear();
