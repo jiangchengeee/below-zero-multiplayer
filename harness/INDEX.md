@@ -66,3 +66,44 @@
 | D-06 | 位置/动画 30Hz，插值缓冲 66ms |
 | D-07 | ANIM 增量 + 2 秒全量重发 |
 | D-08 | HAND = 手持 TechType → 实例化对应 prefab |
+
+## 2026-12-24 晚 追加（存档传输 / 出生 / 载具状态）
+
+| ID | 一句话 | 状态 |
+|---|---|---|
+| P-26 | 下载 0.09MB/s → 线路 UDP QoS ~0.5MB/s → blob 改走 TCP（0.5~0.8MB/s） | ✅ |
+| P-26b | TCP 下载卡 0%：URL-safe base64 用错解码（要用 SaveFiles.UnB64） | ✅ 已修 |
+| P-27 | 上传也走 TCP（SAVE_UP_TCP） | ✅ |
+| P-28 | gzip 只省 5% | ✅ |
+| P-29 | 100Mbps 后加限速 env BZM_SAVE_LIMIT_MBPS 默认 2MB/s | ✅ |
+| P-30 | 出生在海蛟号里却游泳 → MovePlayerToRespawnPoint + EnterInterior(firstSegment) | ✅ 已修 |
+| P-31 | 房主开车时出生坐标过期 → 用本地 RespawnPoint 现在坐标 | ✅ 已修 |
+| P-32 | 房主把车开走 → 加入者本地没车 → 停车续发 ENT + TRUCK_IN uid 兜底 | ✅ 已修 |
+| P-33 | 司机视角乘客模型飘出车外 → POS 66ms vs ENT 120ms → 统一 120ms | ✅ 已修 |
+| P-34 | 电量不同步 → 先判 SeaTruckSegment/motor.relay，别先 EnergyInterface | ✅ 已修 |
+| P-35 | 不能驾驶海蛟号 → ENT 加 driving 位，IsDrivenByOther 要求 OwnerDriving | ✅ 已修 |
+| P-36 | 出生在“虚无” → GetRespawnPosition 退剧情检查点；上电 2s 窗口 | ✅ 已修 |
+| P-37 | 读档中 KCP 20s 超时→重连→新 playerId→房间被清→卡死 → IsLoadingScene 180s | ✅ 已修 |
+| P-38 | 日志被另一实例截断 → per-pid bzm-diag-<pid>.log | ✅ |
+| P-39 | 出生逻辑补丁堆叠 → 重构 Plugin.Spawn.cs 三条规则 | ✅ |
+| P-40 | 房主自救把房主移到海面 → 要判 IsValidForRespawn | ✅ 已修 |
+| P-41 | 死后背包空 → 游戏 LoseItems 机制 | ✅ 非 bug |
+| P-42 | 出生传送 180s 超时静默放弃 → 900s + log | ✅ |
+| P-43 | 上传线程与 SaveLoader.Load 抢资源 → 偶发 trucks=0 → 读档完再上传 | ✅ |
+| P-44 | “加入房间”提示时机 → INWORLD；房主不弹 | ✅ |
+| P-45 | 大厅隐藏“存档已就绪/上传中”；上传完才显示房间 | ✅ |
+| P-46 | ModeName 英文漏网 → Loc.T；切语言重建界面 | ✅ |
+| P-47 | uGUI MakeText pos 是中心不是左边缘 → 文字被裁 | ✅ |
+| P-48 | 解散按钮只给房主看 | ✅ |
+| R-19 | 存档 blob 走 TCP；调 KCP 先量基准 | ✅ |
+| R-20 | 出生逻辑只改 Plugin.Spawn.cs，不叠补丁 | ✅ |
+| R-21 | “复活点有效”= IsValidForRespawn && GetRespawnPoint!=null | ✅ |
+| R-22 | 关键诊断写 per-pid 文件 | ✅ |
+| R-23 | 读档中禁止 KCP 超时重连 | ✅ |
+| R-24 | URL-safe base64 用 SaveFiles.UnB64 | ✅ |
+| D-10 | 存档 blob TCP + gzip + 限速 | ✅ |
+| D-11 | 出生 = Plugin.Spawn.cs 状态机（三条规则） | ✅ |
+| D-12 | VEHH + ENT driving 位 | ✅ |
+| D-13 | INWORLD 提示 | ✅ |
+| D-14 | 上传延后到读档完成 | ✅ |
+| D-15 | per-pid 诊断 | ✅ |

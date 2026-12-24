@@ -44,3 +44,19 @@ ANIM 节流也 0.033s。
 **D-09 测试用「假玩家」+ 双开窗口**
 `server/fake_player.py` 自动绕真人转圈（带 yaw）；需要两个真实客户端时用同一台机器双开（同 Steam 账号 → 同名、共 SavedGames）。
 窗口模式 `-screen-width 960 -screen-height 600 -screen-fullscreen 0`。
+
+**D-10 存档 blob 走 TCP + gzip + 限速**
+`SAVE_TCP <roomId>` → `SDATA <idx> <b64>`；上传 `SAVE_UP_TCP <roomId> <total>` → `UDATA`。16KB 块、在途 32 块、3s 补发缺块；gzip（只省 5%）；服务器按字节 sleep 限速默认 2MB/s（env `BZM_SAVE_LIMIT_MBPS`）。元数据（SAVE_INFO/SAVE_FILE）仍 KCP。
+**
+
+**D-11 出生流程 = `Plugin.Spawn.cs` 状态机（partial Plugin）**
+规则：① 房主 RESPAWN 新鲜(5s) → `MovePlayerToRespawnPoint` ② 否则房主在海蛟号里 → 车旁安全点/出口 ③ 否则 → 房主旁边 1.2m。
+删掉：5s 延迟、hasBed、已在 interior 跳过/重套、TryHostRescue、LogBedDiagOnce（都是临时补丁）。`Plugin` 改成 `partial`。
+
+**D-12 载具状态：VEHH + ENT driving 位**
+`VEHH <uid> <hFrac> <pFrac>`（每秒，`_localPilotedUids`）→ 服务端同房间转发带 pid → 接收端改 LiveMixin / relay / EnergyInterface / energyMixin。
+`ENT` 第 10 个参数 `driving 0/1` → `EntTrack.OwnerDriving` → `IsDrivenByOther` 要求它（房主停车续发位置不能算“在开”）。
+
+**D-13 进世界提示用 `INWORLD`**：客户端加载完+出生完才发；房主发的 INWORLD 不弹 Toast。
+**D-14 上传延后到读档完成**：`_pendingUploadSlot` → `LobbyUI.Update` 等 `Player.main!=null && !WaitScreen.IsWaiting` 再 `StartUpload`。
+**D-15 诊断：`Diag()` 写每进程文件 + 关键节点（出生判定/队友出生）带毫秒时间戳。**

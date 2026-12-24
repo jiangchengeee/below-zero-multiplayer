@@ -57,3 +57,18 @@ scp 完再 `systemctl start`。
 
 **R-18 提交前最少验证**（见 `commands.md`）：
 `go test -race ./... && go vet ./...`、dotnet build（TreatWarningsAsErrors）、dotnet test、e2e 脚本。
+
+---
+
+**R-19 存档 blob 走 TCP，不走 KCP**：`SAVE_TCP` / `SAVE_UP_TCP`（同一 7888 端口）；KCP 只做元数据。
+KCP 传大文件前先量基准（ssh、UDP bench）——这条线路 UDP 被 QoS ~0.5MB/s，窗口 1024 + nocwnd=1 会变丢包风暴（P-26）。
+
+**R-20 出生逻辑只改 `Plugin.Spawn.cs`**（三条规则）。不要再在别处加 `if (xxx) 跳过/重套/自救` 的补丁——之前叠 8 个 if 互相打架（P-39）。
+
+**R-21 判“复活点有效”：`intr.IsValidForRespawn()==true` 且 `intr.GetRespawnPoint()!=null`**（`SeaTruckSegment.IsValidForRespawn = relay.IsPowered() && !isDocked`）。`Player.GetRespawnPosition()` 在没有有效 interior 时会**退到剧情检查点（海面 y≈18）**，别把那个当床（P-36/P-40）。读档后海蛟号要 ~2s 上电。
+
+**R-22 关键诊断写 `BepInEx/bzm-diag-<pid>.log`**（`Diag()`）：两个实例同写 LogOutput.log 同帧写入会互相截断（P-38）。
+
+**R-23 读档期间禁止 KCP 超时重连**：`Plugin.IsLoadingScene`（=WaitScreen.IsWaiting）→ Net.cs 超时 20s→180s（P-37）。
+
+**R-24 URL-safe base64 一律 `SaveFiles.UnB64()`**，别用 `Convert.FromBase64String`（只认标准 `+/`）——否则异常被吞（P-26b）。
