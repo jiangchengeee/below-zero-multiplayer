@@ -689,7 +689,6 @@ namespace BelowZeroMultiplayer
                 hasBed ? "1" : "0");
         }
 
-        private readonly Dictionary<int, bool> _remoteRespawnBed = new Dictionary<int, bool>();
 
         private void OnRespawn(NetMessage msg)
         {
@@ -698,7 +697,6 @@ namespace BelowZeroMultiplayer
             if (_net != null && id == _net.PlayerId) return;
             _remoteRespawn[id] = new Vector3(PF(msg.Arg(1)), PF(msg.Arg(2)), PF(msg.Arg(3)));
             _remoteRespawnAt[id] = Time.unscaledTime;
-            _remoteRespawnBed[id] = msg.Args.Length >= 5 && msg.Arg(4) == "1";
         }
 
         /// <summary>海蛟号整列最前面那节（跟 SeaTruckSegment.GetFirstSegment 一样的走法：朝 front 找 isFrontConnected==false）。</summary>
@@ -783,12 +781,6 @@ namespace BelowZeroMultiplayer
             catch { return false; }
         }
 
-        private bool _bedDiagDone;
-
-        /// <summary>读档完打一次诊断：海蛟号在不在、有没有电、能不能当复活点（找 '为什么又出生在海面' 用）。</summary>
-        private int _bedDiagStage;
-        private float _bedDiagNextAt;
-
         private bool _inWorldAnnounced;
 
         /// <summary>存档加载完、出生传送也做完 → 告诉房间里的人“我进世界了”。</summary>
@@ -832,10 +824,6 @@ namespace BelowZeroMultiplayer
             return null;
         }
 
-        public static bool IsLobbyOpen
-        {
-            get { Plugin i = _instance; return i != null && i._ui != null && i._ui.IsOpen; }
-        }
 
 
         public struct VitalsEntry
@@ -888,34 +876,6 @@ namespace BelowZeroMultiplayer
             return list;
         }
 
-        /// <summary>给房间页成员列表用的一行：HP 80/100  O2 45/90  Food 60  Water 70。</summary>
-        public static string VitalsText(int id)
-        {
-            Plugin inst = _instance;
-            if (inst == null) return "";
-            float h=0,mh=0,food=0,water=0,o2=0,mo2=0;
-
-            if (inst._net != null && id == inst._net.PlayerId)
-            {
-                Player p = Player.main;
-                if (p == null || p.liveMixin == null || p.oxygenMgr == null) return "";
-                Survival sv = p.GetComponent<Survival>();
-                h = p.liveMixin.health; mh = p.liveMixin.maxHealth;
-                food = sv != null ? sv.food : 0f;
-                water = sv != null ? sv.water : 0f;
-                o2 = p.oxygenMgr.GetOxygenAvailable(); mo2 = p.oxygenMgr.GetOxygenCapacity();
-            }
-            else
-            {
-                PlayerVitals v;
-                if (!inst._remoteVitals.TryGetValue(id, out v)) return "";
-                if (Time.unscaledTime - v.At > 5f) return "";
-                h = v.Health; mh = v.MaxHealth; food = v.Food; water = v.Water; o2 = v.Oxygen; mo2 = v.MaxOxygen;
-            }
-            return "HP " + Mathf.RoundToInt(h) + "/" + Mathf.RoundToInt(mh)
-                + "  O2 " + Mathf.RoundToInt(o2) + "/" + Mathf.RoundToInt(mo2)
-                + "  Food " + Mathf.RoundToInt(food) + "  Water " + Mathf.RoundToInt(water);
-        }
 
         // ---------------- 海蛟号“车里有人”状态（车厢拼接/分离/引导 的操作锁） ----------------
         //
@@ -1677,12 +1637,10 @@ namespace BelowZeroMultiplayer
             _entTracks.Clear();
             _remoteTruckIn.Clear();
             _seatruckLockAfter = Time.unscaledTime + 30f;
-            _bedDiagStage = 0;
             _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
             _remoteRespawn.Clear();
             _remoteRespawnAt.Clear();
-            _remoteRespawnBed.Clear();
             // 切场景后 10 秒内看到的基地当作“读档自带的”（只记录不发）；
             // 10 秒后新冒出来的才是玩家新建的。之前用“第一次扫就算初始化”，
             // 但读档时第一次扫可能基地还没生成 → 已有基地会被误判成新基地发出去。
