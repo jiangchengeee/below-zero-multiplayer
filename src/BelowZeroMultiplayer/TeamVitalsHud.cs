@@ -103,12 +103,7 @@ namespace BelowZeroMultiplayer
             _panelRt.anchoredPosition = new Vector2(24f, -24f);
             _panelRt.sizeDelta = new Vector2(PanelW, RowH);
 
-            Image bg = _panelGo.AddComponent<Image>();
-            bg.sprite = UiStyle.Rounded;
-            bg.type = Image.Type.Sliced;
-            bg.color = UiStyle.PanelBg;
-            bg.raycastTarget = false;
-
+            // 不要背景（之前那块深色底板“嘿嘿的”很怪）→ 完全透明，只留名字+圆环
             _panelGo.SetActive(false);
         }
 
@@ -243,11 +238,9 @@ namespace BelowZeroMultiplayer
                 }
                 else
                 {
-                    // 量不到尺寸（还没布局）→ 下一帧再量；量不到就用 0.3 兜底
-                    if (_pendingScale.Count == 0) _pendingSince = Time.unscaledTime;
-                    _pendingScale.Add(rt);
-                    Plugin.Log.LogInfo("BZM-VITALS " + original.name + " rect 量不到（原矩形="
-                        + (ort != null ? ort.rect.width + "x" + ort.rect.height : "null") + "）→ 等下一帧");
+                    // rect 一直是 0（量不到）→ 直接用兜底缩放，当场生效。
+                    // 之前是「等一帧/等一秒再缩」→ 打开 Ctrl+R 的一瞬间会先闪现一次大圆环的丑 UI。
+                    rt.localScale = new Vector3(0.3f, 0.3f, 1f);
                 }
             }
 

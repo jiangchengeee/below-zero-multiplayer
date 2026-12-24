@@ -537,7 +537,8 @@ namespace BelowZeroMultiplayer
             if (Time.unscaledTime - _lastVehicleBusyWarn > 1f)
             {
                 _lastVehicleBusyWarn = Time.unscaledTime;
-                ErrorMessage.AddMessage("Someone else is piloting this vehicle — wait for them to get out");
+                ErrorMessage.AddMessage(Loc.T("对方正在驾驶这辆载具，等他下来你再开",
+                    "Someone else is piloting this vehicle — wait for them to get out"));
                 Log.LogInfo("BZM: 对方正在驾驶 uid=" + uid + " → 禁止本地抢驾驶座");
             }
             return false;
@@ -612,6 +613,45 @@ namespace BelowZeroMultiplayer
             return null;
         }
 
+        /// <summary>在房主（海蛟号里的座位）周围找一个“没有碰撞体”的最近点当出生点。</summary>
+        private static bool FindSafeSpawnPointNear(Vector3 center, float yaw, out Vector3 result)
+        {
+            result = center;
+            float[] angles = { 90f, -90f, 0f, 180f, 45f, -45f, 135f, -135f };
+            float[] dists = { 1.6f, 2.4f, 3.2f, 4.2f };
+            for (int di = 0; di < dists.Length; di++)
+            {
+                for (int ai = 0; ai < angles.Length; ai++)
+                {
+                    Quaternion r = Quaternion.Euler(0f, yaw + angles[ai], 0f);
+                    Vector3 cand = center + r * Vector3.forward * dists[di];
+                    if (IsSpawnPointClear(cand))
+                    {
+                        result = cand;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static bool IsSpawnPointClear(Vector3 pos)
+        {
+            try
+            {
+                Collider[] hits = Physics.OverlapSphere(pos, 0.5f, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < hits.Length; i++)
+                {
+                    Collider c = hits[i];
+                    if (c == null) continue;
+                    if (c.GetComponentInParent<Player>() != null) continue;
+                    return false;
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
         private void TrySpawnNearHost()
         {
             if (!_spawnNearHost) return;
@@ -632,24 +672,30 @@ namespace BelowZeroMultiplayer
             Quaternion rot = Quaternion.Euler(0f, s.Yaw, 0f);
             Vector3 target = s.Pos + rot * new Vector3(1.2f, 0f, -1.2f);
 
-            // 房主在海蛟号里（正在开/坐着）→ 别直接传到车里面（会卡在车里/穿模），
-            // 改用车自己的“出口点”（跟游戏下车落点一样，安全的）
+            // 房主在海蛟号里（正在开/坐着）→ 别直接传到车里面（会卡在车里/穿模）。
+            // 之前用 FindExitPoint（车尾出口，离房主有点远）→ 先试「车旁边最近的安全点」，
+            // 都不行再用出口点。
             string hostTruckUid;
             if (_remoteTruckIn.TryGetValue(host, out hostTruckUid))
             {
                 SeaTruckSegment hostTruck = FindTruckSegmentByUid(hostTruckUid);
                 if (hostTruck != null)
                 {
-                    try
+                    Vector3 near;
+                    if (FindSafeSpawnPointNear(s.Pos, s.Yaw, out near))
                     {
-                        Vector3 exit;
-                        bool skip;
-                        if (hostTruck.FindExitPoint(out exit, out skip))
-                        {
-                            target = exit;
-                        }
+                        target = near;
                     }
-                    catch { }
+                    else
+                    {
+                        try
+                        {
+                            Vector3 exit;
+                            bool skip;
+                            if (hostTruck.FindExitPoint(out exit, out skip)) target = exit;
+                        }
+                        catch { }
+                    }
                 }
             }
 
