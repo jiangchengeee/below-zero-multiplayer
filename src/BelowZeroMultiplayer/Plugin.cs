@@ -828,6 +828,7 @@ namespace BelowZeroMultiplayer
         }
 
         private bool _inWorldAnnounced;
+        private bool _worldRestoreReady;
 
         /// <summary>存档加载完、出生传送也做完 → 告诉房间里的人“我进世界了”。</summary>
         private void TryAnnounceInWorld()
@@ -835,6 +836,7 @@ namespace BelowZeroMultiplayer
             if (_inWorldAnnounced) return;
             if (_net == null || _net.PlayerId == 0) return;
             if (_ui == null || !_ui.HasActiveSession) return;
+            if (_ui.IsInWorldSession && !_worldRestoreReady) return;
             if (Player.main == null || WaitScreen.IsWaiting) return;
             if (_spawnNearHost) return;   // 出生传送还没做完
             _inWorldAnnounced = true;
@@ -849,6 +851,7 @@ namespace BelowZeroMultiplayer
             if (_instance != null)
             {
                 _instance._inWorldAnnounced = false;
+                _instance._worldRestoreReady = false;
                 if (_instance._containerReplication != null)
                     _instance._containerReplication.ResetSession();
                 if (_instance._energyReplication != null)
@@ -856,6 +859,15 @@ namespace BelowZeroMultiplayer
                 if (_instance._worldRuntimeReplication != null)
                     _instance._worldRuntimeReplication.ResetSession();
             }
+        }
+
+        internal static void MarkWorldRestoreComplete(string worldId)
+        {
+            if (_instance == null || _instance._ui == null) return;
+            if (!_instance._ui.IsInWorldSession || _instance._ui.WorldSessionId != worldId)
+                return;
+            _instance._worldRestoreReady = true;
+            _instance._inWorldAnnounced = false;
         }
 
         private static Texture2D _newGameThumb;
@@ -1839,6 +1851,39 @@ namespace BelowZeroMultiplayer
                     case "WORLD_SET":
                     case "WORLD_REMOVE":
                         _worldRuntimeReplication.HandleNetworkMessage(msg);
+                        break;
+                    case "WORLD_RESTORE_CONTAINER":
+                        if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
+                        {
+                            string[] args = new string[msg.Args.Length];
+                            args[0] = "0";
+                            args[1] = msg.Arg(2);
+                            args[2] = "persist-" + msg.Arg(1);
+                            for (int i = 3; i < args.Length; i++) args[i] = msg.Arg(i);
+                            _containerReplication.HandleNetworkMessage(new NetMessage
+                            {
+                                Type = "CONT_SYNC",
+                                Args = args,
+                                Session = msg.Session,
+                                RecvTime = msg.RecvTime,
+                            });
+                        }
+                        break;
+                    case "WORLD_RESTORE_SET":
+                        if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
+                        {
+                            bool exists = msg.BoolArg(4);
+                            NetMessage restored = new NetMessage
+                            {
+                                Type = exists ? "WORLD_SET" : "WORLD_REMOVE",
+                                Args = exists
+                                    ? new[] { "0", msg.Arg(2), msg.Arg(3), msg.Arg(5) }
+                                    : new[] { "0", msg.Arg(2), msg.Arg(3) },
+                                Session = msg.Session,
+                                RecvTime = msg.RecvTime,
+                            };
+                            _worldRuntimeReplication.HandleNetworkMessage(restored);
+                        }
                         break;
                     case "BASE":
                         OnBase(msg);

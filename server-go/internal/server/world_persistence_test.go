@@ -1,0 +1,194 @@
+package server
+
+import (
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
+)
+
+func TestWorldPersistenceRestoresRuntimeAndContainersAfterRestart(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+
+	// Runtime/progress values are already host-authoritative and can be
+	// journaled directly as materialized entities.
+	f.server.handleWorldState(f.host, proto.Message{
+		Type: proto.TypeWorldSet,
+		Args: []string{"time", "cycle", "42.5"},
+	})
+	assertSessionMessage(t, f.member, "WORLD_SET 1 time cycle 42.5")
+
+	// The initial host snapshot is the deterministic baseline for containers.
+	f.server.handleContSyncBegin(f.host, proto.Message{
+		Args: []string{"session-gen"},
+	})
+	assertSessionMessage(t, f.host, "CONT_SYNC_BEGIN 1 session-gen")
+	assertSessionMessage(t, f.member, "CONT_SYNC_BEGIN 1 session-gen")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContSync,
+		Args: []string{"source", "session-gen", "0", "1", "item-a", "42", ""},
+	})
+	assertSessionMessage(t, f.host, `CONT_SYNC 1 source session-gen 0 1 item-a 42 `)
+	assertSessionMessage(t, f.member, `CONT_SYNC 1 source session-gen 0 1 item-a 42 `)
+
+	// A guest mutation arrives during the snapshot barrier. It must be
+	// journaled after the snapshot, never before it.
+	f.server.handleCont(f.member, proto.Message{
+		Type: proto.TypeContMove,
+		Args: []string{"item-a", "destination", "42"},
+	})
+	f.server.handleContSyncEnd(f.host, proto.Message{Args: []string{"session-gen"}})
+	assertSessionMessage(t, f.host, "CONT_SYNC_END 1 session-gen")
+	assertSessionMessage(t, f.host, `CONT_MOVE 2 item-a destination 42`)
+
+	record, err := f.manager.GetForMember(f.creator, f.record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.LatestRevision != 3 {
+		t.Fatalf("manifest latest revision = %d, want 3", record.LatestRevision)
+	}
+
+	// A live member can request the materialized state at any time.
+	observer := &hub.Client{
+		PlayerID: 3, Name: "observer", PersistentID: string(f.guest),
+		Send: make(chan []byte, 32),
+	}
+	f.server.clients[observer.PlayerID] = observer
+	f.openAndRead(t, observer, false)
+	f.server.handleWorldRestoreRequest(observer, proto.Message{Args: []string{f.record.ID}})
+	restored := readRestore(t, observer)
+
+	// Close checkpoints and freezes the durable world.
+	f.server.handleWorldClose(f.host, proto.Message{Args: []string{f.record.ID}})
+	assertSessionMessage(t, f.host, "")
+	record, err = f.manager.GetForMember(f.creator, f.record.ID)
+	if err != nil || record.Status != world.StatusOffline ||
+		record.CheckpointRevision != 3 || record.LatestRevision != 3 {
+		t.Fatalf("closed manifest = %#v, %v", record, err)
+	}
+
+	// Simulate a fresh Go process with the same filesystem root.
+	restarted := New(false)
+	restarted.SetWorldManager(f.manager)
+	restarter := &hub.Client{
+		PlayerID: 4, Name: "restarter", PersistentID: string(f.guest),
+		Send: make(chan []byte, 32),
+	}
+	restarted.clients[restarter.PlayerID] = restarter
+	restarted.handleWorldOpen(restarter, proto.Message{Args: []string{f.record.ID}})
+	opened := assertSessionMessage(t, restarter, "")
+	if opened.Type != proto.TypeWorldOpened {
+		t.Fatalf("restart open = %#v", opened)
+	}
+	restarted.handleWorldRestoreRequest(restarter, proto.Message{Args: []string{f.record.ID}})
+	again := readRestore(t, restarter)
+	assertRestoredState(t, restored)
+	assertRestoredState(t, again)
+}
+
+type restoredState struct {
+	revision   uint64
+	containers map[string][][]string
+	runtime    map[string]string
+}
+
+func readRestore(t *testing.T, client *hub.Client) restoredState {
+	t.Helper()
+	result := restoredState{
+		containers: make(map[string][][]string),
+		runtime:    make(map[string]string),
+	}
+	for {
+		msg := assertSessionMessage(t, client, "")
+		switch msg.Type {
+		case proto.TypeWorldRestoreBegin:
+			result.revision, _ = strconv.ParseUint(msg.Arg(1), 10, 64)
+		case proto.TypeWorldRestoreCont:
+			uid := msg.Arg(2)
+			result.containers[uid] = append(result.containers[uid], msg.Args[5:])
+		case proto.TypeWorldRestoreSet:
+			result.runtime[msg.Arg(2)+"|"+msg.Arg(3)] = msg.Arg(4) + ":" + msg.Arg(5)
+		case proto.TypeWorldRestoreEnd:
+			if msg.Arg(0) == "" {
+				t.Fatal("restore end missing world id")
+			}
+			return result
+		default:
+			t.Fatalf("unexpected restore message %#v", msg)
+		}
+	}
+}
+
+func assertRestoredState(t *testing.T, state restoredState) {
+	t.Helper()
+	if state.revision != 3 {
+		t.Fatalf("restore revision = %d", state.revision)
+	}
+	if got := state.runtime["time|cycle"]; got != "1:42.5" {
+		t.Fatalf("runtime restore = %q", got)
+	}
+	source := state.containers["source"]
+	destination := state.containers["destination"]
+	if len(source) != 1 || len(destination) != 1 {
+		t.Fatalf("container chunks source=%v destination=%v", source, destination)
+	}
+	if len(source[0]) != 0 {
+		t.Fatalf("source should be empty after buffered move: %v", source[0])
+	}
+	if len(destination[0]) != 3 || destination[0][0] != "item-a" ||
+		destination[0][1] != "42" || destination[0][2] != "" {
+		t.Fatalf("destination restore = %v", destination[0])
+	}
+}
+
+func TestWorldPersistenceSurvivesCoordinatorLoss(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.server.handleWorldState(f.host, proto.Message{
+		Type: proto.TypeWorldSet,
+		Args: []string{"progress", "signal", "unlocked"},
+	})
+	// No explicit close/checkpoint: the journal record still has to survive.
+	if _, err := f.manager.DisconnectCoordinator(f.creator); err != nil {
+		t.Fatal(err)
+	}
+	f.server.leaveRoom(f.host, "disconnected")
+
+	restarted := New(false)
+	restarted.SetWorldManager(f.manager)
+	client := &hub.Client{
+		PlayerID: 5, Name: "reopen", PersistentID: string(f.creator),
+		Send: make(chan []byte, 16),
+	}
+	restarted.clients[client.PlayerID] = client
+	restarted.handleWorldOpen(client, proto.Message{Args: []string{f.record.ID}})
+	assertSessionMessage(t, client, "")
+	restarted.handleWorldRestoreRequest(client, proto.Message{Args: []string{f.record.ID}})
+	// Restore may contain only the runtime entity and endpoints.
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case raw := <-client.Send:
+			msg, err := proto.Parse(string(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if msg.Type == proto.TypeWorldRestoreSet &&
+				msg.Arg(2) == "progress" && msg.Arg(3) == "signal" &&
+				msg.Arg(5) == "unlocked" {
+				return
+			}
+			if msg.Type == proto.TypeWorldRestoreEnd {
+				t.Fatal("runtime value missing from restore")
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for restored runtime value")
+		}
+	}
+}

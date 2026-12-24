@@ -1,0 +1,525 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
+)
+
+const restoreChunkItems = 8
+
+type worldPersistence struct {
+	manager *worldmanager.Manager
+	mu      sync.Mutex
+	active  map[string]*persistentWorldState
+}
+
+type persistentWorldState struct {
+	store          *worlddelta.Store
+	epoch          uint64
+	nextMutation   uint64
+	containers     map[string]map[string]persistedContainerItem
+	containerSyncs map[string]*containerSnapshotAssembly
+}
+
+type persistedContainerItem struct {
+	ItemUID  string `json:"item_uid"`
+	TechType int    `json:"tech_type"`
+	Slot     string `json:"slot,omitempty"`
+}
+
+type persistedContainer struct {
+	Items []persistedContainerItem `json:"items"`
+}
+
+type persistedRuntimeValue struct {
+	Exists bool   `json:"exists"`
+	Value  string `json:"value,omitempty"`
+}
+
+type containerSnapshotAssembly struct {
+	Containers map[string]*containerSnapshotChunks
+}
+
+type containerSnapshotChunks struct {
+	Count int
+	Parts map[int][]persistedContainerItem
+}
+
+type bufferedContainerMutation struct {
+	Client *hub.Client
+	Msg    proto.Message
+}
+
+func newWorldPersistence(manager *worldmanager.Manager) *worldPersistence {
+	return &worldPersistence{
+		manager: manager,
+		active:  make(map[string]*persistentWorldState),
+	}
+}
+
+func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, exists := p.active[worldID]; exists {
+		return nil
+	}
+	store, err := worlddelta.Open(p.manager.Store().WorldDir(worldID), worlddelta.Options{
+		// Session shutdown is the checkpoint boundary. Keeping the automatic
+		// threshold high avoids blocking a live mutation on snapshot I/O.
+		CheckpointInterval: 1 << 30,
+	})
+	if err != nil {
+		return err
+	}
+	snapshot := store.Snapshot()
+	if snapshot.Revision < manifestRevision {
+		_ = store.Close()
+		return fmt.Errorf("delta revision %d is behind manifest %d",
+			snapshot.Revision, manifestRevision)
+	}
+	if _, err := p.manager.SyncRevisions(worldID, snapshot.Revision, 0); err != nil {
+		_ = store.Close()
+		return err
+	}
+	state := &persistentWorldState{
+		store:          store,
+		epoch:          snapshot.LastEpoch + 1,
+		containers:     make(map[string]map[string]persistedContainerItem),
+		containerSyncs: make(map[string]*containerSnapshotAssembly),
+	}
+	for entity, value := range snapshot.Entities {
+		if value.Kind != "container.snapshot" {
+			continue
+		}
+		var container persistedContainer
+		if err := json.Unmarshal(value.Payload, &container); err != nil {
+			_ = store.Close()
+			return fmt.Errorf("decode container %q: %w", entity, err)
+		}
+		uid := strings.TrimPrefix(entity, "container:")
+		items := make(map[string]persistedContainerItem, len(container.Items))
+		for _, item := range container.Items {
+			items[item.ItemUID] = item
+		}
+		state.containers[uid] = items
+	}
+	p.active[worldID] = state
+	return nil
+}
+
+func (p *worldPersistence) finish(worldID string) {
+	p.mu.Lock()
+	state := p.active[worldID]
+	delete(p.active, worldID)
+	p.mu.Unlock()
+	if state == nil {
+		return
+	}
+	if err := state.store.Checkpoint(); err != nil {
+		log.Printf("[世界] 保存结束 checkpoint 失败 %s: %v", worldID, err)
+	}
+	revision := state.store.LatestRevision()
+	if err := state.store.Close(); err != nil {
+		log.Printf("[世界] 关闭 delta journal 失败 %s: %v", worldID, err)
+	}
+	if _, err := p.manager.SyncRevisions(worldID, revision, revision); err != nil {
+		log.Printf("[世界] 同步 revision 到 manifest 失败 %s: %v", worldID, err)
+	}
+}
+
+func (p *worldPersistence) isActive(worldID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.active[worldID]
+	return ok
+}
+
+func (p *worldPersistence) applyRuntime(
+	worldID string, actor identity.ID, msg proto.Message,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return errors.New("world persistence session is not active")
+	}
+	domain, key := msg.Arg(0), msg.Arg(1)
+	value := persistedRuntimeValue{}
+	kind := "world.remove"
+	if msg.Type == proto.TypeWorldSet {
+		value.Exists = true
+		value.Value = msg.Arg(2)
+		kind = "world.set"
+	}
+	payload, _ := json.Marshal(value)
+	result, err := state.store.Apply(
+		state.nextActionID("runtime"), actor, state.epoch,
+		[]worlddelta.Change{{
+			Entity:  "runtime:" + domain + ":" + key,
+			Kind:    kind,
+			Payload: payload,
+		}},
+	)
+	if err != nil {
+		return err
+	}
+	state.nextMutation++
+	_, err = p.manager.SyncRevisions(worldID, result.Revision, 0)
+	return err
+}
+
+func (p *worldPersistence) observeContainerSnapshot(
+	worldID string, msg proto.Message,
+) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return
+	}
+	generation := msg.Arg(1)
+	assembly := state.containerSyncs[generation]
+	if assembly == nil {
+		assembly = &containerSnapshotAssembly{
+			Containers: make(map[string]*containerSnapshotChunks),
+		}
+		state.containerSyncs[generation] = assembly
+	}
+	containerUID := msg.Arg(0)
+	chunks := assembly.Containers[containerUID]
+	if chunks == nil {
+		count, _ := msg.IntArg(3)
+		chunks = &containerSnapshotChunks{
+			Count: count,
+			Parts: make(map[int][]persistedContainerItem),
+		}
+		assembly.Containers[containerUID] = chunks
+	}
+	index, errIndex := msg.IntArg(2)
+	if errIndex != nil || index < 0 || index >= chunks.Count {
+		return
+	}
+	items := make([]persistedContainerItem, 0, (len(msg.Args)-4)/3)
+	for i := 4; i+2 < len(msg.Args); i += 3 {
+		techType, err := strconv.Atoi(msg.Arg(i + 1))
+		if err != nil {
+			return
+		}
+		items = append(items, persistedContainerItem{
+			ItemUID:  msg.Arg(i),
+			TechType: techType,
+			Slot:     msg.Arg(i + 2),
+		})
+	}
+	chunks.Parts[index] = items
+}
+
+// completeContainerSnapshot writes the assembled host baseline and then any
+// buffered live mutations in the same order clients observed them.
+func (p *worldPersistence) completeContainerSnapshot(
+	worldID string, actor identity.ID, generation string,
+	buffered []bufferedContainerMutation,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return nil
+	}
+	assembly := state.containerSyncs[generation]
+	delete(state.containerSyncs, generation)
+	var firstErr error
+	if assembly != nil {
+		firstErr = p.applySnapshotLocked(worldID, state, actor, generation, assembly)
+	}
+	for _, mutation := range buffered {
+		if mutation.Client == nil {
+			continue
+		}
+		actorID, ok := persistentIdentity(mutation.Client)
+		if !ok {
+			continue
+		}
+		if err := p.applyContainerMutationLocked(worldID, state, actorID, mutation.Msg); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			log.Printf("[世界] 暂存容器增量写入失败 %s: %v", worldID, err)
+		}
+	}
+	return firstErr
+}
+
+func (p *worldPersistence) discardContainerSnapshot(worldID, generation string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if state := p.active[worldID]; state != nil {
+		delete(state.containerSyncs, generation)
+	}
+}
+
+func (p *worldPersistence) applyBufferedContainerMutations(
+	worldID string, buffered []bufferedContainerMutation,
+) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return
+	}
+	for _, mutation := range buffered {
+		if mutation.Client == nil {
+			continue
+		}
+		actor, ok := persistentIdentity(mutation.Client)
+		if !ok {
+			continue
+		}
+		if err := p.applyContainerMutationLocked(worldID, state, actor, mutation.Msg); err != nil {
+			log.Printf("[世界] 容器增量写入失败 %s: %v", worldID, err)
+		}
+	}
+}
+
+func (p *worldPersistence) applyContainerMutation(
+	worldID string, actor identity.ID, msg proto.Message,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return nil
+	}
+	return p.applyContainerMutationLocked(worldID, state, actor, msg)
+}
+
+func (p *worldPersistence) applySnapshotLocked(
+	worldID string, state *persistentWorldState, actor identity.ID,
+	generation string, assembly *containerSnapshotAssembly,
+) error {
+	changes := make([]worlddelta.Change, 0, len(assembly.Containers))
+	next := make(map[string]map[string]persistedContainerItem, len(assembly.Containers))
+	for uid, chunks := range assembly.Containers {
+		if len(chunks.Parts) != chunks.Count {
+			log.Printf("[世界] 容器快照不完整 uid=%s %d/%d", uid, len(chunks.Parts), chunks.Count)
+			continue
+		}
+		items := make(map[string]persistedContainerItem)
+		for index := 0; index < chunks.Count; index++ {
+			for _, item := range chunks.Parts[index] {
+				items[item.ItemUID] = item
+			}
+		}
+		changes = append(changes, containerChange(uid, items))
+		next[uid] = items
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	for start := 0; start < len(changes); start += 256 {
+		end := start + 256
+		if end > len(changes) {
+			end = len(changes)
+		}
+		result, err := state.store.Apply(
+			state.nextActionID("snapshot:"+generation), actor, state.epoch, changes[start:end],
+		)
+		if err != nil {
+			return err
+		}
+		state.nextMutation++
+		for _, change := range changes[start:end] {
+			uid := strings.TrimPrefix(change.Entity, "container:")
+			state.containers[uid] = next[uid]
+		}
+		if _, err := p.manager.SyncRevisions(worldID, result.Revision, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *worldPersistence) applyContainerMutationLocked(
+	worldID string, state *persistentWorldState, actor identity.ID, msg proto.Message,
+) error {
+	itemUID := msg.Arg(0)
+	containerUID := msg.Arg(1)
+	if itemUID == "" || containerUID == "" {
+		return nil
+	}
+	next := cloneContainers(state.containers)
+	affected := make(map[string]bool)
+	removeEverywhere := func(item string) {
+		for uid, items := range next {
+			if _, exists := items[item]; exists {
+				delete(items, item)
+				affected[uid] = true
+			}
+		}
+	}
+	switch msg.Type {
+	case proto.TypeContMove, proto.TypeContEquip:
+		techType, err := strconv.Atoi(msg.Arg(2))
+		if err != nil {
+			return nil
+		}
+		slot := ""
+		if msg.Type == proto.TypeContEquip {
+			slot = msg.Arg(3)
+		}
+		removeEverywhere(itemUID)
+		if next[containerUID] == nil {
+			next[containerUID] = make(map[string]persistedContainerItem)
+		}
+		next[containerUID][itemUID] = persistedContainerItem{
+			ItemUID: itemUID, TechType: techType, Slot: slot,
+		}
+		affected[containerUID] = true
+	case proto.TypeContTake, proto.TypeContUnequip:
+		if items := next[containerUID]; items != nil {
+			delete(items, itemUID)
+			affected[containerUID] = true
+		}
+	default:
+		return nil
+	}
+	if len(affected) == 0 {
+		return nil
+	}
+	changes := make([]worlddelta.Change, 0, len(affected))
+	for uid := range affected {
+		changes = append(changes, containerChange(uid, next[uid]))
+	}
+	result, err := state.store.Apply(
+		state.nextActionID("container"), actor, state.epoch, changes,
+	)
+	if err != nil {
+		return err
+	}
+	state.nextMutation++
+	state.containers = next
+	_, err = p.manager.SyncRevisions(worldID, result.Revision, 0)
+	return err
+}
+
+func cloneContainers(
+	source map[string]map[string]persistedContainerItem,
+) map[string]map[string]persistedContainerItem {
+	result := make(map[string]map[string]persistedContainerItem, len(source))
+	for uid, items := range source {
+		copyItems := make(map[string]persistedContainerItem, len(items))
+		for itemUID, item := range items {
+			copyItems[itemUID] = item
+		}
+		result[uid] = copyItems
+	}
+	return result
+}
+
+func containerChange(uid string, items map[string]persistedContainerItem) worlddelta.Change {
+	sorted := make([]persistedContainerItem, 0, len(items))
+	for _, item := range items {
+		sorted = append(sorted, item)
+	}
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ItemUID < sorted[j].ItemUID })
+	payload, _ := json.Marshal(persistedContainer{Items: sorted})
+	return worlddelta.Change{
+		Entity:  "container:" + uid,
+		Kind:    "container.snapshot",
+		Payload: payload,
+	}
+}
+
+func (state *persistentWorldState) nextActionID(kind string) string {
+	return fmt.Sprintf("%s:%d:%d", kind, state.epoch, state.nextMutation+1)
+}
+
+func (p *worldPersistence) restore(c *hub.Client, worldID string) {
+	p.mu.Lock()
+	state := p.active[worldID]
+	if state == nil {
+		p.mu.Unlock()
+		return
+	}
+	snapshot := state.store.Snapshot()
+	p.mu.Unlock()
+
+	entities := make([]string, 0, len(snapshot.Entities))
+	for entity := range snapshot.Entities {
+		entities = append(entities, entity)
+	}
+	sort.Strings(entities)
+	c.SendMessage(proto.Build(proto.TypeWorldRestoreBegin, worldID,
+		strconv.FormatUint(snapshot.Revision, 10), strconv.Itoa(len(entities))))
+	for _, entity := range entities {
+		value := snapshot.Entities[entity]
+		switch {
+		case strings.HasPrefix(entity, "container:") && value.Kind == "container.snapshot":
+			var container persistedContainer
+			if json.Unmarshal(value.Payload, &container) != nil {
+				continue
+			}
+			sendRestoreContainer(c, worldID, snapshot.Revision,
+				strings.TrimPrefix(entity, "container:"), container.Items)
+		case strings.HasPrefix(entity, "runtime:") && strings.HasPrefix(value.Kind, "world."):
+			var runtime persistedRuntimeValue
+			if json.Unmarshal(value.Payload, &runtime) != nil {
+				continue
+			}
+			trimmed := strings.TrimPrefix(entity, "runtime:")
+			split := strings.IndexByte(trimmed, ':')
+			if split <= 0 {
+				continue
+			}
+			domain, key := trimmed[:split], trimmed[split+1:]
+			exists := "0"
+			if runtime.Exists {
+				exists = "1"
+			}
+			c.SendMessage(proto.Build(proto.TypeWorldRestoreSet, worldID,
+				strconv.FormatUint(snapshot.Revision, 10), domain, key, exists, runtime.Value))
+		}
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldRestoreEnd, worldID,
+		strconv.FormatUint(snapshot.Revision, 10)))
+}
+
+func sendRestoreContainer(
+	c *hub.Client, worldID string, revision uint64, uid string,
+	items []persistedContainerItem,
+) {
+	count := (len(items) + restoreChunkItems - 1) / restoreChunkItems
+	if count == 0 {
+		count = 1
+	}
+	for index := 0; index < count; index++ {
+		args := []string{
+			worldID,
+			strconv.FormatUint(revision, 10),
+			uid,
+			strconv.Itoa(index),
+			strconv.Itoa(count),
+		}
+		from := index * restoreChunkItems
+		to := from + restoreChunkItems
+		if to > len(items) {
+			to = len(items)
+		}
+		for _, item := range items[from:to] {
+			args = append(args, item.ItemUID, strconv.Itoa(item.TechType), item.Slot)
+		}
+		c.SendMessage(proto.Build(proto.TypeWorldRestoreCont, args...))
+	}
+}

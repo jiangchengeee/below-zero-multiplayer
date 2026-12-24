@@ -116,6 +116,8 @@ namespace BelowZeroMultiplayer
             _pending.Clear();
             _chatLines.Clear();
             _downloadedRoom = null;
+            CancelNewGameUpload();
+            _adoptCurrentGameWorldID = null;
             ClearWorldSession();
             Plugin.ResetWorldAnnounce();
             RefreshRoomPage();

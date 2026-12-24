@@ -210,6 +210,34 @@ func (m *Manager) JoinActive(actor identity.ID, worldID string) (world.Record, e
 	return record, nil
 }
 
+// SyncRevisions records the durable delta journal position. The journal is
+// written before this manifest update; if the process crashes between them,
+// ReclaimActive calls this again after reopening the journal and catches up.
+func (m *Manager) SyncRevisions(worldID string, latest, checkpoint uint64) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var synced world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if latest < record.LatestRevision {
+			return fmt.Errorf("%w: journal revision %d is behind manifest %d",
+				world.ErrInvalidRecord, latest, record.LatestRevision)
+		}
+		if checkpoint < record.CheckpointRevision {
+			checkpoint = record.CheckpointRevision
+		}
+		if latest == record.LatestRevision && checkpoint == record.CheckpointRevision {
+			synced = *record
+			return nil
+		}
+		if err := record.SetRevision(checkpoint, latest, m.now()); err != nil {
+			return err
+		}
+		synced = *record
+		return nil
+	})
+	return synced, err
+}
+
 // ReclaimActive adopts an ACTIVE marker left by a previous server process.
 // The caller must have verified that this process has no live runtime room
 // for the world. It makes the first reconnecting member the new coordinator

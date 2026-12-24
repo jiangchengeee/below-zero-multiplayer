@@ -101,6 +101,11 @@ const (
 	TypeWorldDownloadReady = "WORLD_DOWNLOAD_READY"   // S→C: <worldId> <token> <gzipBytes> <fileCount>
 	TypeWorldData          = "WDATA"                  // TCP 下载：<chunkIndex> <base64>
 	TypeWorldDataEnd       = "WDATA_END"
+	TypeWorldRestoreReq    = "WORLD_RESTORE_REQ"       // C→S: <worldId>
+	TypeWorldRestoreBegin  = "WORLD_RESTORE_BEGIN"     // S→C: <worldId> <revision> <entityCount>
+	TypeWorldRestoreCont   = "WORLD_RESTORE_CONTAINER" // S→C: <worldId> <revision> <uid> <chunk> <count> [item tech slot]...
+	TypeWorldRestoreSet    = "WORLD_RESTORE_SET"       // S→C: <worldId> <revision> <domain> <key> <exists> <value>
+	TypeWorldRestoreEnd    = "WORLD_RESTORE_END"       // S→C: <worldId> <revision>
 
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 

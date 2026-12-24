@@ -843,6 +843,8 @@ namespace BelowZeroMultiplayer
                 case "WORLD_RESTORED":
                 case "WORLD_IMPORT_READY":
                 case "WORLD_IMPORT_DONE":
+                case "WORLD_RESTORE_BEGIN":
+                case "WORLD_RESTORE_END":
                 case "WORLD_ERROR":
                     OnWorldServerMessage(msg);
                     break;

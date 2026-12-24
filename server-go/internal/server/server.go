@@ -93,10 +93,16 @@ type Server struct {
 	worldDownloadsMu sync.Mutex
 	worldDownloads   map[string]*worldDownloadTicket
 	worldRuntime     *worldRuntime
+	worldPersistence *worldPersistence
 }
 
 func (s *Server) SetWorldManager(manager *worldmanager.Manager) {
 	s.worlds = manager
+	if manager != nil {
+		s.worldPersistence = newWorldPersistence(manager)
+	} else {
+		s.worldPersistence = nil
+	}
 }
 
 func New(verbose bool) *Server {
@@ -136,9 +142,10 @@ type worldDownloadTicket struct {
 const maxBufferedContainerMessages = 512
 
 type containerSyncState struct {
-	generation string
-	hostID     int
-	buffered   [][]byte
+	generation     string
+	hostID         int
+	buffered       [][]byte
+	worldMutations []bufferedContainerMutation
 }
 
 // HandleConn 处理一个连接的整个生命周期。
@@ -422,6 +429,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldImportReady(c, msg)
 	case proto.TypeWorldDownloadReq:
 		s.handleWorldDownloadRequest(c, msg)
+	case proto.TypeWorldRestoreReq:
+		s.handleWorldRestoreRequest(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -682,6 +691,9 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 		if state == nil || state.hostID != c.PlayerID || state.generation != msg.Arg(1) {
 			return
 		}
+		if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+			s.worldPersistence.observeContainerSnapshot(c.Room.ID, msg)
+		}
 		c.Room.Broadcast(out, 0)
 		return
 	}
@@ -693,8 +705,24 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 			s.abortContainerSync(c.Room, state)
 		} else {
 			state.buffered = append(state.buffered, out)
+			state.worldMutations = append(state.worldMutations, bufferedContainerMutation{
+				Client: c,
+				Msg:    msg,
+			})
 			log.Printf("[容器] %s/%s 被快照屏障暂存（%d 条）",
 				c.Name, msg.Type, len(state.buffered))
+			return
+		}
+	}
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		actor, ok := persistentIdentity(c)
+		if !ok {
+			s.worldError(c, "sync", "identity_required")
+			return
+		}
+		if err := s.worldPersistence.applyContainerMutation(c.Room.ID, actor, msg); err != nil {
+			log.Printf("[世界] 容器增量写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
 			return
 		}
 	}
@@ -738,6 +766,15 @@ func (s *Server) handleContSyncEnd(c *hub.Client, msg proto.Message) {
 	delete(s.containerSyncs, c.Room.ID)
 	c.Room.Broadcast(proto.Build(proto.TypeContSyncEnd,
 		strconv.Itoa(c.PlayerID), state.generation), 0)
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		if actor, ok := persistentIdentity(c); ok {
+			if err := s.worldPersistence.completeContainerSnapshot(
+				c.Room.ID, actor, state.generation, state.worldMutations,
+			); err != nil {
+				log.Printf("[世界] 容器快照写入失败 room=%s: %v", c.Room.ID, err)
+			}
+		}
+	}
 	for _, buffered := range state.buffered {
 		c.Room.Broadcast(buffered, 0)
 	}
@@ -746,6 +783,10 @@ func (s *Server) handleContSyncEnd(c *hub.Client, msg proto.Message) {
 }
 
 func (s *Server) flushContainerSync(r *room.Room, state *containerSyncState) {
+	if s.worldPersistence != nil {
+		s.worldPersistence.applyBufferedContainerMutations(r.ID, state.worldMutations)
+		s.worldPersistence.discardContainerSnapshot(r.ID, state.generation)
+	}
 	for _, buffered := range state.buffered {
 		r.Broadcast(buffered, 0)
 	}
@@ -884,6 +925,18 @@ func (s *Server) handleWorldState(c *hub.Client, msg proto.Message) {
 	if !ok {
 		return
 	}
+	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
+		actor, actorOK := persistentIdentity(c)
+		if !actorOK {
+			s.worldError(c, "sync", "identity_required")
+			return
+		}
+		if err := s.worldPersistence.applyRuntime(c.Room.ID, actor, msg); err != nil {
+			log.Printf("[世界] 运行时状态写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
+			return
+		}
+	}
 	args := append([]string{strconv.Itoa(c.PlayerID)}, msg.Args...)
 	c.Room.Broadcast(proto.Build(msg.Type, args...), c.PlayerID)
 }
@@ -999,9 +1052,22 @@ func (s *Server) openWorldSession(c *hub.Client, worldID string, join bool) {
 		return
 	}
 
+	if !hasRuntime && s.worldPersistence != nil {
+		if err := s.worldPersistence.prepare(worldID, record.LatestRevision); err != nil {
+			log.Printf("[世界] 打开 delta journal 失败 %s: %v", worldID, err)
+			if _, rollbackErr := s.worlds.SuspendIfActive(worldID); rollbackErr != nil {
+				log.Printf("[世界] delta 打开失败后回滚 %s 失败: %v", worldID, rollbackErr)
+			}
+			s.worldError(c, "open", "state_unavailable")
+			return
+		}
+	}
 	runtimeRoom, err := s.worldRuntime.attach(c, record)
 	if err != nil {
 		if !hasRuntime {
+			if s.worldPersistence != nil {
+				s.worldPersistence.finish(worldID)
+			}
 			if _, rollbackErr := s.worlds.SuspendIfActive(worldID); rollbackErr != nil {
 				log.Printf("[世界] 绑定 runtime 失败后回滚 %s 失败: %v", worldID, rollbackErr)
 			}
@@ -1039,6 +1105,27 @@ func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
 		record.ID, string(record.Status),
 		strconv.FormatUint(record.CheckpointRevision, 10)))
 	s.leaveRoom(c, "world closed")
+}
+
+func (s *Server) handleWorldRestoreRequest(c *hub.Client, msg proto.Message) {
+	if s.worldPersistence == nil || c.Room == nil {
+		return
+	}
+	worldID := msg.Arg(0)
+	if c.Room.ID != worldID || !s.worldPersistence.isActive(worldID) {
+		s.worldError(c, "restore", "not_in_session")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "restore", "identity_required")
+		return
+	}
+	if _, err := s.worlds.GetForMember(actor, worldID); err != nil {
+		s.worldError(c, "restore", worldErrorCode(err))
+		return
+	}
+	s.worldPersistence.restore(c, worldID)
 }
 
 func (s *Server) handleWorldDelete(c *hub.Client, msg proto.Message) {
@@ -1415,25 +1502,47 @@ func worldErrorCode(err error) string {
 // broadcast path. The server does not interpret inventory state; it only
 // validates the shape that every current client understands.
 func validContainerMessage(msg proto.Message) bool {
+	shortID := func(value string) bool {
+		return value != "" && len(value) <= 128
+	}
+	shortSlot := func(value string) bool {
+		return len(value) <= 64
+	}
+	techType := func(value string) bool {
+		index, err := strconv.Atoi(value)
+		return err == nil && index >= 0
+	}
 	switch msg.Type {
 	case proto.TypeContMove:
-		return len(msg.Args) == 3 && msg.Arg(0) != "" && msg.Arg(1) != ""
+		return len(msg.Args) == 3 && shortID(msg.Arg(0)) &&
+			shortID(msg.Arg(1)) && techType(msg.Arg(2))
 	case proto.TypeContTake:
-		return len(msg.Args) == 2 && msg.Arg(0) != "" && msg.Arg(1) != ""
+		return len(msg.Args) == 2 && shortID(msg.Arg(0)) && shortID(msg.Arg(1))
 	case proto.TypeContEquip:
-		return len(msg.Args) == 4 && msg.Arg(0) != "" && msg.Arg(1) != "" && msg.Arg(3) != ""
+		return len(msg.Args) == 4 && shortID(msg.Arg(0)) && shortID(msg.Arg(1)) &&
+			techType(msg.Arg(2)) && shortID(msg.Arg(3)) && shortSlot(msg.Arg(3))
 	case proto.TypeContUnequip:
-		return len(msg.Args) == 3 && msg.Arg(0) != "" && msg.Arg(1) != "" && msg.Arg(2) != ""
+		return len(msg.Args) == 3 && shortID(msg.Arg(0)) && shortID(msg.Arg(1)) &&
+			shortID(msg.Arg(2)) && shortSlot(msg.Arg(2))
 	case proto.TypeContSync:
-		if len(msg.Args) < 4 || msg.Arg(0) == "" || msg.Arg(1) == "" {
+		if len(msg.Args) < 4 || !shortID(msg.Arg(0)) || !shortID(msg.Arg(1)) {
 			return false
 		}
 		index, errIndex := strconv.Atoi(msg.Arg(2))
 		count, errCount := strconv.Atoi(msg.Arg(3))
 		payload := len(msg.Args) - 4
-		return errIndex == nil && errCount == nil &&
-			count >= 1 && count <= 256 && index >= 0 && index < count &&
-			payload%3 == 0 && payload/3 <= 8
+		if errIndex != nil || errCount != nil ||
+			count < 1 || count > 256 || index < 0 || index >= count ||
+			payload%3 != 0 || payload/3 > 8 {
+			return false
+		}
+		for i := 4; i+2 < len(msg.Args); i += 3 {
+			if !shortID(msg.Arg(i)) || !techType(msg.Arg(i+1)) ||
+				!shortSlot(msg.Arg(i+2)) {
+				return false
+			}
+		}
+		return true
 	default:
 		return false
 	}
@@ -1897,6 +2006,9 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 		if worldBacked && s.worlds != nil {
 			if _, err := s.worlds.SuspendIfActive(r.ID); err != nil {
 				log.Printf("[世界] 运行时房间解散后冻结 %s 失败: %v", r.ID, err)
+			}
+			if s.worldPersistence != nil {
+				s.worldPersistence.finish(r.ID)
 			}
 		}
 		log.Printf("[解散] 房间 %q（%s）", r.ID, why)

@@ -37,6 +37,14 @@ namespace BelowZeroMultiplayer
         private int _worldCreateMax = 4;
         private string _pendingWorldImportSlot;
         private string _pendingWorldImportID;
+        private string _pendingNewGameWorldID;
+        private string _adoptCurrentGameWorldID;
+        private string _pendingWorldRestoreID;
+        private ulong _worldRestoreRevision;
+        private string _newGameCandidateSlot;
+        private float _newGameCandidateSince;
+        private float _newGameScanAt;
+        private HashSet<string> _newGameBaseline;
         private byte[] _worldUploadBlob;
         private int _worldUploadNext;
         private int _worldUploadCount;
@@ -77,6 +85,7 @@ namespace BelowZeroMultiplayer
         }
 
         public bool HasActiveSession { get { return InRoom || IsInWorldSession; } }
+        public string WorldSessionId { get { return _worldSessionId ?? ""; } }
 
         /// <summary>Test/UI-preview hook. Normal hotkey behavior is unchanged.</summary>
         public bool OpenWorldPageForPreview(bool createPage)
@@ -266,11 +275,7 @@ namespace BelowZeroMultiplayer
                     }
                     else
                     {
-                        _pendingWorldImportID = null;
-                        _hint.text = Loc.T("世界已创建；新游戏完成首次保存后再上传",
-                            "World created; upload it after the new game's first save");
-                        SetOpen(false);
-                        SaveLoader.StartNewGame();
+                        StartNewGameWorld(msg.Arg(0));
                     }
                     break;
                 case "WORLD_ITEM":
@@ -290,12 +295,21 @@ namespace BelowZeroMultiplayer
                         StartWorldTcpUpload(msg.Arg(1));
                     break;
                 case "WORLD_IMPORT_DONE":
-                    _pendingWorldImportID = null;
-                    _hint.text = Loc.T("联机世界已创建", "Online world created");
-                    RequestWorldList();
-                    ShowPage(_worldHubPage);
+                    FinishWorldImport(msg.Arg(0));
                     break;
                 case "WORLD_OPENED":
+                    if (_adoptCurrentGameWorldID == msg.Arg(0))
+                    {
+                        _adoptCurrentGameWorldID = null;
+                        _pendingWorldCoordinatorPid = msg.IntArg(4);
+                        _worldSessionId = msg.Arg(0);
+                        _worldCoordinatorPid = _pendingWorldCoordinatorPid;
+                        _pendingWorldRestoreID = msg.Arg(0);
+                        Plugin.ResetWorldAnnounce();
+                        _hint.text = Loc.T("联机世界已上线", "Online world is live");
+                        RequestWorldList();
+                        break;
+                    }
                     _worldDownloadID = msg.Arg(0);
                     _pendingWorldCoordinatorPid = msg.IntArg(4);
                     Plugin.ResetWorldAnnounce();
@@ -330,7 +344,28 @@ namespace BelowZeroMultiplayer
                     RequestWorldList();
                     ShowPage(_worldHubPage);
                     break;
+                case "WORLD_RESTORE_BEGIN":
+                    if (msg.Arg(0) == _worldSessionId)
+                    {
+                        _hint.text = Loc.T("正在恢复世界变化…", "Restoring world changes…");
+                        Plugin.Log.LogInfo("BZM: 世界 delta 恢复开始 revision="
+                            + msg.Arg(1) + " entities=" + msg.Arg(2));
+                    }
+                    break;
+                case "WORLD_RESTORE_END":
+                    if (msg.Arg(0) == _worldSessionId)
+                    {
+                        _worldRestoreRevision = ParseULong(msg.Arg(1));
+                        _hint.text = Loc.T("世界变化已同步", "World changes synchronized");
+                        Plugin.MarkWorldRestoreComplete(msg.Arg(0));
+                        Plugin.Log.LogInfo("BZM: 世界 delta 恢复完成 revision="
+                            + _worldRestoreRevision);
+                    }
+                    break;
                 case "WORLD_ERROR":
+                    if (msg.Arg(0) == "open") _adoptCurrentGameWorldID = null;
+                    if (msg.Arg(0) == "import") CancelNewGameUpload();
+                    if (msg.Arg(0) == "restore") ClearWorldSession();
                     _hint.text = WorldErrorText(msg.Arg(1));
                     break;
             }
@@ -454,6 +489,9 @@ namespace BelowZeroMultiplayer
             _worldCoordinatorPid = 0;
             _pendingWorldCoordinatorPid = 0;
             _worldReadySlot = null;
+            _pendingWorldRestoreID = null;
+            _worldRestoreRevision = 0;
+            Plugin.ResetWorldAnnounce();
         }
 
         public bool JoinWorldForTest(string worldID)
@@ -480,6 +518,95 @@ namespace BelowZeroMultiplayer
             for (int i = 0; i < paths.Count; i++)
                 Sender("WORLD_IMPORT_FILE", new[] { _pendingWorldImportID, paths[i], sizes[i].ToString() });
             Sender("WORLD_IMPORT_READY_REQ", new[] { _pendingWorldImportID });
+        }
+
+        private void StartNewGameWorld(string worldID)
+        {
+            _pendingNewGameWorldID = worldID;
+            _pendingWorldImportID = worldID;
+            _newGameBaseline = new HashSet<string>(SaveFiles.ListSlots());
+            _newGameCandidateSlot = null;
+            _newGameScanAt = 0f;
+            SetOpen(false);
+            SaveLoader.StartNewGame();
+        }
+
+        // Starting a new game creates a new slot asynchronously. Keep tracking
+        // the game rather than forcing the player to find and upload it by hand.
+        private void TickNewGameWorldUpload()
+        {
+            if (string.IsNullOrEmpty(_pendingNewGameWorldID)
+                || _worldUploadStarted || _newGameBaseline == null)
+                return;
+            float now = Time.unscaledTime;
+            if (now < _newGameScanAt) return;
+            _newGameScanAt = now + 0.5f;
+
+            string candidate = null;
+            string[] slots = SaveFiles.ListSlots();
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (_newGameBaseline.Contains(slots[i])) continue;
+                string info = Path.Combine(SaveFiles.Root, slots[i], "gameinfo.json");
+                if (!File.Exists(info)) continue;
+                candidate = slots[i];
+                break;
+            }
+            if (candidate == null)
+            {
+                _newGameCandidateSlot = null;
+                return;
+            }
+            if (candidate != _newGameCandidateSlot)
+            {
+                _newGameCandidateSlot = candidate;
+                _newGameCandidateSince = now;
+                return;
+            }
+            // Two scans around a complete gameinfo.json avoid uploading a
+            // slot while the game is still creating its initial files.
+            if (now - _newGameCandidateSince < 1f) return;
+
+            string slot = _newGameCandidateSlot;
+            _newGameCandidateSlot = null;
+            _pendingWorldImportID = _pendingNewGameWorldID;
+            _pendingWorldImportSlot = slot;
+            StartWorldUpload(slot);
+        }
+
+        private void FinishWorldImport(string worldID)
+        {
+            _pendingWorldImportID = null;
+            _pendingWorldImportSlot = null;
+            _worldUploadBlob = null;
+            _worldUploadStarted = false;
+            _worldUploadNext = 0;
+
+            if (_pendingNewGameWorldID == worldID)
+            {
+                _pendingNewGameWorldID = null;
+                _newGameBaseline = null;
+                _adoptCurrentGameWorldID = worldID;
+                _hint.text = Loc.T("基础存档已上传，正在启动联机世界…",
+                    "Base save uploaded; starting the online world…");
+                if (Sender != null) Sender("WORLD_OPEN", new[] { worldID });
+                return;
+            }
+            _hint.text = Loc.T("联机世界已创建", "Online world created");
+            RequestWorldList();
+            ShowPage(_worldHubPage);
+        }
+
+        private void CancelNewGameUpload()
+        {
+            _pendingNewGameWorldID = null;
+            _newGameBaseline = null;
+            _newGameCandidateSlot = null;
+            _pendingWorldImportID = null;
+            _pendingWorldImportSlot = null;
+            _worldUploadBlob = null;
+            _worldUploadStarted = false;
+            _worldUploadNext = 0;
         }
 
         private void StartWorldTcpUpload(string token)
@@ -529,6 +656,7 @@ namespace BelowZeroMultiplayer
 
         private void TickWorldUi()
         {
+            TickNewGameWorldUpload();
             if (_worldUploadStarted && _worldUploadBlob != null && _hint != null)
             {
                 int done = Math.Min(_worldUploadBlob.Length,
@@ -542,6 +670,13 @@ namespace BelowZeroMultiplayer
                 _worldReadySlot = null;
                 SetOpen(false);
                 SaveLoader.Load(slot);
+            }
+            if (!string.IsNullOrEmpty(_pendingWorldRestoreID)
+                && Player.main != null && !WaitScreen.IsWaiting && Sender != null)
+            {
+                string restoreID = _pendingWorldRestoreID;
+                _pendingWorldRestoreID = null;
+                Sender("WORLD_RESTORE_REQ", new[] { restoreID });
             }
             if (_worldDownloading && _hint != null)
             {
@@ -602,6 +737,7 @@ namespace BelowZeroMultiplayer
                     _worldReadySlot = slot;
                     _worldSessionId = worldID;
                     _worldCoordinatorPid = _pendingWorldCoordinatorPid;
+                    _pendingWorldRestoreID = worldID;
                 }
                 catch (Exception e)
                 {
