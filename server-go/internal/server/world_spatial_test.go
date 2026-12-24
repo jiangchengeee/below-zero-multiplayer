@@ -77,3 +77,55 @@ func TestSpatialInterestFiltersArtifactsAndSendsOnCellEntry(t *testing.T) {
 		t.Fatalf("far removal = %#v", gone)
 	}
 }
+
+func TestContainerInterestUsesAuthorCellAndRestoresOnEntry(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+
+	f.server.handlePos(f.member, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "0", "0", "0", "0"},
+	}, 0)
+	assertSessionMessage(t, f.host, "POS 2 0 0 0 0")
+	f.server.handlePos(f.host, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "0", "0", "0", "0"},
+	}, 0)
+	assertSessionMessage(t, f.member, "POS 1 0 0 0 0")
+	f.server.handleWorldRestoreRequest(f.member, proto.Message{Args: []string{f.record.ID}})
+	assertSessionMessage(t, f.member, "")
+	assertSessionMessage(t, f.member, "")
+
+	f.server.handleContSyncBegin(f.host, proto.Message{Args: []string{"near-gen"}})
+	assertSessionMessage(t, f.member, "CONT_SYNC_BEGIN 1 near-gen")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContSync,
+		Args: []string{"near-box", "near-gen", "0", "1", "item", "42", ""},
+	})
+	assertSessionMessage(t, f.member, `CONT_SYNC 1 near-box near-gen 0 1 item 42 `)
+	f.server.handleContSyncEnd(f.host, proto.Message{Args: []string{"near-gen"}})
+	assertSessionMessage(t, f.member, "CONT_SYNC_END 1 near-gen")
+
+	// Host moves far and publishes another container. Only BEGIN/END travel
+	// globally; the chunk itself is filtered away from the origin observer.
+	f.server.handlePos(f.host, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "500", "0", "0", "0"},
+	}, 0)
+	assertSessionMessage(t, f.member, "POS 1 500 0 0 0")
+	f.server.handleContSyncBegin(f.host, proto.Message{Args: []string{"far-gen"}})
+	assertSessionMessage(t, f.member, "CONT_SYNC_BEGIN 1 far-gen")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContSync,
+		Args: []string{"far-box", "far-gen", "0", "1", "far-item", "43", ""},
+	})
+	f.server.handleContSyncEnd(f.host, proto.Message{Args: []string{"far-gen"}})
+	assertSessionMessage(t, f.member, "CONT_SYNC_END 1 far-gen")
+
+	// Entering the far cell materializes that container's current snapshot.
+	f.server.handlePos(f.member, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "500", "0", "0", "0"},
+	}, 0)
+	entered := assertSessionMessage(t, f.member, "")
+	if entered.Type != proto.TypeWorldRestoreCont || entered.Arg(2) != "far-box" {
+		t.Fatalf("far container restore = %#v", entered)
+	}
+}

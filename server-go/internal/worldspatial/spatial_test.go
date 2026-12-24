@@ -50,7 +50,15 @@ func TestPositionRejectsNonFiniteAndHugeCoordinates(t *testing.T) {
 }
 
 func TestCellKeyIsStableText(t *testing.T) {
-	if got := (CellKey{X: -2, Y: 0, Z: 14}).String(); got != "-2:0:14" {
+	key := CellKey{X: -2, Y: 0, Z: 14}
+	if got := key.String(); got != "-2:0:14" {
 		t.Fatalf("key string = %q", got)
+	}
+	parsed, ok := ParseCellKey("-2:0:14")
+	if !ok || parsed != key {
+		t.Fatalf("parsed key = %#v, %v", parsed, ok)
+	}
+	if _, ok := ParseCellKey("bad"); ok {
+		t.Fatal("invalid cell key accepted")
 	}
 }

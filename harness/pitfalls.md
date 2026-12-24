@@ -291,3 +291,31 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `handleRoomDissolve` 检测 runtime room 后路由到 `handleWorldClose`，做 coordinator 校验、冻结、checkpoint；只有普通临时房间才真正 dissolve。普通成员离开和异常断线仍走 handoff-to-successor。
 - **依据**: `server-go/internal/server/server.go:handleRoomDissolve`；`TestLegacyRoomDissolveOnWorldFreezesInsteadOfHandoff`。
 - **验证**: legacy dissolve 后 durable status=OFFLINE，runtime 被清理。
+
+**P-64 空间过滤把 mutation 的 sender 也滤掉，发送者自己的 `ContainerSyncCore` 永远收不到 ordered echo** — ✅ 实现期修正
+
+- 日期: 2026-12-24
+- 模块: 容器/电池空间路由
+- **症状/风险**: `CONT_MOVE/ENERGY_SET` 即使本地先发生，Core 的 desired state 也要靠服务器有序回显才能推进；若 sender 当前不在目标实体兴趣内（例如手持物品从远处容器拿出、cell 元数据滞后），按 recipient 距离统一过滤会丢掉 sender echo，后续冲突/重建基线出错。
+- **修法**: `broadcastContainer/broadcastEnergy` 对 `senderPlayerID` 无条件投递并记入 interest；其他 member 才按 restored/position/cell 过滤。临时房间仍保持原全房间广播。
+- **依据**: `server-go/internal/server/world_persistence_spatial.go:broadcastContainer/broadcastEnergy`；`server.go:handleCont/handleEnergy`。
+- **验证**: Go 空间/容器测试；E2E 跨 cell 的 container/battery 在重启前仍保持 sender echo 与 revision 14。
+
+**P-65 搬运物品时只按 `CONT_MOVE` 的目标容器路由，来源端不会收到移除** — ✅ 协议语义约束
+
+- 日期: 2026-12-24
+- 模块: 容器 mutation / 空间兴趣
+- **症状/风险**: `CONT_MOVE` 只带 destination；若来源容器和目的容器相隔很远，只按 destination 的 cell 广播，来源附近客户端看不到物品消失。服务器虽在 reducer 里 removes-everywhere，客户端没有收到动作。
+- **修法**: 真实客户端动作拆成 `CONT_TAKE(source lease) → CONT_MOVE(destination lease)`；服务器分别按 source/entity 和 destination/entity 路由两条有序事件。take/equip/unequip 的容器 UID 都在 Arg1；snapshot begin/end 保持全局屏障，但 chunks 按各 container 路由。
+- **依据**: `ContainerReplication.NotifyItemsContainerRemoved/Added`；`server.go:handleCont`；`broadcastContainer`。
+- **验证**: 单测验证 far snapshot chunk 被过滤、跨 cell 恢复完整；真实同 cell move E2E。
+
+**P-66 容器/电池最初拿不到实体坐标，空间恢复若假装精确会漏发远处对象** — ⚠️ 当前近似方案
+
+- 日期: 2026-12-24
+- 模块: 空间索引 / 协议演进
+- **症状/风险**: 现有 `CONT_SYNC/ENERGY_SNAPSHOT` 只有 UID，没有 Transform；直接用玩家 cell 过滤而实体 cell 为空会漏同步。
+- **修法（临时）**: 在 snapshot 到达或 mutation 落盘时，用发布者/修改者当前 cell 给实体保守打标；cell 写入 materialized payload，跨重启保留。未知 cell 的实体保持全局恢复，不丢数据。E2E 将 far container 在 host 位于 far cell 时发布，验证过滤/重入。
+- **后续**: Unity adapter 应发 `ENTITY_CELL <kind> <uid> <position>` 替换作者近似，并按实际 streaming 半径校准（D-26）。
+- **依据**: `observeContainerSnapshot/applyContainerMutationLocked/observeEnergySnapshot/applyEnergyLocked`；`world_restart_e2e.py` initial filter + far-cell restore。
+- **验证**: Go 单测 + 协议 E2E revision 14。

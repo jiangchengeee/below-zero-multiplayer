@@ -106,3 +106,8 @@ revision 与恢复结果。容器/电池/基地/半成品恢复变化还要同�
 **R-31 ACTIVE World 协调者离开时先尝试原子交接，不能先 suspend 再补救。**
 顺序固定：选在线 member → checkpoint → epoch++ → durable coordinator 更新 → runtime room host 转移 → `WORLD_COORDINATOR` 通知。
 只有没有合格 successor 才走冻结/解散 fallback（P-62）。明确的 `WORLD_CLOSE` 或 legacy `ROOM_DISSOLVE` 表示“结束会话”，不得被当成异常断线去 handoff（P-63）。
+
+**R-32 空间过滤不能破坏 mutation 的 ordered echo 与来源/目标语义。**
+容器/电池 mutation 的 sender 必须收到自己的可靠回显，不因距离被过滤（P-64）。
+搬运按 `CONT_TAKE(source) → CONT_MOVE(destination)` 两条事件分别路由；不能只拿 destination 判断谁需要看到移除（P-65）。
+未知实体 cell 时保守全发，禁止用空坐标直接丢包（P-66）。

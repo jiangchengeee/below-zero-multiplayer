@@ -25,3 +25,8 @@
   - 新增 coordinator handoff 全链：checkpoint/epoch/durable identity/runtime host/客户端通知
   - E2E 断开原协调者，成员接管并写 revision 13，重启恢复 time=43
   - 新增 P-62/P-63、R-31、D-25；明确显式关闭与 legacy dissolve 不允许 handoff
+- 2026-12-24 深夜 · commit `82e0603` 之后：容器/电池空间路由
+  - container/energy materialized payload 增加 cell；snapshot/mutation 用 author cell 保守索引，restore/live/cross-cell 全部接入
+  - sender reliable echo 永不按距离过滤；TAKE/MOVE 分别按 source/dest 路由
+  - E2E 初始 restore 过滤 far-box/energy，跨到 far cell 后补发；revision 14
+  - 新增 P-64..P-66、R-32、D-26；把 author-cell 近似标成待替换边界，不宣称精确坐标完成

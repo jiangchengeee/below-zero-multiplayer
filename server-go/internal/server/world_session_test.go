@@ -81,6 +81,8 @@ func TestWorldSessionSharesRuntimeAndMemberLeaveDoesNotFreeze(t *testing.T) {
 	if f.host.Room == nil || f.host.Room != f.member.Room {
 		t.Fatal("member did not attach to the coordinator's runtime room")
 	}
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
 	record, err := f.manager.GetForMember(f.guest, f.record.ID)
 	if err != nil || len(record.Members) != 2 {
 		t.Fatalf("membership = %#v, %v", record.Members, err)
@@ -101,6 +103,16 @@ func TestWorldSessionSharesRuntimeAndMemberLeaveDoesNotFreeze(t *testing.T) {
 	}
 	if f.host.Room == nil || f.host.Room.Count() != 1 {
 		t.Fatal("member leave changed the coordinator runtime")
+	}
+}
+
+func (f *worldSessionFixture) markRestored(t *testing.T, client *hub.Client) {
+	t.Helper()
+	f.server.handleWorldRestoreRequest(client, proto.Message{Args: []string{f.record.ID}})
+	begin := assertSessionMessage(t, client, "")
+	end := assertSessionMessage(t, client, "")
+	if begin.Type != proto.TypeWorldRestoreBegin || end.Type != proto.TypeWorldRestoreEnd {
+		t.Fatalf("restore markers = %#v / %#v", begin, end)
 	}
 }
 

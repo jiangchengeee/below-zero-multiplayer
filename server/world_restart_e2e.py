@@ -310,6 +310,8 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         if int(opened[5]) != host.player_id or int(joined[5]) != host.player_id:
             raise RuntimeError("runtime host id mismatch")
 
+        host.send("POS", "0", "0", "0", "0", "0")
+        guest.send("POS", "0", "0", "0", "0", "0")
         host.acquire_lease("container:contended")
         denied = guest.acquire_lease("container:contended", expect_granted=False)
         if denied[3] != "busy":
@@ -330,6 +332,17 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         time.sleep(0.1)
         host.send("CONT_SYNC_END", "restart-gen")
         guest.wait_for({"CONT_MOVE"}, predicate=lambda message: message[1] == str(guest.player_id))
+
+        # Publish one container while the coordinator is in the far cell.
+        host.send("POS", "0", "500", "0", "0", "0")
+        host.send("CONT_SYNC_BEGIN", "far-container-gen")
+        host.wait_for({"CONT_SYNC_BEGIN"},
+                      predicate=lambda message: message[2] == "far-container-gen")
+        host.send("CONT_SYNC", "far-box", "far-container-gen", 0, 1,
+                  "far-item", 43, "")
+        host.wait_for({"CONT_SYNC"},
+                      predicate=lambda message: message[2] == "far-box")
+        host.send("CONT_SYNC_END", "far-container-gen")
 
         host.send("ENERGY_SYNC_BEGIN", "energy-gen")
         host.wait_for({"ENERGY_SYNC_BEGIN"})
@@ -385,7 +398,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
     manifest_path = root / world_id / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    if manifest["latest_revision"] != 13 or manifest["checkpoint_revision"] != 13:
+    if manifest["latest_revision"] != 14 or manifest["checkpoint_revision"] != 14:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
     server = start_server(binary, root, port, work_dir / "server-2.log")
@@ -403,6 +416,10 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         restored = collect_restore(reopened, world_id)
         if "base-far" in restored.bases:
             raise RuntimeError("far base bypassed initial spatial interest")
+        if "far-box" in restored.containers:
+            raise RuntimeError("far container bypassed initial spatial interest")
+        if "owner-1|0" in restored.energy:
+            raise RuntimeError("far battery slot bypassed initial spatial interest")
         # Crossing into the far cell materializes it without reopening World.
         reopened.send("POS", "0", "500", "0", "0", "0")
         entered = reopened.wait_for(
@@ -410,10 +427,21 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             predicate=lambda message: message[4] == "base-far",
         )
         restored.consume(entered)
+        entered_container = reopened.wait_for(
+            {"WORLD_RESTORE_CONTAINER"},
+            predicate=lambda message: message[3] == "far-box",
+        )
+        restored.consume(entered_container)
+        entered_energy = reopened.wait_for(
+            {"WORLD_RESTORE_ENERGY"},
+            predicate=lambda message: message[3] == "owner-1",
+        )
+        restored.consume(entered_energy)
         expected = {
-            "revision": 13,
+            "revision": 14,
             "containers": {
                 "destination": [["item-a", 42, ""]],
+                "far-box": [["far-item", 43, ""]],
                 "source": [],
             },
             "runtime": {"time|cycle": [True, "43"]},

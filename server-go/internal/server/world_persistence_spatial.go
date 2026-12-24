@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -74,12 +75,63 @@ func (p *worldPersistence) updatePosition(
 	desired := make(map[string]bool)
 	revision := state.store.LatestRevision()
 	var outgoing [][]byte
+
+	entities := make([]string, 0, len(state.artifacts)+len(state.containers))
 	for entity, artifact := range state.artifacts {
-		if !artifact.Present {
+		if artifact.Present {
+			entities = append(entities, entity)
+		}
+	}
+	for uid := range state.containers {
+		entities = append(entities, "container:"+uid)
+	}
+	for key, slot := range state.energy {
+		if slot.Exists {
+			entities = append(entities, energyEntity(key))
+		}
+	}
+	sort.Strings(entities)
+	for _, entity := range entities {
+		if strings.HasPrefix(entity, "container:") {
+			uid := strings.TrimPrefix(entity, "container:")
+			entityCell, known := state.containerCells[uid]
+			if known && !worldspatial.Near(position, entityCell, worldspatial.DefaultRadius) {
+				continue
+			}
+			// Unknown cells remain global until a positioned writer/snapshot
+			// gives them a stable coarse cell.
+			desired[entity] = true
+			if known && previous != nil && previous[entity] {
+				continue
+			}
+			if !known && previous != nil && previous[entity] {
+				continue
+			}
+			outgoing = append(outgoing, buildRestoreContainerMessages(
+				worldID, revision, uid, mapToSortedItems(state.containers[uid]),
+			)...)
 			continue
 		}
+		if strings.HasPrefix(entity, "energy:") {
+			key := strings.TrimPrefix(entity, "energy:")
+			slot := state.energy[key]
+			entityCell, known := state.energyCells[key]
+			if known && !worldspatial.Near(position, entityCell, worldspatial.DefaultRadius) {
+				continue
+			}
+			desired[entity] = true
+			if previous != nil && previous[entity] {
+				continue
+			}
+			payload, _ := json.Marshal(slot)
+			if message := buildRestoreEnergy(worldID, revision, payload); message != nil {
+				outgoing = append(outgoing, message)
+			}
+			continue
+		}
+		artifact := state.artifacts[entity]
 		artifactCell, ok := state.artifactCells[entity]
-		if !ok || !worldspatial.Near(position, artifactCell, worldspatial.DefaultRadius) {
+		if ok && !worldspatial.Near(position, artifactCell, worldspatial.DefaultRadius) {
 			continue
 		}
 		desired[entity] = true
@@ -94,6 +146,15 @@ func (p *worldPersistence) updatePosition(
 	return outgoing
 }
 
+func mapToSortedItems(items map[string]persistedContainerItem) []persistedContainerItem {
+	sorted := make([]persistedContainerItem, 0, len(items))
+	for _, item := range items {
+		sorted = append(sorted, item)
+	}
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ItemUID < sorted[j].ItemUID })
+	return sorted
+}
+
 func (p *worldPersistence) forgetPlayer(worldID string, playerID int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -105,8 +166,8 @@ func (p *worldPersistence) forgetPlayer(worldID string, playerID int) {
 	}
 }
 
-func (p *worldPersistence) shouldDeliverArtifact(
-	worldID string, playerID int, entity string,
+func (p *worldPersistence) shouldDeliverEntity(
+	worldID string, playerID int, entity string, present bool,
 ) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -123,14 +184,38 @@ func (p *worldPersistence) shouldDeliverArtifact(
 	if !positioned {
 		return true
 	}
+	if strings.HasPrefix(entity, "container:") {
+		if cell, indexed := state.containerCells[strings.TrimPrefix(entity, "container:")]; indexed {
+			return worldspatial.Near(position, cell, worldspatial.DefaultRadius)
+		}
+		if present {
+			return true
+		}
+		interest := state.interests[playerID]
+		return interest == nil || interest[entity]
+	}
+	if strings.HasPrefix(entity, "energy:") {
+		key := strings.TrimPrefix(entity, "energy:")
+		if cell, indexed := state.energyCells[key]; indexed {
+			return worldspatial.Near(position, cell, worldspatial.DefaultRadius)
+		}
+		if present {
+			return true
+		}
+		interest := state.interests[playerID]
+		return interest == nil || interest[entity]
+	}
 	if cell, indexed := state.artifactCells[entity]; indexed {
 		return worldspatial.Near(position, cell, worldspatial.DefaultRadius)
+	}
+	if present {
+		return true
 	}
 	interest := state.interests[playerID]
 	return interest == nil || interest[entity]
 }
 
-func (p *worldPersistence) noteArtifactDelivery(
+func (p *worldPersistence) noteEntityDelivery(
 	worldID string, playerID int, entity string,
 ) {
 	p.mu.Lock()
@@ -148,7 +233,7 @@ func (p *worldPersistence) noteArtifactDelivery(
 }
 
 func (s *Server) broadcastArtifact(
-	r *room.Room, entity string, message []byte, exceptPlayerID int,
+	r *room.Room, entity string, present bool, message []byte, exceptPlayerID int,
 ) {
 	if s.worldPersistence == nil || !s.worldPersistence.isActive(r.ID) {
 		r.Broadcast(message, exceptPlayerID)
@@ -158,9 +243,50 @@ func (s *Server) broadcastArtifact(
 		if member.PlayerID == exceptPlayerID || member.Sender == nil {
 			continue
 		}
-		if s.worldPersistence.shouldDeliverArtifact(r.ID, member.PlayerID, entity) {
+		if s.worldPersistence.shouldDeliverEntity(r.ID, member.PlayerID, entity, present) {
 			member.Sender.SendMessage(message)
-			s.worldPersistence.noteArtifactDelivery(r.ID, member.PlayerID, entity)
+			s.worldPersistence.noteEntityDelivery(r.ID, member.PlayerID, entity)
+		}
+	}
+}
+
+func (s *Server) broadcastContainer(
+	r *room.Room, containerUID string, senderPlayerID int, message []byte,
+) {
+	if s.worldPersistence == nil || !s.worldPersistence.isActive(r.ID) {
+		r.Broadcast(message, 0)
+		return
+	}
+	entity := "container:" + containerUID
+	for _, member := range r.Members() {
+		if member.Sender == nil {
+			continue
+		}
+		// Sender needs its own ordered transition echo for convergence.
+		if member.PlayerID == senderPlayerID ||
+			s.worldPersistence.shouldDeliverEntity(r.ID, member.PlayerID, entity, true) {
+			member.Sender.SendMessage(message)
+			s.worldPersistence.noteEntityDelivery(r.ID, member.PlayerID, entity)
+		}
+	}
+}
+
+func (s *Server) broadcastEnergy(
+	r *room.Room, ownerUID string, index int, senderPlayerID int, message []byte,
+) {
+	if s.worldPersistence == nil || !s.worldPersistence.isActive(r.ID) {
+		r.Broadcast(message, 0)
+		return
+	}
+	entity := energyEntity(energyKey(ownerUID, index))
+	for _, member := range r.Members() {
+		if member.Sender == nil {
+			continue
+		}
+		if member.PlayerID == senderPlayerID ||
+			s.worldPersistence.shouldDeliverEntity(r.ID, member.PlayerID, entity, true) {
+			member.Sender.SendMessage(message)
+			s.worldPersistence.noteEntityDelivery(r.ID, member.PlayerID, entity)
 		}
 	}
 }

@@ -14,6 +14,8 @@ func TestWorldPersistenceRestoresRuntimeAndContainersAfterRestart(t *testing.T) 
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)
 	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
 
 	// Runtime/progress values are already host-authoritative and can be
 	// journaled directly as materialized entities.

@@ -146,3 +146,8 @@
 | P-63 | legacy ROOM_DISSOLVE 误触发 handoff，而非冻结 World | ✅ 已修 |
 | R-31 | 协调者离开：checkpoint→epoch→identity→room→通知；显式关闭不 handoff | ✅ |
 | D-25 | 协调者交接是带 simulation epoch 的持久状态机 | ✅ |
+| P-64 | 空间过滤误丢容器/电池 sender 的有序回显 | ✅ 已修 |
+| P-65 | MOVE 只按目标路由导致来源附近看不到移除，靠 TAKE/MOVE 双事件 | ✅ |
+| P-66 | 容器/电池无坐标，先用 author cell，未知则全局 | ⚠️ 临时方案 |
+| R-32 | 空间过滤保留 sender echo、来源/目标双路由、未知 cell 全发 | ✅ |
+| D-26 | 容器/电池 author-cell 索引；Unity 精确 ENTITY_CELL 为下一步 | ⚠️ |

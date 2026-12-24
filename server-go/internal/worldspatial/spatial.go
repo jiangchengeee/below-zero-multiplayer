@@ -5,6 +5,7 @@ package worldspatial
 import (
 	"math"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -59,6 +60,20 @@ func (key CellKey) String() string {
 	return strconv.FormatInt(int64(key.X), 10) + ":" +
 		strconv.FormatInt(int64(key.Y), 10) + ":" +
 		strconv.FormatInt(int64(key.Z), 10)
+}
+
+func ParseCellKey(raw string) (CellKey, bool) {
+	parts := strings.Split(raw, ":")
+	if len(parts) != 3 {
+		return CellKey{}, false
+	}
+	x, errX := strconv.ParseInt(parts[0], 10, 32)
+	y, errY := strconv.ParseInt(parts[1], 10, 32)
+	z, errZ := strconv.ParseInt(parts[2], 10, 32)
+	if errX != nil || errY != nil || errZ != nil {
+		return CellKey{}, false
+	}
+	return CellKey{X: int32(x), Y: int32(y), Z: int32(z)}, true
 }
 
 // Near reports whether an observer's cell can receive entityCell. The first

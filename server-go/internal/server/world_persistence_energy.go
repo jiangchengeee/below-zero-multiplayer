@@ -12,6 +12,7 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldspatial"
 )
 
 const energyWriteInterval = 2 * time.Second
@@ -23,6 +24,7 @@ type persistedEnergySlot struct {
 	BatteryUID string  `json:"battery_uid,omitempty"`
 	TechType   int     `json:"tech_type,omitempty"`
 	Charge     float64 `json:"charge,omitempty"`
+	Cell       string  `json:"cell,omitempty"`
 }
 
 type dirtyEnergySlot struct {
@@ -55,11 +57,16 @@ func loadPersistedEnergy(snapshot worlddelta.Snapshot, state *persistentWorldSta
 			return fmt.Errorf("decode energy slot: invalid identity")
 		}
 		state.energy[energyKey(slot.OwnerUID, slot.Index)] = slot
+		if cell, ok := worldspatial.ParseCellKey(slot.Cell); ok {
+			state.energyCells[energyKey(slot.OwnerUID, slot.Index)] = cell
+		}
 	}
 	return nil
 }
 
-func (p *worldPersistence) observeEnergySnapshot(worldID string, msg proto.Message) {
+func (p *worldPersistence) observeEnergySnapshot(
+	worldID string, senderPlayerID int, msg proto.Message,
+) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state := p.active[worldID]
@@ -70,13 +77,21 @@ func (p *worldPersistence) observeEnergySnapshot(worldID string, msg proto.Messa
 	if !ok {
 		return
 	}
+	key := energyKey(slot.OwnerUID, slot.Index)
+	if cell, known := state.energyCells[key]; known {
+		slot.Cell = cell.String()
+	} else if position, positioned := state.positions[senderPlayerID]; positioned {
+		cell := worldspatial.CellOf(position)
+		state.energyCells[key] = cell
+		slot.Cell = cell.String()
+	}
 	generation := msg.Arg(0)
 	assembly := state.energySyncs[generation]
 	if assembly == nil {
 		assembly = &energySnapshotAssembly{Slots: make(map[string]persistedEnergySlot)}
 		state.energySyncs[generation] = assembly
 	}
-	assembly.Slots[energyKey(slot.OwnerUID, slot.Index)] = slot
+	assembly.Slots[key] = slot
 }
 
 func (p *worldPersistence) completeEnergySnapshot(
@@ -103,7 +118,9 @@ func (p *worldPersistence) completeEnergySnapshot(
 		if !ok {
 			continue
 		}
-		if err := p.applyEnergyLocked(worldID, state, actorID, mutation.Msg); err != nil {
+		if err := p.applyEnergyLocked(
+			worldID, state, actorID, mutation.Client.PlayerID, mutation.Msg,
+		); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -137,7 +154,9 @@ func (p *worldPersistence) applyBufferedEnergyMutations(
 		if !ok {
 			continue
 		}
-		if err := p.applyEnergyLocked(worldID, state, actor, mutation.Msg); err != nil {
+		if err := p.applyEnergyLocked(
+			worldID, state, actor, mutation.Client.PlayerID, mutation.Msg,
+		); err != nil {
 			log.Printf("[世界] 暂存电池增量写入失败 %s: %v", worldID, err)
 			// Keep draining so one bad slot cannot block unrelated battery state.
 			continue
@@ -146,7 +165,7 @@ func (p *worldPersistence) applyBufferedEnergyMutations(
 }
 
 func (p *worldPersistence) applyEnergy(
-	worldID string, actor identity.ID, msg proto.Message,
+	worldID string, actor identity.ID, playerID int, msg proto.Message,
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -154,11 +173,12 @@ func (p *worldPersistence) applyEnergy(
 	if state == nil {
 		return nil
 	}
-	return p.applyEnergyLocked(worldID, state, actor, msg)
+	return p.applyEnergyLocked(worldID, state, actor, playerID, msg)
 }
 
 func (p *worldPersistence) applyEnergyLocked(
-	worldID string, state *persistentWorldState, actor identity.ID, msg proto.Message,
+	worldID string, state *persistentWorldState, actor identity.ID,
+	playerID int, msg proto.Message,
 ) error {
 	var slot persistedEnergySlot
 	switch msg.Type {
@@ -186,6 +206,14 @@ func (p *worldPersistence) applyEnergyLocked(
 	}
 	key := energyKey(slot.OwnerUID, slot.Index)
 	previous, existed := state.energy[key]
+	if existed && previous.Cell != "" {
+		slot.Cell = previous.Cell
+	}
+	if slot.Cell == "" {
+		if position, positioned := state.positions[playerID]; positioned {
+			slot.Cell = worldspatial.CellOf(position).String()
+		}
+	}
 	sameBattery := existed && previous.Exists == slot.Exists &&
 		previous.BatteryUID == slot.BatteryUID && previous.TechType == slot.TechType
 	if slot.Exists && sameBattery {
@@ -252,6 +280,9 @@ func (p *worldPersistence) persistEnergySlotsLocked(
 		state.nextMutation++
 		for _, key := range keys[start:end] {
 			state.energy[key] = slots[key]
+			if cell, ok := worldspatial.ParseCellKey(slots[key].Cell); ok {
+				state.energyCells[key] = cell
+			}
 			state.energyWroteAt[key] = time.Now()
 			delete(state.energyDirty, key)
 		}
@@ -278,16 +309,24 @@ func parseEnergySnapshot(msg proto.Message) (persistedEnergySlot, bool) {
 }
 
 func sendRestoreEnergy(c *hub.Client, worldID string, revision uint64, payload json.RawMessage) {
+	if message := buildRestoreEnergy(worldID, revision, payload); message != nil {
+		c.SendMessage(message)
+	}
+}
+
+func buildRestoreEnergy(
+	worldID string, revision uint64, payload json.RawMessage,
+) []byte {
 	var slot persistedEnergySlot
 	if json.Unmarshal(payload, &slot) != nil || slot.OwnerUID == "" || slot.Index < 0 {
-		return
+		return nil
 	}
 	exists := "0"
 	if slot.Exists {
 		exists = "1"
 	}
-	c.SendMessage(proto.Build(proto.TypeWorldRestoreEnergy,
+	return proto.Build(proto.TypeWorldRestoreEnergy,
 		worldID, strconv.FormatUint(revision, 10), slot.OwnerUID,
 		strconv.Itoa(slot.Index), exists, slot.BatteryUID,
-		strconv.Itoa(slot.TechType), strconv.FormatFloat(slot.Charge, 'g', -1, 64)))
+		strconv.Itoa(slot.TechType), strconv.FormatFloat(slot.Charge, 'g', -1, 64))
 }

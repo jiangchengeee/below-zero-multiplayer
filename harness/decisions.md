@@ -109,8 +109,14 @@ ANIM 节流也 0.033s。
 背景：真实流式世界需要按距离裁剪，但当前容器和电池协议没有稳定世界坐标；直接把所有恢复做“假空间化”会漏发。
 决定：`worldspatial` 用 64m 固定 cell、3×3×3 邻域，位置只存在 Session 内存。BASE/GHOST 自带坐标，先进入索引：restore 按玩家当前 cell 过滤，跨 cell 补完整实体，live 更新/删除按兴趣路由。容器和电池继续全局恢复，等待客户端可靠上报容器/电池位置后再迁入。
 后果：当前只能证明“不同距离的基地/半成品不会互相污染”，还不能宣称容器级 Nitrox 空间同步完成。粗 cell 没有离开 despawn，垂直方向也按三维邻域；后续需要按游戏 streaming cell 粒度校准。
+状态：容器/电池部分由 D-26 推进；BASE/GHOST 与 64m 基础规则仍有效。
 
 **D-25 协调者交接是带 epoch 的持久状态机，不是换一个 socket**
 背景：仅把 room.HostID 改成另一个 playerId 会让 manifest 仍归旧 identity，旧 epoch/旧动作和新 coordinator 同时自称有效。
 决定：离开的 ACTIVE coordinator 优先选已连接且为 World member 的后继；`worldPersistence.handoff` 先 checkpoint 并递增 Session epoch，`worldmanager` 原子改 coordinator identity，`room.TransferHost` 改 live 广播权威，最后向全员广播 `WORLD_COORDINATOR`。新协调者立即发布容器/电池/runtime 基线。无后继则冻结。
 后果：显式关闭与 legacy dissolve 必须绕过 handoff；旧客户端即使还开着也不能继续写（c.Room 已清空、server IsHost/identity 均拒绝）。真实 Unity 客户端在收到通知后要停止旧 authority 并由新 owner 发布基线，仍需双游戏验证。
+
+**D-26 容器/电池先按 author cell 索引，精确实体坐标作为下一协议升级**
+背景：D-24 时容器和电池没有位置字段；直接空格子会漏恢复，等完整新协议又阻塞空间路由验证。
+决定：snapshot/mutation 落盘时，若实体 cell 未知，记录发布者/修改者当前粗 cell；cell 存进 materialized payload 支持重启。实体之后保持该 cell。未知 cell 保守全局发送。mutation 仍 sender echo，source/destination 分开路由（R-32）。
+后果：这是保守近似，不是最终精度：host 发布一批流式加载对象时可能把 64m 邻域内多个对象记到 host cell；若加载半径超过 3×3×3，可能误过滤，需后续 `ENTITY_CELL` 精确上报并实测半径。当前 E2E 明确把 far object 在 far cell 发布，只证明机制闭环。

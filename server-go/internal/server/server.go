@@ -714,9 +714,9 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 			return
 		}
 		if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-			s.worldPersistence.observeContainerSnapshot(c.Room.ID, msg)
+			s.worldPersistence.observeContainerSnapshot(c.Room.ID, c.PlayerID, msg)
 		}
-		c.Room.Broadcast(out, 0)
+		s.broadcastContainer(c.Room, msg.Arg(0), c.PlayerID, out)
 		return
 	}
 
@@ -761,7 +761,9 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 			s.worldError(c, "sync", "identity_required")
 			return
 		}
-		if err := s.worldPersistence.applyContainerMutation(c.Room.ID, actor, msg); err != nil {
+		if err := s.worldPersistence.applyContainerMutation(
+			c.Room.ID, actor, c.PlayerID, msg,
+		); err != nil {
 			log.Printf("[世界] 容器增量写入失败 room=%s: %v", c.Room.ID, err)
 			if errors.Is(err, worldlease.ErrNoLease) || errors.Is(err, worldlease.ErrBusy) {
 				c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
@@ -776,7 +778,7 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 	// Include the sender: these are ordered state transitions, not merely
 	// notifications. Replaying our own transition is idempotent and lets every
 	// client converge when two players move the same item concurrently.
-	c.Room.Broadcast(out, 0)
+	s.broadcastContainer(c.Room, msg.Arg(1), c.PlayerID, out)
 	log.Printf("[容器] %s/%s → 房间 %s", c.Name, msg.Type, c.Room.ID)
 }
 
@@ -815,14 +817,20 @@ func (s *Server) handleContSyncEnd(c *hub.Client, msg proto.Message) {
 	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
 		if actor, ok := persistentIdentity(c); ok {
 			if err := s.worldPersistence.completeContainerSnapshot(
-				c.Room.ID, actor, state.generation, state.worldMutations,
+				c.Room.ID, actor, c.PlayerID, state.generation, state.worldMutations,
 			); err != nil {
 				log.Printf("[世界] 容器快照写入失败 room=%s: %v", c.Room.ID, err)
 			}
 		}
 	}
-	for _, buffered := range state.buffered {
-		c.Room.Broadcast(buffered, 0)
+	for index, buffered := range state.buffered {
+		if index < len(state.worldMutations) {
+			mutation := state.worldMutations[index]
+			s.broadcastContainer(c.Room, mutation.Msg.Arg(1),
+				mutation.Client.PlayerID, buffered)
+		} else {
+			c.Room.Broadcast(buffered, 0)
+		}
 	}
 	log.Printf("[容器] %s 结束快照 %s，放行 %d 条增量",
 		c.Name, state.generation, len(state.buffered))
@@ -833,8 +841,14 @@ func (s *Server) flushContainerSync(r *room.Room, state *containerSyncState) {
 		s.worldPersistence.applyBufferedContainerMutations(r.ID, state.worldMutations)
 		s.worldPersistence.discardContainerSnapshot(r.ID, state.generation)
 	}
-	for _, buffered := range state.buffered {
-		r.Broadcast(buffered, 0)
+	for index, buffered := range state.buffered {
+		if index < len(state.worldMutations) {
+			mutation := state.worldMutations[index]
+			s.broadcastContainer(r, mutation.Msg.Arg(1),
+				mutation.Client.PlayerID, buffered)
+		} else {
+			r.Broadcast(buffered, 0)
+		}
 	}
 	delete(s.containerSyncs, r.ID)
 }
@@ -864,9 +878,10 @@ func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
 			return
 		}
 		if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-			s.worldPersistence.observeEnergySnapshot(c.Room.ID, msg)
+			s.worldPersistence.observeEnergySnapshot(c.Room.ID, c.PlayerID, msg)
 		}
-		c.Room.Broadcast(out, 0)
+		index, _ := msg.IntArg(2)
+		s.broadcastEnergy(c.Room, msg.Arg(1), index, c.PlayerID, out)
 		return
 	}
 
@@ -890,14 +905,17 @@ func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
 			s.worldError(c, "sync", "identity_required")
 			return
 		}
-		if err := s.worldPersistence.applyEnergy(c.Room.ID, actor, msg); err != nil {
+		if err := s.worldPersistence.applyEnergy(
+			c.Room.ID, actor, c.PlayerID, msg,
+		); err != nil {
 			log.Printf("[世界] 电池增量写入失败 room=%s: %v", c.Room.ID, err)
 			s.worldError(c, "sync", "state_write_failed")
 			return
 		}
 	}
 
-	c.Room.Broadcast(out, 0)
+	index, _ := msg.IntArg(1)
+	s.broadcastEnergy(c.Room, msg.Arg(0), index, c.PlayerID, out)
 	log.Printf("[电池] %s/%s → 房间 %s", c.Name, msg.Type, c.Room.ID)
 }
 
@@ -937,8 +955,15 @@ func (s *Server) handleEnergySyncEnd(c *hub.Client, msg proto.Message) {
 			}
 		}
 	}
-	for _, buffered := range state.buffered {
-		c.Room.Broadcast(buffered, 0)
+	for index, buffered := range state.buffered {
+		if index < len(state.energyMutations) {
+			mutation := state.energyMutations[index]
+			slotIndex, _ := mutation.Msg.IntArg(1)
+			s.broadcastEnergy(c.Room, mutation.Msg.Arg(0),
+				slotIndex, mutation.Client.PlayerID, buffered)
+		} else {
+			c.Room.Broadcast(buffered, 0)
+		}
 	}
 	log.Printf("[电池] %s 结束快照 %s，放行 %d 条增量",
 		c.Name, state.generation, len(state.buffered))
@@ -949,8 +974,15 @@ func (s *Server) flushEnergySync(r *room.Room, state *containerSyncState) {
 		s.worldPersistence.applyBufferedEnergyMutations(r.ID, state.energyMutations)
 		s.worldPersistence.discardEnergySnapshot(r.ID, state.generation)
 	}
-	for _, buffered := range state.buffered {
-		r.Broadcast(buffered, 0)
+	for index, buffered := range state.buffered {
+		if index < len(state.energyMutations) {
+			mutation := state.energyMutations[index]
+			slotIndex, _ := mutation.Msg.IntArg(1)
+			s.broadcastEnergy(r, mutation.Msg.Arg(0),
+				slotIndex, mutation.Client.PlayerID, buffered)
+		} else {
+			r.Broadcast(buffered, 0)
+		}
 	}
 	delete(s.energySyncs, r.ID)
 }
@@ -1678,7 +1710,7 @@ func (s *Server) handleBase(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeBase, args...)
-	s.broadcastArtifact(c.Room, "base:"+msg.Arg(0), out, c.PlayerID)
+	s.broadcastArtifact(c.Room, "base:"+msg.Arg(0), true, out, c.PlayerID)
 }
 
 // handleBaseGone：基地被拆空删掉了。同房间转发。
@@ -1701,7 +1733,7 @@ func (s *Server) handleBaseGone(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeBaseGone, args...)
-	s.broadcastArtifact(c.Room, "base:"+msg.Arg(0), out, c.PlayerID)
+	s.broadcastArtifact(c.Room, "base:"+msg.Arg(0), false, out, c.PlayerID)
 }
 
 // handleBuilding：“正在建造”心跳。C→S 无参数 → 转发 S→C: BUILDING <playerId>。
@@ -1734,7 +1766,7 @@ func (s *Server) handleGhost(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeGhost, args...)
-	s.broadcastArtifact(c.Room, "ghost:"+msg.Arg(0), out, c.PlayerID)
+	s.broadcastArtifact(c.Room, "ghost:"+msg.Arg(0), true, out, c.PlayerID)
 }
 
 // handleGhostGone：半成品没了（造完/拆掉）。同房间转发。
@@ -1757,7 +1789,7 @@ func (s *Server) handleGhostGone(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeGhostGone, args...)
-	s.broadcastArtifact(c.Room, "ghost:"+msg.Arg(0), out, c.PlayerID)
+	s.broadcastArtifact(c.Room, "ghost:"+msg.Arg(0), false, out, c.PlayerID)
 }
 
 // handleHand：手持道具 TechType 的同步，同房间转发。

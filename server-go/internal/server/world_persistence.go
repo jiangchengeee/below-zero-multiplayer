@@ -41,6 +41,8 @@ type persistentWorldState struct {
 	energyWroteAt  map[string]time.Time
 	artifacts      map[string]persistedBase
 	artifactCells  map[string]worldspatial.CellKey
+	containerCells map[string]worldspatial.CellKey
+	energyCells    map[string]worldspatial.CellKey
 	positions      map[int]worldspatial.Position
 	playerCells    map[int]worldspatial.CellKey
 	interests      map[int]map[string]bool
@@ -55,6 +57,7 @@ type persistedContainerItem struct {
 
 type persistedContainer struct {
 	Items []persistedContainerItem `json:"items"`
+	Cell  string                   `json:"cell,omitempty"`
 }
 
 type persistedRuntimeValue struct {
@@ -121,6 +124,8 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		energyWroteAt:  make(map[string]time.Time),
 		artifacts:      make(map[string]persistedBase),
 		artifactCells:  make(map[string]worldspatial.CellKey),
+		containerCells: make(map[string]worldspatial.CellKey),
+		energyCells:    make(map[string]worldspatial.CellKey),
 		positions:      make(map[int]worldspatial.Position),
 		playerCells:    make(map[int]worldspatial.CellKey),
 		interests:      make(map[int]map[string]bool),
@@ -140,6 +145,9 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 				items[item.ItemUID] = item
 			}
 			state.containers[uid] = items
+			if cell, ok := worldspatial.ParseCellKey(container.Cell); ok {
+				state.containerCells[uid] = cell
+			}
 		case "base.snapshot", "base.removed", "ghost.snapshot", "ghost.removed":
 			var artifact persistedBase
 			if err := json.Unmarshal(value.Payload, &artifact); err != nil {
@@ -257,7 +265,7 @@ func (p *worldPersistence) applyRuntime(
 }
 
 func (p *worldPersistence) observeContainerSnapshot(
-	worldID string, msg proto.Message,
+	worldID string, senderPlayerID int, msg proto.Message,
 ) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -274,6 +282,11 @@ func (p *worldPersistence) observeContainerSnapshot(
 		state.containerSyncs[generation] = assembly
 	}
 	containerUID := msg.Arg(0)
+	if _, indexed := state.containerCells[containerUID]; !indexed {
+		if senderPosition, positioned := state.positions[senderPlayerID]; positioned {
+			state.containerCells[containerUID] = worldspatial.CellOf(senderPosition)
+		}
+	}
 	chunks := assembly.Containers[containerUID]
 	if chunks == nil {
 		count, _ := msg.IntArg(3)
@@ -305,7 +318,7 @@ func (p *worldPersistence) observeContainerSnapshot(
 // completeContainerSnapshot writes the assembled host baseline and then any
 // buffered live mutations in the same order clients observed them.
 func (p *worldPersistence) completeContainerSnapshot(
-	worldID string, actor identity.ID, generation string,
+	worldID string, actor identity.ID, senderPlayerID int, generation string,
 	buffered []bufferedContainerMutation,
 ) error {
 	p.mu.Lock()
@@ -318,7 +331,9 @@ func (p *worldPersistence) completeContainerSnapshot(
 	delete(state.containerSyncs, generation)
 	var firstErr error
 	if assembly != nil {
-		firstErr = p.applySnapshotLocked(worldID, state, actor, generation, assembly)
+		firstErr = p.applySnapshotLocked(
+			worldID, state, actor, senderPlayerID, generation, assembly,
+		)
 	}
 	for _, mutation := range buffered {
 		if mutation.Client == nil {
@@ -329,7 +344,7 @@ func (p *worldPersistence) completeContainerSnapshot(
 			continue
 		}
 		if err := p.applyContainerMutationLocked(
-			worldID, state, actorID, mutation.Msg, false,
+			worldID, state, actorID, mutation.Client.PlayerID, mutation.Msg, false,
 		); err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -366,7 +381,7 @@ func (p *worldPersistence) applyBufferedContainerMutations(
 			continue
 		}
 		if err := p.applyContainerMutationLocked(
-			worldID, state, actor, mutation.Msg, false,
+			worldID, state, actor, mutation.Client.PlayerID, mutation.Msg, false,
 		); err != nil {
 			log.Printf("[世界] 容器增量写入失败 %s: %v", worldID, err)
 		}
@@ -374,7 +389,7 @@ func (p *worldPersistence) applyBufferedContainerMutations(
 }
 
 func (p *worldPersistence) applyContainerMutation(
-	worldID string, actor identity.ID, msg proto.Message,
+	worldID string, actor identity.ID, playerID int, msg proto.Message,
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -382,7 +397,7 @@ func (p *worldPersistence) applyContainerMutation(
 	if state == nil {
 		return nil
 	}
-	return p.applyContainerMutationLocked(worldID, state, actor, msg, true)
+	return p.applyContainerMutationLocked(worldID, state, actor, playerID, msg, true)
 }
 
 func (p *worldPersistence) authorizeContainerMutation(
@@ -427,7 +442,7 @@ func (p *worldPersistence) authorizeContainerMutationLocked(
 }
 
 func (p *worldPersistence) applySnapshotLocked(
-	worldID string, state *persistentWorldState, actor identity.ID,
+	worldID string, state *persistentWorldState, actor identity.ID, senderPlayerID int,
 	generation string, assembly *containerSnapshotAssembly,
 ) error {
 	changes := make([]worlddelta.Change, 0, len(assembly.Containers))
@@ -443,7 +458,15 @@ func (p *worldPersistence) applySnapshotLocked(
 				items[item.ItemUID] = item
 			}
 		}
-		changes = append(changes, containerChange(uid, items))
+		cell, known := state.containerCells[uid]
+		if !known {
+			if senderCell, positioned := state.positions[senderPlayerID]; positioned {
+				cell = worldspatial.CellOf(senderCell)
+				state.containerCells[uid] = cell
+				known = true
+			}
+		}
+		changes = append(changes, containerChange(uid, items, cell, known))
 		next[uid] = items
 	}
 	if len(changes) == 0 {
@@ -473,7 +496,7 @@ func (p *worldPersistence) applySnapshotLocked(
 }
 
 func (p *worldPersistence) applyContainerMutationLocked(
-	worldID string, state *persistentWorldState, actor identity.ID,
+	worldID string, state *persistentWorldState, actor identity.ID, playerID int,
 	msg proto.Message, checkLease bool,
 ) error {
 	itemUID := msg.Arg(0)
@@ -527,7 +550,15 @@ func (p *worldPersistence) applyContainerMutationLocked(
 	}
 	changes := make([]worlddelta.Change, 0, len(affected))
 	for uid := range affected {
-		changes = append(changes, containerChange(uid, next[uid]))
+		cell, known := state.containerCells[uid]
+		if !known {
+			if authorPosition, positioned := state.positions[playerID]; positioned {
+				cell = worldspatial.CellOf(authorPosition)
+				state.containerCells[uid] = cell
+				known = true
+			}
+		}
+		changes = append(changes, containerChange(uid, next[uid], cell, known))
 	}
 	result, err := state.store.Apply(
 		state.nextActionID("container"), actor, state.epoch, changes,
@@ -555,13 +586,20 @@ func cloneContainers(
 	return result
 }
 
-func containerChange(uid string, items map[string]persistedContainerItem) worlddelta.Change {
+func containerChange(
+	uid string, items map[string]persistedContainerItem,
+	cell worldspatial.CellKey, hasCell bool,
+) worlddelta.Change {
 	sorted := make([]persistedContainerItem, 0, len(items))
 	for _, item := range items {
 		sorted = append(sorted, item)
 	}
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ItemUID < sorted[j].ItemUID })
-	payload, _ := json.Marshal(persistedContainer{Items: sorted})
+	container := persistedContainer{Items: sorted}
+	if hasCell {
+		container.Cell = cell.String()
+	}
+	payload, _ := json.Marshal(container)
 	return worlddelta.Change{
 		Entity:  "container:" + uid,
 		Kind:    "container.snapshot",
@@ -585,21 +623,40 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 	p.mu.Unlock()
 
 	entities := make([]string, 0, len(snapshot.Entities))
+	deliveredInterest := make(map[string]bool)
 	for entity := range snapshot.Entities {
 		value := snapshot.Entities[entity]
 		if hasPosition && artifactOutsideInterest(entity, value, observer) {
 			continue
 		}
+		if hasPosition && strings.HasPrefix(entity, "container:") &&
+			value.Kind == "container.snapshot" {
+			var container persistedContainer
+			if json.Unmarshal(value.Payload, &container) == nil {
+				if cell, indexed := worldspatial.ParseCellKey(container.Cell); indexed &&
+					!worldspatial.Near(observer, cell, worldspatial.DefaultRadius) {
+					continue
+				}
+			}
+		}
+		if hasPosition && value.Kind == "energy.slot" {
+			var slot persistedEnergySlot
+			if json.Unmarshal(value.Payload, &slot) == nil && slot.Exists {
+				if cell, indexed := worldspatial.ParseCellKey(slot.Cell); indexed &&
+					!worldspatial.Near(observer, cell, worldspatial.DefaultRadius) {
+					continue
+				}
+			}
+		}
 		entities = append(entities, entity)
 	}
 	sort.Strings(entities)
-	deliveredArtifacts := make(map[string]bool)
 	c.SendMessage(proto.Build(proto.TypeWorldRestoreBegin, worldID,
 		strconv.FormatUint(snapshot.Revision, 10), strconv.Itoa(len(entities))))
 	for _, entity := range entities {
 		value := snapshot.Entities[entity]
 		if value.Kind == "base.snapshot" || value.Kind == "ghost.snapshot" {
-			deliveredArtifacts[entity] = true
+			deliveredInterest[entity] = true
 		}
 		switch {
 		case strings.HasPrefix(entity, "container:") && value.Kind == "container.snapshot":
@@ -607,6 +664,7 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 			if json.Unmarshal(value.Payload, &container) != nil {
 				continue
 			}
+			deliveredInterest[entity] = true
 			sendRestoreContainer(c, worldID, snapshot.Revision,
 				strings.TrimPrefix(entity, "container:"), container.Items)
 		case strings.HasPrefix(entity, "runtime:") && strings.HasPrefix(value.Kind, "world."):
@@ -627,6 +685,7 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 			c.SendMessage(proto.Build(proto.TypeWorldRestoreSet, worldID,
 				strconv.FormatUint(snapshot.Revision, 10), domain, key, exists, runtime.Value))
 		case value.Kind == "energy.slot":
+			deliveredInterest[entity] = true
 			sendRestoreEnergy(c, worldID, snapshot.Revision, value.Payload)
 		case value.Kind == "base.snapshot" || value.Kind == "base.removed":
 			sendRestoreBase(c, worldID, snapshot.Revision, value.Payload)
@@ -639,7 +698,7 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 	p.mu.Lock()
 	if current := p.active[worldID]; current != nil {
 		current.restored[c.PlayerID] = true
-		current.interests[c.PlayerID] = deliveredArtifacts
+		current.interests[c.PlayerID] = deliveredInterest
 	}
 	p.mu.Unlock()
 }
@@ -648,10 +707,21 @@ func sendRestoreContainer(
 	c *hub.Client, worldID string, revision uint64, uid string,
 	items []persistedContainerItem,
 ) {
+	for _, message := range buildRestoreContainerMessages(
+		worldID, revision, uid, items,
+	) {
+		c.SendMessage(message)
+	}
+}
+
+func buildRestoreContainerMessages(
+	worldID string, revision uint64, uid string, items []persistedContainerItem,
+) [][]byte {
 	count := (len(items) + restoreChunkItems - 1) / restoreChunkItems
 	if count == 0 {
 		count = 1
 	}
+	messages := make([][]byte, 0, count)
 	for index := 0; index < count; index++ {
 		args := []string{
 			worldID,
@@ -668,6 +738,7 @@ func sendRestoreContainer(
 		for _, item := range items[from:to] {
 			args = append(args, item.ItemUID, strconv.Itoa(item.TechType), item.Slot)
 		}
-		c.SendMessage(proto.Build(proto.TypeWorldRestoreCont, args...))
+		messages = append(messages, proto.Build(proto.TypeWorldRestoreCont, args...))
 	}
+	return messages
 }
