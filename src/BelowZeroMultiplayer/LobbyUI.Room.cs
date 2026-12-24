@@ -458,11 +458,6 @@ namespace BelowZeroMultiplayer
                 {
                     sb.Append(Loc.T("  (我)", "  (you)"));
                 }
-                string vt = Plugin.VitalsText(kv.Key);
-                if (vt.Length > 0)
-                {
-                    sb.Append("   ").Append(vt);
-                }
                 sb.Append('\n');
             }
             _roomMembersText.text = sb.ToString();

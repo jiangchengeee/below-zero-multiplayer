@@ -155,6 +155,8 @@ namespace BelowZeroMultiplayer
         {
             public GameObject Go;                                        // 克隆的玩家模型
             public Animator Animator;                                    // 它身上的动画器
+            public RemoteVitalsHud Vitals;                               // 头顶的血/氧/食/水 圆环（仿 Nitrox）
+            public bool VitalsTried;
             public FullBodyBipedIK IK;                                   // 只用来做驾驶座“双手扶舵”的 IK
             public Vector3 LastPos;                                      // 上一帧位置（算速度用）
             public double LastTime;
@@ -620,6 +622,21 @@ namespace BelowZeroMultiplayer
                 + "  Food " + Mathf.RoundToInt(food) + "  Water " + Mathf.RoundToInt(water);
         }
 
+        private void UpdateRemoteVitalsHuds()
+        {
+            if (_remotePlayers.Count == 0) return;
+            foreach (KeyValuePair<int, RemotePlayer> kv in _remotePlayers)
+            {
+                RemotePlayer rp = kv.Value;
+                if (rp == null || rp.Vitals == null) continue;
+                PlayerVitals v;
+                if (_remoteVitals.TryGetValue(kv.Key, out v) && Time.unscaledTime - v.At <= 5f)
+                {
+                    rp.Vitals.SetValues(v.Health, v.MaxHealth, v.Oxygen, v.MaxOxygen, v.Food, v.Water);
+                }
+            }
+        }
+
         // ---------------- 海蛟号“车里有人”状态（车厢拼接/分离/引导 的操作锁） ----------------
         //
         // 海蛟号是按车厢拼起来的：引导一节车厢（坐到它的驾驶位）会把它和前面断开，
@@ -627,6 +644,7 @@ namespace BelowZeroMultiplayer
         // → 每个客户端每秒广播一次“我在哪节车厢里”（uid 或 "-"），
         //   其它人要做拼接/分离/引导之前，先看这列海蛟号里有没有别人。
 
+        private float _seatruckLockAfter;
         private readonly Dictionary<int, string> _remoteTruckIn = new Dictionary<int, string>();
         private readonly Dictionary<int, float> _remoteTruckInAt = new Dictionary<int, float>();
         private float _truckInSendAt;
@@ -700,6 +718,10 @@ namespace BelowZeroMultiplayer
         {
             Plugin inst = _instance;
             if (inst == null) return true;
+            // 刚切场景 / 还在读档（加载页面）：游戏自己在恢复 SeaTruckConnection；
+            // 这时别拦，也不要弹提示（之前玩家2在加载页面就弹了“还有人在海蛟号里”）
+            if (Time.unscaledTime < inst._seatruckLockAfter) return true;
+            if (Player.main == null) return true;
             if (!inst.IsRemoteInTruckChain(seg)) return true;
             if (Time.unscaledTime - _lastTruckOpWarn > 1f)
             {
@@ -924,6 +946,7 @@ namespace BelowZeroMultiplayer
             SendVehicleState();
             PollTruckInside();
             PollPlayerVitals();
+            UpdateRemoteVitalsHuds();
             PollBaseSync();
 
             string trig;
@@ -1095,6 +1118,12 @@ namespace BelowZeroMultiplayer
                         if (rp.IK != null)
                         {
                             rp.IK.enabled = false;
+                        }
+
+                        if (!rp.VitalsTried)
+                        {
+                            rp.VitalsTried = true;
+                            rp.Vitals = RemoteVitalsHud.Create(rp.Go.transform);
                         }
 
                         if (rp.Animator != null)
@@ -1359,6 +1388,7 @@ namespace BelowZeroMultiplayer
             _entCacheTimer = 0f;
             _entTracks.Clear();
             _remoteTruckIn.Clear();
+            _seatruckLockAfter = Time.unscaledTime + 8f;   // 切场景/读档的 8 秒内不拦（游戏在恢复连接）
             _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
             // 切场景后 10 秒内看到的基地当作“读档自带的”（只记录不发）；
