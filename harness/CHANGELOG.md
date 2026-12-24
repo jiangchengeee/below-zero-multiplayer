@@ -47,3 +47,7 @@
 - 2026-12-24 深夜 · commit `a4ca26d` 部署：
   - `8.148.11.139` 切换为持久模式，`-world-root /srv/bzm/worlds`，备份 stamp `20261224-233458`
   - 新增 R-35、D-30；commands/open-questions 更新为云端已部署
+- 2026-12-24 深夜 · commit `3865c27` 之后：真实新游戏 World
+  - 修复新游戏不落槽：进入游戏后调用原生 IngameMenu.SaveGameAsync，实测生成 213KB/7 文件
+  - `persistent-newgame` 三阶段自动测试退出码 0；host time=0|30、guest 加入、restart+reopen 通过
+  - 新增 P-73/P-74、R-36、D-31

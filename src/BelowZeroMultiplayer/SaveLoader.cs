@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Reflection;
 using UnityEngine;
@@ -55,6 +56,32 @@ namespace BelowZeroMultiplayer
             catch (Exception e)
             {
                 Plugin.Log.LogWarning("BZM: 开新游戏失败: " + e.Message);
+                return false;
+            }
+        }
+
+        /// <summary>Run the same save coroutine as the in-game Save button.</summary>
+        public static bool SaveCurrentGame()
+        {
+            try
+            {
+                if (Player.main == null || WaitScreen.IsWaiting || IngameMenu.main == null)
+                    return false;
+                MethodInfo method = typeof(IngameMenu).GetMethod("SaveGameAsync",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (method == null)
+                {
+                    Plugin.Log.LogWarning("BZM: 找不到 IngameMenu.SaveGameAsync");
+                    return false;
+                }
+                IEnumerator routine = method.Invoke(IngameMenu.main, null) as IEnumerator;
+                if (routine == null) return false;
+                UWE.CoroutineHost.StartCoroutine(routine);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM: 触发新游戏首次保存失败: " + e.Message);
                 return false;
             }
         }

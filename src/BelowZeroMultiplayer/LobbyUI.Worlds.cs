@@ -44,6 +44,8 @@ namespace BelowZeroMultiplayer
         private string _newGameCandidateSlot;
         private float _newGameCandidateSince;
         private float _newGameScanAt;
+        private float _newGameSaveAt;
+        private bool _newGameSaveRequested;
         private HashSet<string> _newGameBaseline;
         private byte[] _worldUploadBlob;
         private int _worldUploadNext;
@@ -95,6 +97,18 @@ namespace BelowZeroMultiplayer
         {
             if (Sender == null || string.IsNullOrEmpty(name)
                 || string.IsNullOrEmpty(slot)) return false;
+            return CreateWorldForTestInternal(name, maxPlayers, slot);
+        }
+
+        public bool CreateNewGameWorldForTest(string name, int maxPlayers)
+        {
+            if (Sender == null || string.IsNullOrEmpty(name)) return false;
+            return CreateWorldForTestInternal(name, maxPlayers, null);
+        }
+
+        private bool CreateWorldForTestInternal(
+            string name, int maxPlayers, string slot)
+        {
             _lastCreatedWorldID = null;
             _worldPreparedForTest = false;
             _pendingWorldImportSlot = slot;
@@ -582,6 +596,8 @@ namespace BelowZeroMultiplayer
             _newGameBaseline = new HashSet<string>(SaveFiles.ListSlots());
             _newGameCandidateSlot = null;
             _newGameScanAt = 0f;
+            _newGameSaveRequested = false;
+            _newGameSaveAt = 0f;
             SetOpen(false);
             SaveLoader.StartNewGame();
         }
@@ -610,6 +626,19 @@ namespace BelowZeroMultiplayer
             if (candidate == null)
             {
                 _newGameCandidateSlot = null;
+                if (!_newGameSaveRequested && Player.main != null
+                    && !WaitScreen.IsWaiting)
+                {
+                    if (_newGameSaveAt == 0f) _newGameSaveAt = now + 2f;
+                    else if (now >= _newGameSaveAt)
+                    {
+                        Plugin.Log.LogInfo("BZM: 新游戏已进入世界，触发首次保存");
+                        if (SaveLoader.SaveCurrentGame())
+                            _newGameSaveRequested = true;
+                        else
+                            _newGameSaveAt = now + 2f;
+                    }
+                }
                 return;
             }
             if (candidate != _newGameCandidateSlot)
@@ -624,6 +653,8 @@ namespace BelowZeroMultiplayer
 
             string slot = _newGameCandidateSlot;
             _newGameCandidateSlot = null;
+            _newGameSaveRequested = false;
+            _newGameSaveAt = 0f;
             _pendingWorldImportID = _pendingNewGameWorldID;
             _pendingWorldImportSlot = slot;
             StartWorldUpload(slot);

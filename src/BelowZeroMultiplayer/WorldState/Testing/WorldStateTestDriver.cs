@@ -150,7 +150,7 @@ namespace BelowZeroMultiplayer.WorldState
             // Awake 比主菜单早得多。等 uGUI_MainMenu.main 真正创建后再建房，
             // 否则 ROOM_CREATED 会立即调用 SaveLoader.Load，但此时没有菜单可加载。
             if (_plugin.NetworkPlayerId == 0 || !_plugin.IsMainMenuReadyForTest) return;
-            if (_scenario == "persistent-world")
+            if (IsPersistentScenario)
             {
                 if (_role == "host") Advance(Phase.WorldCreate);
                 else if (_role == "guest") Advance(Phase.WorldJoin);
@@ -165,18 +165,29 @@ namespace BelowZeroMultiplayer.WorldState
         {
             if (!_createSent)
             {
-                _createSent = _ui.CreateWorldForTest(_roomName, 4, _saveSlot);
+                _createSent = _scenario == "persistent-newgame"
+                    ? _ui.CreateNewGameWorldForTest(_roomName, 4)
+                    : _ui.CreateWorldForTest(_roomName, 4, _saveSlot);
                 if (!_createSent) Fail("无法发送 WORLD_CREATE");
                 return;
             }
             string worldID = _ui.LastCreatedWorldID;
             if (string.IsNullOrEmpty(worldID) || !_ui.IsWorldPreparedForTest) return;
             _worldID = worldID;
-            _openSent = _ui.OpenWorldForTest(worldID);
-            if (!_openSent)
+            if (_scenario == "persistent-newgame")
             {
-                Fail("无法发送 WORLD_OPEN");
-                return;
+                // LobbyUI adopts the current new game and sends WORLD_OPEN
+                // itself as soon as its first save finishes uploading.
+                _openSent = true;
+            }
+            else
+            {
+                _openSent = _ui.OpenWorldForTest(worldID);
+                if (!_openSent)
+                {
+                    Fail("无法发送 WORLD_OPEN");
+                    return;
+                }
             }
             // Publish after sending OPEN so the guest validates that the
             // creator has already become the initial runtime coordinator.
@@ -256,7 +267,7 @@ namespace BelowZeroMultiplayer.WorldState
         private void TickWorld()
         {
             if (!_plugin.IsWorldReadyForTest) return;
-            if (_scenario == "persistent-world") OnWorldReady();
+            if (IsPersistentScenario) OnWorldReady();
             else
             {
                 WriteAtomic(Path.Combine(_directory, "ready-" + _role + ".txt"), "1");
@@ -319,6 +330,15 @@ namespace BelowZeroMultiplayer.WorldState
             _phase = phase;
             _phaseAt = Plugin.Clock.Elapsed.TotalSeconds;
             Plugin.Log.LogInfo("BZM-E2E phase=" + phase);
+        }
+
+        private bool IsPersistentScenario
+        {
+            get
+            {
+                return _scenario == "persistent-world"
+                    || _scenario == "persistent-newgame";
+            }
         }
 
         private void Fail(string message)

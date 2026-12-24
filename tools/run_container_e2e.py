@@ -35,7 +35,10 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--scenario",
-        choices=["snapshot", "move", "battery", "runtime", "persistent-world"],
+        choices=[
+            "snapshot", "move", "battery", "runtime",
+            "persistent-world", "persistent-newgame",
+        ],
         default="snapshot",
     )
     parser.add_argument("--actor", choices=["host", "guest"], default="guest")
@@ -131,17 +134,23 @@ def launch_game(
         raise RuntimeError(f"找不到 {run_script}")
 
     env = os.environ.copy()
-    action = (
-        "move" if args.scenario == "persistent-world" and role == "guest"
-        else args.scenario if args.scenario in {"move", "battery", "runtime"} and args.actor == role
-        else "none"
-    )
+    persistent = args.scenario in {"persistent-world", "persistent-newgame"}
+    if args.scenario == "persistent-newgame":
+        action = "runtime" if role == "host" else "none"
+        action_actor = "host"
+    else:
+        action = (
+            "move" if args.scenario == "persistent-world" and role == "guest"
+            else args.scenario if args.scenario in {"move", "battery", "runtime"} and args.actor == role
+            else "none"
+        )
+        action_actor = args.actor
     env.update({
         "BZM_E2E_ROLE": role,
         "BZM_E2E_DIR": str(run_dir),
         "BZM_E2E_SCENARIO": args.scenario,
         "BZM_E2E_ACTION": action,
-        "BZM_E2E_ACTOR": args.actor,
+        "BZM_E2E_ACTOR": action_actor,
         "BZM_E2E_ROOM_NAME": "BZM E2E",
         "BZM_E2E_SLOT": args.slot,
         "BZM_E2E_SETTLE": str(args.settle),
@@ -372,6 +381,7 @@ def tail(path: Path, lines: int = 60) -> str:
 
 def main() -> int:
     args = parse_args()
+    persistent = args.scenario in {"persistent-world", "persistent-newgame"}
     game_dir = Path(args.game_dir).expanduser()
     if plugin_processes_running() and not args.allow_running:
         print("检测到 SubnauticaZero 已在运行；先关闭旧实例，或传 --allow-running。", file=sys.stderr)
@@ -410,7 +420,7 @@ def main() -> int:
             server_log = (run_dir / "server.log").open("wb")
             server_command = [str(server_binary), "-port", str(port), "-net", "tcp"]
             world_root = run_dir / "worlds"
-            if args.scenario == "persistent-world":
+            if persistent:
                 world_root.mkdir()
                 server_command.extend(["-world-root", str(world_root)])
             server_process = subprocess.Popen(
@@ -423,27 +433,27 @@ def main() -> int:
             wait_port(server_host, port)
 
         host_process = launch_game(game_dir, run_dir, "host", args, server_host, port)
-        room_file = run_dir / ("world.txt" if args.scenario == "persistent-world" else "room.txt")
+        room_file = run_dir / ("world.txt" if persistent else "room.txt")
         host_ready = run_dir / "ready-host.txt"
         host_warmup_until = 0.0
         deadline = time.monotonic() + min(args.timeout, 180.0)
         while time.monotonic() < deadline:
             ready = room_file.exists() and (
-                args.scenario != "persistent-world" or host_ready.exists())
-            if ready and args.scenario == "persistent-world" and host_warmup_until == 0.0:
+                not persistent or host_ready.exists())
+            if ready and persistent and host_warmup_until == 0.0:
                 # Keep the first Unity instance foreground briefly after the
                 # restore handshake so its scene streaming can finish before
                 # the guest takes focus.
                 host_warmup_until = time.monotonic() + 15.0
                 print("host 已恢复，等待场景流式加载完成…", flush=True)
-            if ready and (args.scenario != "persistent-world"
+            if ready and (not persistent
                           or time.monotonic() >= host_warmup_until):
                 break
             if host_process.poll() is not None:
                 raise RuntimeError("房主游戏进程提前退出")
             time.sleep(0.5)
         if not room_file.exists() or (
-            args.scenario == "persistent-world" and not host_ready.exists()
+            persistent and not host_ready.exists()
         ):
             raise RuntimeError("等待房主准备世界超时")
         print(f"房主已建房：{room_file.read_text().strip()}", flush=True)
@@ -472,7 +482,7 @@ def main() -> int:
         host_report = read_json(host_result)
         guest_report = read_json(guest_result)
         reopen_report = None
-        if args.scenario == "persistent-world" and host_report and guest_report:
+        if persistent and host_report and guest_report:
             # Stop both clients, restart the durable server on the same root,
             # then launch one fresh Unity process to verify actual restoration.
             stop_process(guest_process)
@@ -511,9 +521,11 @@ def main() -> int:
             errors = compare_reports(
                 host_report,
                 guest_report,
-                compare_runtime_state=args.scenario != "persistent-world",
+                compare_runtime_state=not persistent,
             )
-            if args.scenario == "persistent-world":
+            if persistent:
+                if args.scenario == "persistent-newgame" and not host_report.get("action_result"):
+                    errors.append("新游戏导出的 World 没有执行真实 runtime 状态变更")
                 if reopen_report is None:
                     errors.append("重启后 Unity 实例没有写出 result-reopen.json")
                 else:

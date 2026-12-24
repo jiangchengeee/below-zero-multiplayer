@@ -123,3 +123,6 @@ World 下载槽用 `bzm_p<pid>_*`；清理只删除本进程可确定废弃或�
 **R-35 发布持久服务必须同时备份 binary + unit + world-root，并把配置写进启动参数。**
 不能只替换 `/opt/bzm/bzm-server`：首次启用持久世界要设置 `-world-root`（当前 `/srv/bzm/worlds`），
 更新 unit 后 `daemon-reload`；验收 `systemctl active`、TCP/KCP 监听、二进制 hash 与日志中的 world-root。
+
+**R-36 新游戏 World 不能假设 `StartNewGameAsync` 已创建槽。**
+进入世界并稳定 2 秒后必须触发一次游戏原生保存（当前 `SaveLoader.SaveCurrentGame → IngameMenu.SaveGameAsync`），再按新增槽稳定扫描上传；不要要求玩家手点保存（P-73）。

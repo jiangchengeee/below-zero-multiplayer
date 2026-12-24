@@ -140,3 +140,8 @@ ANIM 节流也 0.033s。
 背景：旧服务只保存临时房间存档和内存 blob，没有持久 World 目录；仅换 binary 会让 World API 保持禁用或写错磁盘位置。
 决定：systemd 显式传 `-world-root /srv/bzm/worlds`；发布前备份 binary、unit（本次 stamp 20261224-233458），先 stop 再 scp，daemon-reload 后启动；验收双协议监听、active、hash 和日志。
 后果：云服务现在是持久模式；发布必须成对考虑客户端 DLL/协议版本。当前 `/srv/bzm/worlds` 初始为空，首个子环境创建后再做真实备份恢复演练。
+
+**D-31 新游戏接管使用“原生首存 + 当前进程 adopt”，不重载刚创建的世界**
+背景：BZ 新游戏初始只在内存，`StartNewGameAsync` 不保证槽目录立即存在（P-73）；如果上传后按普通流程下载并重读 base，用户体验会多一次长加载。
+决定：稳定后调用游戏自己的 `IngameMenu.SaveGameAsync` 生成真实槽，自动上传 base；`WORLD_IMPORT_DONE` 后立即 `WORLD_OPEN`，用 `_adoptCurrentGameWorldID` 复用当前游戏对象并只请求 delta restore。
+后果：`persistent-newgame` 真实验收覆盖自动保存/上传/接管/guest/restart/reopen；新游戏刚创建没有足够共享容器，测试动作用 runtime time mutation，容器 mutation 由导入成熟存档的场景验证（P-74）。

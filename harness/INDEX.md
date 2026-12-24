@@ -164,3 +164,7 @@
 | D-29 | 三进程真实恢复：host/guest 写入→重启服务→reopen | ✅ |
 | R-35 | 持久服务发布：备份 binary/unit/world-root，显式启动参数并验收 | ✅ |
 | D-30 | 生产 world-root=/srv/bzm/worlds；备份 stamp 20261224-233458 | ✅ |
+| P-73 | StartNewGameAsync 不立即建槽 → 原生 SaveGameAsync 触发首存 | ✅ 已修 |
+| P-74 | 新游戏初始世界不够搬物品 → runtime mutation 场景 | ✅ |
+| R-36 | 新游戏 World 必须原生首存后再扫描上传 | ✅ |
+| D-31 | 新游戏原生首存上传后 adopt 当前进程，不重载 base | ✅ |

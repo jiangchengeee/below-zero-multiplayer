@@ -377,3 +377,22 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `compare_reports` 增加 `compare_runtime_state`；`persistent-world` 只比较容器/电量、成功标志和 World ID，重启进程另加 `compare_time=False`，不把加载中时钟/剧情波动混入恢复验收。
 - **依据**: `tools/run_container_e2e.py compare_reports`；第三轮保存的 reports 用新参数复算 PASS。
 - **验证**: 用已保存 host/guest/reopen JSON 复算 `PASS`；两者都 33 containers / 6 energy。
+
+**P-73 `StartNewGameAsync` 进入世界不会立刻创建保存槽，自动上传逻辑会无限等新槽** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: 新游戏 World / 首次保存
+- **症状**: `persistent-newgame` host 成功进入 Main/Essentials/IceCliffs，但 SavedGames 没有新增 slot；服务器一直停在 CREATING，因为只轮询 `ListSlots()` 找不到候选。
+- **原因**: BZ 的新游戏从内存会话开始，槽目录是在第一次真正保存时由 `SaveLoadManager` 创建，不保证启动即落盘。
+- **修法**: World new-game tracker 等到 `Player.main != null && !WaitScreen.IsWaiting` 后等 2 秒，调用原生 `IngameMenu.SaveGameAsync()`（挂 `UWE.CoroutineHost`）；失败 2 秒后重试。随后仍按新槽基线 + 两次扫描上传。
+- **依据**: `SaveLoader.SaveCurrentGame`；`LobbyUI.Worlds.TickNewGameWorldUpload`；`persistent-newgame` 实测出现 213234 字节/7 文件新槽。
+- **验证**: host 自动上传、自动 Open、guest 加入、host 真实推进 `time=0|30`、服务重启和 reopen 全流程 `结果：通过`。
+
+**P-74 新游戏初始世界没有两个共享容器，搬物品场景必然误报** — ✅ 测试场景修正
+
+- 日期: 2026-12-24
+- 模块: `persistent-newgame` E2E
+- **症状**: guest 执行通用 `MoveFirstAvailableItemForTest` 失败：“没有找到两个可移动物品的共享容器”；新游戏只有一个空/少量共享容器，与导入成熟存档不同。
+- **修法**: `persistent-newgame` 改由协调者 host 执行真实 `DebugAdvanceTime(30)`/基地电力 pulse，验证新 World 的 durable runtime mutation；真实容器搬运继续由 `persistent-world` 成熟存档场景负责。
+- **依据**: `tools/run_container_e2e.py launch_game` 对 persistent-newgame 设 `action=runtime, actor=host`；host report `time=0|30;power=`。
+- **验证**: 新游戏场景实际命令退出码 0，phase1 host/guest、restart、reopen 全通过。
