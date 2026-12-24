@@ -100,8 +100,8 @@ func (l *kcpListener) Accept() (Conn, error) {
 	// 规则 12：interval 10ms / fastresend 2 / nodelay 1 / nocwnd 1
 	// nocwnd=0：开 KCP 自己的拥塞控制；窗口 1024 段在 0.7MB/s 的上行上是 BDP 的 30 倍 →
 	// 一路猛发丢包重传风暴，实测只有 0.09MB/s（ssh 同线路 0.7MB/s）
-	s.SetNoDelay(1, 10, 2, 0)
-	s.SetWindowSize(256, 256)
+	s.SetNoDelay(1, 10, 2, 1)
+	s.SetWindowSize(1024, 1024)
 	// 不设 SetStreamMode(true)：kcp-go 默认 message 模式和客户端 kcp2k 一致。
 	s.SetMtu(1200)
 	return newKCPConn(s, l), nil

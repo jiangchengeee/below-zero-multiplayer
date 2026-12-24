@@ -474,7 +474,7 @@ namespace BelowZeroMultiplayer
                             if (sp < 0) continue;
                             int idx;
                             if (!int.TryParse(line.Substring(6, sp - 6), out idx)) continue;
-                            byte[] part = Convert.FromBase64String(line.Substring(sp + 1));
+                            byte[] part = SaveFiles.UnB64(line.Substring(sp + 1));   // URL-safe base64（不是标准的 +/）
                             int off = idx * SaveFiles.ChunkSize;
                             if (off < 0 || off + part.Length > _downBuf.Length) continue;
                             Buffer.BlockCopy(part, 0, _downBuf, off, part.Length);
@@ -490,7 +490,8 @@ namespace BelowZeroMultiplayer
             }
             catch (Exception e)
             {
-                Plugin.Log.LogWarning("BZM: TCP 下载存档失败: " + e.Message);
+                Plugin.Log.LogWarning("BZM: TCP 下载存档失败: " + e.Message + " → 回退到 KCP 的 SAVE_GET");
+                _downTcp = false;   // 回退：TickDownload 会重新发 SAVE_GET
             }
         }
 
