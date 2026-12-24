@@ -365,8 +365,17 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.release_lease("ghost:ghost-b")
         time.sleep(0.1)
 
-        host.send("WORLD_CLOSE", world_id)
-        host.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
+        # Abrupt coordinator loss hands ACTIVE authority to the connected
+        # member instead of freezing the world.
+        host.close()
+        host = None
+        handoff = guest.wait_for({"WORLD_COORDINATOR", "ROOM_DISSOLVED"})
+        if (handoff[0] != "WORLD_COORDINATOR"
+                or int(handoff[2]) != guest.player_id):
+            raise RuntimeError(f"coordinator handoff failed: {handoff}")
+        guest.send("WORLD_SET", "time", "cycle", "43")
+        guest.send("WORLD_CLOSE", world_id)
+        guest.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
     finally:
         if host is not None:
             host.close()
@@ -376,7 +385,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
     manifest_path = root / world_id / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    if manifest["latest_revision"] != 12 or manifest["checkpoint_revision"] != 12:
+    if manifest["latest_revision"] != 13 or manifest["checkpoint_revision"] != 13:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
     server = start_server(binary, root, port, work_dir / "server-2.log")
@@ -402,12 +411,12 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         )
         restored.consume(entered)
         expected = {
-            "revision": 12,
+            "revision": 13,
             "containers": {
                 "destination": [["item-a", 42, ""]],
                 "source": [],
             },
-            "runtime": {"time|cycle": [True, "42.5"]},
+            "runtime": {"time|cycle": [True, "43"]},
             "energy": {"owner-1|0": [True, "battery-b", 43, 0.9]},
             "bases": {
                 "base-a": ["1", "2", "3", "0", "0", "0", "1", base_data],

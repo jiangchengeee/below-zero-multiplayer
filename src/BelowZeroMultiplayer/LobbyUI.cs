@@ -836,6 +836,7 @@ namespace BelowZeroMultiplayer
                 case "WORLD_ITEM":
                 case "WORLD_LIST_END":
                 case "WORLD_OPENED":
+                case "WORLD_COORDINATOR":
                 case "WORLD_DOWNLOAD_FILE":
                 case "WORLD_DOWNLOAD_READY":
                 case "WORLD_CLOSED":

@@ -166,6 +166,56 @@ func TestCoordinatorDisconnectFreezesAndDissolvesRuntime(t *testing.T) {
 	}
 }
 
+func TestCoordinatorDisconnectHandsOffToConnectedMember(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+
+	// Real cleanup no longer pre-suspends the world; leaveRoom must hand it off.
+	f.server.leaveRoom(f.host, "disconnected")
+	notice := assertSessionMessage(t, f.member, "")
+	if notice.Type != proto.TypeWorldCoordinator ||
+		notice.Arg(0) != f.record.ID || sessionInt(t, notice, 1) != f.member.PlayerID {
+		t.Fatalf("coordinator notice = %#v", notice)
+	}
+	assertSessionMessage(t, f.member, "ROOM_LEFT 1 host")
+	record, err := f.manager.GetForMember(f.guest, f.record.ID)
+	if err != nil || record.Status != world.StatusActive ||
+		record.Coordinator != f.guest {
+		t.Fatalf("handoff record = %#v, %v", record, err)
+	}
+	if f.member.Room == nil || f.member.Room.HostID != f.member.PlayerID ||
+		!f.member.Room.IsHost(f.member.PlayerID) {
+		t.Fatal("runtime room host was not transferred")
+	}
+	if _, ok := f.server.worldRuntime.get(f.record.ID); !ok {
+		t.Fatal("runtime room disappeared during handoff")
+	}
+
+	// New coordinator can close; old connection no longer owns a room.
+	f.server.handleWorldClose(f.member, proto.Message{Args: []string{f.record.ID}})
+	closed := assertSessionMessage(t, f.member, "")
+	if closed.Type != proto.TypeWorldClosed {
+		t.Fatalf("new coordinator close = %#v", closed)
+	}
+}
+
+func TestLegacyRoomDissolveOnWorldFreezesInsteadOfHandoff(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+
+	f.server.handleRoomDissolve(f.host)
+	closed := assertSessionMessage(t, f.host, "")
+	if closed.Type != proto.TypeWorldClosed {
+		t.Fatalf("dissolve response = %#v", closed)
+	}
+	record, err := f.manager.GetForMember(f.creator, f.record.ID)
+	if err != nil || record.Status != world.StatusOffline {
+		t.Fatalf("world after legacy dissolve = %#v, %v", record, err)
+	}
+}
+
 func TestStaleActiveWorldIsReclaimedByFirstReconnectingMember(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	if _, err := f.manager.Join(f.guest, f.record.ID); err != nil {

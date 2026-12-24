@@ -100,3 +100,32 @@ func TestWorldLimit(t *testing.T) {
 		t.Fatalf("limit error = %v", err)
 	}
 }
+
+func TestTransferCoordinatorKeepsWorldActive(t *testing.T) {
+	m, creator, member := setup(t)
+	record, err := m.Create(creator, "Handoff", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ImportBase(creator, record.ID, bytes.NewReader([]byte("base"))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Join(member, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Open(creator, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	transferred, err := m.TransferCoordinator(creator, member, record.ID)
+	if err != nil || transferred.Status != world.StatusActive ||
+		transferred.Coordinator != member {
+		t.Fatalf("transfer = %#v, %v", transferred, err)
+	}
+	if _, err := m.Close(creator, record.ID); !errors.Is(err, ErrNotCoordinator) {
+		t.Fatalf("old coordinator close error = %v", err)
+	}
+	closed, err := m.Close(member, record.ID)
+	if err != nil || closed.Status != world.StatusOffline {
+		t.Fatalf("new coordinator close = %#v, %v", closed, err)
+	}
+}

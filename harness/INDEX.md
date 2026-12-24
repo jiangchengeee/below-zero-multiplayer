@@ -142,3 +142,7 @@
 | P-61 | 删除后无当前 cell，路由改用 materialized interest/tombstone | ✅ |
 | R-30 | 空间兴趣必须 restore-before-live；删除按最后兴趣路由 | ✅ |
 | D-24 | 64m 粗 cell/3×3×3；先 BASE/GHOST，容器电池仍全局 | ✅ |
+| P-62 | cleanup 先 suspend 导致 handoff 永远走不到 | ✅ 已修 |
+| P-63 | legacy ROOM_DISSOLVE 误触发 handoff，而非冻结 World | ✅ 已修 |
+| R-31 | 协调者离开：checkpoint→epoch→identity→room→通知；显式关闭不 handoff | ✅ |
+| D-25 | 协调者交接是带 simulation epoch 的持久状态机 | ✅ |

@@ -321,6 +321,17 @@ namespace BelowZeroMultiplayer
                     if (Sender != null) Sender("WORLD_DOWNLOAD_REQ", new[] { _worldDownloadID });
                     RequestWorldList();
                     break;
+                case "WORLD_COORDINATOR":
+                    if (msg.Arg(0) == _worldSessionId)
+                    {
+                        _worldCoordinatorPid = msg.IntArg(1);
+                        _hint.text = Loc.T("世界协调者已切换", "World coordinator changed");
+                        Plugin.Log.LogInfo("BZM: 世界协调者 → pid=" + _worldCoordinatorPid
+                            + " identity=" + msg.Arg(2)
+                            + " epoch=" + msg.Arg(3));
+                        Plugin.OnWorldCoordinatorChanged(msg.Arg(0), _worldCoordinatorPid);
+                    }
+                    break;
                 case "WORLD_DOWNLOAD_FILE":
                     if (msg.Arg(0) != _worldDownloadID) break;
                     _worldDownloadPaths.Add(msg.Arg(1));

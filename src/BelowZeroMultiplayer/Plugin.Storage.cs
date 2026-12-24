@@ -60,6 +60,24 @@ namespace BelowZeroMultiplayer
                 _ui.RequestWorldResync();
         }
 
+        internal static void OnWorldCoordinatorChanged(string worldId, int coordinatorPid)
+        {
+            Plugin plugin = _instance;
+            if (plugin == null || plugin._ui == null
+                || plugin._ui.WorldSessionId != worldId) return;
+            if (coordinatorPid != plugin.NetworkPlayerId) return;
+
+            // The previous coordinator's local state was mirrored live. Publish
+            // a fresh baseline now that server authority has moved to us.
+            if (plugin._containerReplication != null)
+                plugin._containerReplication.RequestPublish(0.25f);
+            if (plugin._energyReplication != null)
+                plugin._energyReplication.RequestPublish(0.25f);
+            if (plugin._worldRuntimeReplication != null)
+                plugin._worldRuntimeReplication.OnPeerEnteredWorld();
+            Plugin.Log.LogInfo("BZM: 已接管持久世界协调者，开始发布权威基线");
+        }
+
         internal bool IsWorldReadyForTest
         {
             get

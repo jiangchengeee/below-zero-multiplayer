@@ -21,3 +21,7 @@
   - 新增 `worldspatial`：负坐标安全的 64m cell、3×3×3 邻域、无效位置拒绝
   - BASE/GHOST restore/live/跨 cell 路由接入；E2E 验证初始过滤 `base-far`，进入 far cell 后补发，revision 12
   - 新增 P-60/P-61、R-30、D-24；明确容器/电池仍是全局同步，不夸大完成度
+- 2026-12-24 深夜 · commit `19644bc` 之后：协调者交接
+  - 新增 coordinator handoff 全链：checkpoint/epoch/durable identity/runtime host/客户端通知
+  - E2E 断开原协调者，成员接管并写 revision 13，重启恢复 time=43
+  - 新增 P-62/P-63、R-31、D-25；明确显式关闭与 legacy dissolve 不允许 handoff

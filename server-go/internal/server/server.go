@@ -321,7 +321,13 @@ func (s *Server) serveSaveUpTCP(conn transport.Conn, rest string) {
 
 // cleanup 在连接断开时收尾：退房、解散、注销。
 func (s *Server) cleanup(c *hub.Client) {
-	if s.worlds != nil {
+	hadRoom := c.Room != nil
+	if c.Room != nil {
+		s.leaveRoom(c, "disconnected")
+	}
+	// Runtime worlds are handled by leaveRoom: it either hands off to another
+	// connected member or freezes/checkpoints when no successor exists.
+	if s.worlds != nil && !hadRoom {
 		if actor, err := identity.Parse(c.PersistentID); err == nil {
 			if suspended, suspendErr := s.worlds.DisconnectCoordinator(actor); suspendErr != nil {
 				log.Printf("[世界] 断线挂起失败: player=%s err=%v", actor, suspendErr)
@@ -332,9 +338,6 @@ func (s *Server) cleanup(c *hub.Client) {
 				}
 			}
 		}
-	}
-	if c.Room != nil {
-		s.leaveRoom(c, "disconnected")
 	}
 	// 还在某个房间排着队就掉线了 → 把那条申请清掉，别留"幽灵申请"
 	if c.PendingRoom != nil {
@@ -2099,6 +2102,12 @@ func (s *Server) handleRoomDissolve(c *hub.Client) {
 		c.SendMessage(proto.Build(proto.TypeError, "Only the host can dissolve the room"))
 		return
 	}
+	if s.worldRuntime.isManaged(r.ID) {
+		// Legacy room commands must not silently defeat durable World close
+		// semantics by triggering a coordinator handoff.
+		s.handleWorldClose(c, proto.Message{Args: []string{r.ID}})
+		return
+	}
 	s.leaveRoom(c, "the host dissolved the room")
 }
 
@@ -2123,6 +2132,9 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 
 	if wasHost {
 		if worldBacked && s.worlds != nil {
+			if s.handoffRuntimeWorld(r, c) {
+				return
+			}
 			if _, err := s.worlds.SuspendIfActive(r.ID); err != nil {
 				log.Printf("[世界] 运行时房间解散后冻结 %s 失败: %v", r.ID, err)
 			}

@@ -190,6 +190,31 @@ func (p *worldPersistence) finish(worldID string) {
 	}
 }
 
+// handoff checkpoints the outgoing coordinator's state and advances the
+// simulation epoch without tearing down the live materialized session.
+func (p *worldPersistence) handoff(
+	worldID string, newCoordinator identity.ID,
+) (uint64, error) {
+	if !newCoordinator.Valid() {
+		return 0, worldmanager.ErrInvalidInput
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return 0, errors.New("world persistence session is not active")
+	}
+	if err := state.store.Checkpoint(); err != nil {
+		return 0, err
+	}
+	revision := state.store.LatestRevision()
+	if _, err := p.manager.SyncRevisions(worldID, revision, revision); err != nil {
+		return 0, err
+	}
+	state.epoch++
+	return state.epoch, nil
+}
+
 func (p *worldPersistence) isActive(worldID string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()

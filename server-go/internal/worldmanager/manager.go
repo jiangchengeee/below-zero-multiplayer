@@ -123,6 +123,12 @@ func (m *Manager) GetForMember(actor identity.ID, worldID string) (world.Record,
 	return record, nil
 }
 
+func (m *Manager) Get(worldID string) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.store.Get(worldID)
+}
+
 // Join adds a player to the persistent membership list. Invite/permission
 // policy is intentionally minimal for the first cooperative-world version.
 func (m *Manager) Join(actor identity.ID, worldID string) (world.Record, error) {
@@ -263,6 +269,40 @@ func (m *Manager) ReclaimActive(actor identity.ID, worldID string) (world.Record
 		return nil
 	})
 	return reclaimed, err
+}
+
+// TransferCoordinator hands the live ACTIVE responsibility to another member.
+// The server checkpoints and advances the simulation epoch before calling it.
+func (m *Manager) TransferCoordinator(
+	from, to identity.ID, worldID string,
+) (world.Record, error) {
+	if !from.Valid() || !to.Valid() || from == to {
+		return world.Record{}, ErrInvalidInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var transferred world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if record.Status != world.StatusActive {
+			return ErrNotActive
+		}
+		if record.Coordinator != from {
+			return ErrNotCoordinator
+		}
+		if !record.IsMember(to) {
+			return ErrNotMember
+		}
+		now := m.now().UTC()
+		record.Coordinator = to
+		record.LastPlayedAt = now
+		record.UpdatedAt = now
+		if err := record.Validate(); err != nil {
+			return err
+		}
+		transferred = *record
+		return nil
+	})
+	return transferred, err
 }
 
 // DisconnectCoordinator suspends worlds coordinated by a player whose network

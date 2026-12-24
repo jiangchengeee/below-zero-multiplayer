@@ -84,6 +84,7 @@ const (
 	TypeWorldOpen          = "WORLD_OPEN"
 	TypeWorldJoin          = "WORLD_JOIN" // C→S: <worldId>；加入成员并进入同一 Session
 	TypeWorldOpened        = "WORLD_OPENED"
+	TypeWorldCoordinator   = "WORLD_COORDINATOR" // S→C: <worldId> <newPid> <identity> <epoch> <name>
 	TypeWorldClose         = "WORLD_CLOSE"
 	TypeWorldClosed        = "WORLD_CLOSED"
 	TypeWorldDelete        = "WORLD_DELETE"

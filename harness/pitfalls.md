@@ -273,3 +273,21 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 每个玩家维护 materialized `interests`；live artifact 成功投递时记入该集合，跨 cell 更新时重算。删除没有坐标时用 previous interest 决定 recipient，广播后再保留 tombstone 到下一次兴趣重算。
 - **依据**: `world_persistence_spatial.go:shouldDeliverArtifact/noteArtifactDelivery/updatePosition`；`broadcastArtifact`。
 - **验证**: 空间单测在 far cell 收到 far base 更新与 `BASEGONE`；near-only 更新不会泄漏。
+
+**P-62 `cleanup()` 先 `DisconnectCoordinator` 把 World 挂起，后面的 leaveRoom 根本没机会交接** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: Server cleanup / coordinator failover
+- **症状/风险**: 加 handoff 时旧 cleanup 顺序仍是“先按 persistent identity 把所有 ACTIVE world suspend，再 leaveRoom”。等 leaveRoom 执行时 world 已经 OFFLINE，自然选不出/不会交接，代码看似有 TransferHost 但永远不会走。
+- **修法**: 有 runtime room 的连接统一交给 `leaveRoom`：由它选 successor、checkpoint、attempt handoff，无 successor 才 freeze；`DisconnectCoordinator` 只作为“连接不在 runtime room”的陈旧状态兜底。
+- **依据**: `server-go/internal/server/server.go:cleanup/leaveRoom`；`world_coordinator.go:handoffRuntimeWorld`；E2E 关闭 host socket 后 guest 收到 `WORLD_COORDINATOR` 并成功写 revision 13。
+- **验证**: `TestCoordinatorDisconnectHandsOffToConnectedMember` + 真实进程 E2E。
+
+**P-63 旧 `ROOM_DISSOLVE` 被当成普通房主离开，反而把 World 交接给下一个人** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: 协议语义 / 兼容房间命令
+- **症状/风险**: 普通房间的“解散”与持久 World 的“冻结”是不同意图；若 runtime room host 收到 legacy `ROOM_DISSOLVE` 走 handoff，请求者想关闭世界却让它继续在线。
+- **修法**: `handleRoomDissolve` 检测 runtime room 后路由到 `handleWorldClose`，做 coordinator 校验、冻结、checkpoint；只有普通临时房间才真正 dissolve。普通成员离开和异常断线仍走 handoff-to-successor。
+- **依据**: `server-go/internal/server/server.go:handleRoomDissolve`；`TestLegacyRoomDissolveOnWorldFreezesInsteadOfHandoff`。
+- **验证**: legacy dissolve 后 durable status=OFFLINE，runtime 被清理。

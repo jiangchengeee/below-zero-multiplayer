@@ -141,6 +141,23 @@ func (r *Room) IsHost(playerID int) bool {
 	return ok && m.IsHost
 }
 
+// TransferHost moves live fan-out authority to an existing member. Durable
+// creator/world permissions are intentionally outside room.Room.
+func (r *Room) TransferHost(playerID int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	target, exists := r.members[playerID]
+	if !exists {
+		return false
+	}
+	for _, member := range r.members {
+		member.IsHost = member.PlayerID == playerID
+	}
+	r.HostID = playerID
+	r.HostName = target.Name
+	return true
+}
+
 // HasMember 判断某人在不在房间里。
 func (r *Room) HasMember(playerID int) bool {
 	r.mu.RLock()

@@ -102,3 +102,7 @@ revision 与恢复结果。容器/电池/基地/半成品恢复变化还要同�
 **R-30 空间兴趣不能绕过 restore 基线。**
 未完成初始 `WORLD_RESTORE_END` 的玩家不接收逐个 live artifact；先完整恢复，再进入兴趣差量（P-60）。
 删除实体缺少当前坐标时，recipient 以该玩家最后一次 materialized interest 为准，不能广播全世界或漏掉已加载者（P-61）。
+
+**R-31 ACTIVE World 协调者离开时先尝试原子交接，不能先 suspend 再补救。**
+顺序固定：选在线 member → checkpoint → epoch++ → durable coordinator 更新 → runtime room host 转移 → `WORLD_COORDINATOR` 通知。
+只有没有合格 successor 才走冻结/解散 fallback（P-62）。明确的 `WORLD_CLOSE` 或 legacy `ROOM_DISSOLVE` 表示“结束会话”，不得被当成异常断线去 handoff（P-63）。

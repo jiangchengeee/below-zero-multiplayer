@@ -3,7 +3,7 @@
 - **挥刀/用道具（右键）没动作**（P-24）：ANIMTRIG 试过无效。下一步：对比两边 `GetCurrentAnimatorClipInfo(0)`。
 - **切换道具中间态**（P-25）：要取消。
 - 中间态是不是因为 sending 参数逐个变？能否原子化？
-- 持久世界：租约协议接线、cell 兴趣索引、协调者主动交接（见 docs/15 的 1-5 步）。
+- 持久世界：容器/电池 cell 坐标、真实 Unity 协调者切换、双游戏持久场景（见 docs/15 开头）。
 - 载具同步未做（L2 时代遗留）：假玩家/玩家 穿模过海蛟号。
 
 ## 持久世界剩余边界
@@ -15,5 +15,6 @@
 - **BASE 仍是整对象 last-write-wins**：已接 lease 防并行写，但同一基地的实体级合并规则没实现；GHOST progress 已在服务器取最大值（D-23）。
 - **真实 Unity 持久 World 验收缺失**：秒级协议重启 E2E 不加载 C# 路由/Unity adapter；还需要 `persistent-world` 双游戏场景验证新游戏首存、恢复门闩和真实对象执行。
 - **空间兴趣只覆盖 BASE/GHOST**：容器与电池协议还没有稳定世界坐标，继续全局恢复；需要给 `UnityContainerWorld`/`UnityEnergyWorld` 上报 owner position 或稳定 cellKey，并处理离开视野后的本地清理/despawn。
+- **协调者客户端行为只完成编译/协议 E2E**：新 owner 会 RequestPublish/OnPeerEnteredWorld，但旧 owner 的本地 UI/同步器是否完全停止 authority、切换瞬间是否产生重叠 snapshot，需要真实双游戏验证。
 - **粗 cell 参数需实测**：当前 64m、半径 1、三维 3×3×3 是首个可测模型；尚未对照 BZ 实际 EntityCells/流式加载距离调参。
 - **云端未部署新版**：新 DLL/协议不能假设 8.148.11.139 已支持 World restore/lease；先本地双游戏验收，再备份并部署服务端与客户端。
