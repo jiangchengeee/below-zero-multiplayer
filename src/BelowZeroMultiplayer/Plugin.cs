@@ -48,6 +48,7 @@ namespace BelowZeroMultiplayer
         /// </summary>
         private string _playerName;
         private string _playerIdentity = "";
+        private bool _uiPreviewShown;
 
         /// <summary>从 Steam 昵称拿一个默认名字。拿不到就回退。</summary>
         private static string TryGetSteamName()
@@ -396,6 +397,15 @@ namespace BelowZeroMultiplayer
         ///   主菜单（没房间）→ 大厅页（搜房间、建房）
         ///   游戏里且没房间 → 什么都不做（这是需求里明确要的）
         /// </summary>
+        private void TryShowUiPreview()
+        {
+            if (_uiPreviewShown || _ui == null || !IsMainMenuReadyForTest) return;
+            string page = Environment.GetEnvironmentVariable("BZM_UI_PREVIEW");
+            if (string.IsNullOrEmpty(page)) return;
+            _uiPreviewShown = true;
+            _ui.OpenWorldPageForPreview(page == "create");
+        }
+
         private void HandleHotkey()
         {
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
@@ -1246,6 +1256,7 @@ namespace BelowZeroMultiplayer
             }
 
             HandleHotkey();
+            TryShowUiPreview();
             PumpNetwork();
             _containerReplication.Update();
             _energyReplication.Update();

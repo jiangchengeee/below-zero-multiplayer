@@ -47,6 +47,23 @@ namespace BelowZeroMultiplayer
         private readonly List<string> _worldDownloadPaths = new List<string>();
         private readonly List<int> _worldDownloadSizes = new List<int>();
 
+        /// <summary>Test/UI-preview hook. Normal hotkey behavior is unchanged.</summary>
+        public bool OpenWorldPageForPreview(bool createPage)
+        {
+            if (_panel == null) return false;
+            SetOpen(true);
+            if (createPage)
+            {
+                ShowPage(_worldCreatePage);
+            }
+            else
+            {
+                ShowPage(_worldHubPage);
+                RequestWorldList();
+            }
+            return true;
+        }
+
         private void BuildWorldPages()
         {
             BuildWorldHubPage();
