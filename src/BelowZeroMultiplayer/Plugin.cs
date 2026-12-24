@@ -1501,8 +1501,11 @@ namespace BelowZeroMultiplayer
         /// </summary>
         private static readonly string[] PulseParams = { "using_tool", "using_tool_alt" };
 
+        public static volatile bool IsLoadingScene;
+
         private void Update()
         {
+            try { IsLoadingScene = WaitScreen.IsWaiting; } catch { }
             DiagPosRx();
 
             if (!_nameFromSteam)

@@ -443,9 +443,12 @@ namespace BelowZeroMultiplayer
                             SendReliable("PING");   // 心跳（服务器会忽略；KCP 的 ACK 也算“收到”）
                         }
 
-                        if (Environment.TickCount - lastRecv > 20000)
+                        // 加载存档时主线程卡住 30~60s，这期间可能收不到包 → 不要把连接判死
+                        // （重连会拿到新的 playerId → 房间状态被清 → 窗口就卡在那了）
+                        int timeoutMs = Plugin.IsLoadingScene ? 180000 : 20000;
+                        if (Environment.TickCount - lastRecv > timeoutMs)
                         {
-                            Plugin.Log.LogWarning("BZM: KCP 20 秒没收到任何包 → 重连");
+                            Plugin.Log.LogWarning("BZM: KCP " + (timeoutMs / 1000) + " 秒没收到任何包 → 重连");
                             break;
                         }
 
