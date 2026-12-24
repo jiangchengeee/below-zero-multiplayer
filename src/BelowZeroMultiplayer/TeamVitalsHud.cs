@@ -21,6 +21,8 @@ namespace BelowZeroMultiplayer
         private readonly Dictionary<int, Row> _rows = new Dictionary<int, Row>();
         private readonly List<int> _order = new List<int>();
         private float _next;
+        private readonly List<RectTransform> _pendingScale = new List<RectTransform>();
+        private float _pendingSince;
 
         private uGUI_HealthBar _origHealth;
         private uGUI_OxygenBar _origOxygen;
@@ -110,10 +112,36 @@ namespace BelowZeroMultiplayer
             _panelGo.SetActive(false);
         }
 
+        private void FixPendingScale()
+        {
+            if (_pendingScale.Count == 0) return;
+            for (int i = _pendingScale.Count - 1; i >= 0; i--)
+            {
+                RectTransform rt = _pendingScale[i];
+                if (rt == null) { _pendingScale.RemoveAt(i); continue; }
+                float w = Mathf.Max(rt.rect.width, rt.rect.height);
+                if (w > 1f)
+                {
+                    float k = 42f / w;
+                    rt.localScale = new Vector3(k, k, 1f);
+                    _pendingScale.RemoveAt(i);
+                    Plugin.Log.LogInfo("BZM-VITALS 延迟缩放 " + rt.name + " w=" + w + " → " + k);
+                }
+                else if (Time.unscaledTime - _pendingSince > 1f)
+                {
+                    rt.localScale = new Vector3(0.3f, 0.3f, 1f);
+                    _pendingScale.RemoveAt(i);
+                    Plugin.Log.LogWarning("BZM-VITALS 量不到尺寸（" + rt.name + "）→ 用兜底缩放 0.3");
+                }
+            }
+        }
+
         private void Update()
         {
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 0.25f;
+
+            FixPendingScale();
 
             List<Plugin.VitalsEntry> entries = Plugin.GetVitalsEntries();
             bool show = entries.Count > 0 && EnsureOriginals() && Plugin.IsLobbyOpen;   // 只在 Ctrl+R 打开时显示
@@ -187,7 +215,7 @@ namespace BelowZeroMultiplayer
             return r;
         }
 
-        private static uGUI_CircularBar CloneBar(MonoBehaviour original, Transform parent, float x,
+        private uGUI_CircularBar CloneBar(MonoBehaviour original, Transform parent, float x,
             out TextMeshProUGUI text, Color color)
         {
             text = null;
@@ -211,6 +239,15 @@ namespace BelowZeroMultiplayer
                 {
                     float k = 42f / w;
                     rt.localScale = new Vector3(k, k, 1f);
+                    Plugin.Log.LogInfo("BZM-VITALS " + original.name + " 原宽=" + w + " → scale=" + k);
+                }
+                else
+                {
+                    // 量不到尺寸（还没布局）→ 下一帧再量；量不到就用 0.3 兜底
+                    if (_pendingScale.Count == 0) _pendingSince = Time.unscaledTime;
+                    _pendingScale.Add(rt);
+                    Plugin.Log.LogInfo("BZM-VITALS " + original.name + " rect 量不到（原矩形="
+                        + (ort != null ? ort.rect.width + "x" + ort.rect.height : "null") + "）→ 等下一帧");
                 }
             }
 

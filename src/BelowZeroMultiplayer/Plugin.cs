@@ -599,6 +599,19 @@ namespace BelowZeroMultiplayer
             if (_ui != null) _ui.MarkRoomPageDirty();
         }
 
+        private bool _spawnNearHostLogged;
+
+        private SeaTruckSegment FindTruckSegmentByUid(string uid)
+        {
+            if (string.IsNullOrEmpty(uid) || _truckSegCache == null) return null;
+            for (int i = 0; i < _truckSegCache.Length; i++)
+            {
+                SeaTruckSegment s = _truckSegCache[i];
+                if (s != null && UidOf(s.transform) == uid) return s;
+            }
+            return null;
+        }
+
         private void TrySpawnNearHost()
         {
             if (!_spawnNearHost) return;
@@ -617,10 +630,47 @@ namespace BelowZeroMultiplayer
 
             Quaternion rot = Quaternion.Euler(0f, s.Yaw, 0f);
             Vector3 target = s.Pos + rot * new Vector3(1.2f, 0f, -1.2f);
+
+            // 房主在海蛟号里（正在开/坐着）→ 别直接传到车里面（会卡在车里/穿模），
+            // 改用车自己的“出口点”（跟游戏下车落点一样，安全的）
+            string hostTruckUid;
+            if (_remoteTruckIn.TryGetValue(host, out hostTruckUid))
+            {
+                SeaTruckSegment hostTruck = FindTruckSegmentByUid(hostTruckUid);
+                if (hostTruck != null)
+                {
+                    try
+                    {
+                        Vector3 exit;
+                        bool skip;
+                        if (hostTruck.FindExitPoint(out exit, out skip))
+                        {
+                            target = exit;
+                        }
+                    }
+                    catch { }
+                }
+            }
+
             p.SetPosition(target, rot);
+
+            // 读档可能把“玩家在某个 interior 里”的状态带过来 → 人挪出来了但状态还在 →
+            // 走路像在陆地上、不能动。清掉（currentInterior 的 setter 会 SetPlayerInsideState(false)）
+            try
+            {
+                if (p.currentInterior != null) p.currentInterior = null;
+            }
+            catch { }
+            try { p.SetCurrentSub(null); } catch { }
+
             // 加载可能还没结束、后面还会把玩家摆回存档里的位置 → 再重复摆 4 秒
             _spawnNearHostUntil = Time.unscaledTime + 4f;
-            Log.LogInfo("BZM: 队友出生 → 传送到房主旁边 " + target.ToString("F1") + " (host=" + host + ")");
+            if (!_spawnNearHostLogged)
+            {
+                _spawnNearHostLogged = true;
+                Log.LogInfo("BZM: 队友出生 → 传送到房主旁边 " + target.ToString("F1") + " (host=" + host
+                    + " interior=" + (p.currentInterior != null ? "set" : "null") + ")");
+            }
         }
 
         public static bool IsLobbyOpen
@@ -796,6 +846,7 @@ namespace BelowZeroMultiplayer
             // 这时别拦，也不要弹提示（之前玩家2在加载页面就弹了“还有人在海蛟号里”）
             if (Time.unscaledTime < inst._seatruckLockAfter) return true;
             if (Player.main == null) return true;
+            if (WaitScreen.IsWaiting) return true;   // 加载页面/等待界面：不拦（读档时游戏在自己恢复连接）
             if (!inst.IsRemoteInTruckChain(seg)) return true;
             if (Time.unscaledTime - _lastTruckOpWarn > 1f)
             {
@@ -1456,7 +1507,7 @@ namespace BelowZeroMultiplayer
             _entCacheTimer = 0f;
             _entTracks.Clear();
             _remoteTruckIn.Clear();
-            _seatruckLockAfter = Time.unscaledTime + 8f;   // 切场景/读档的 8 秒内不拦（游戏在恢复连接）
+            _seatruckLockAfter = Time.unscaledTime + 30f;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
             _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
             // 切场景后 10 秒内看到的基地当作“读档自带的”（只记录不发）；
@@ -1605,6 +1656,7 @@ namespace BelowZeroMultiplayer
                         {
                             // 我是加入的一方 → 等存档加载完把玩家放到房主旁边（不再是存档里那个老出生点）
                             _spawnNearHost = true;
+                            _spawnNearHostLogged = false;
                             _spawnNearHostUntil = Time.unscaledTime + 180f;
                         }
 
