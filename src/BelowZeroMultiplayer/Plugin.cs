@@ -101,7 +101,7 @@ namespace BelowZeroMultiplayer
         /// 缓冲太浅就吸收不了抖动，太深又白白增加延迟。
         /// （Nitrox 用 4 个周期：他们 30Hz，所以是 133ms）
         /// </summary>
-        private const double InterpDelay = 2.0 * SendIntervalMs / 1000.0;
+        private const double InterpDelay = 0.12;   // 和 EntInterpDelay 一致：不然人在车里时 POS 比车新 54ms → 模型飘出车外
         private const double EntInterpDelay = 0.12;   // 载具：UDP 到达间隔 max ~89ms > 66ms 缓冲 → 会用 120ms
 
         /// <summary>缓冲里最多留多久的数据（秒）。留久了没用，只占内存。</summary>
@@ -1570,30 +1570,6 @@ namespace BelowZeroMultiplayer
                             rp.Go.transform.rotation = seat.rotation;
                         }
                     }
-                    else if (rp.Animator != null && _remoteTruckIn.TryGetValue(kv.Key, out string inTruckUid)
-                             && !string.IsNullOrEmpty(inTruckUid) && inTruckUid != "-")
-                    {
-                        // 对方在海蛟号里（不是驾驶座）→ POS 的 66ms 缓冲 vs 海蛟号 120ms 插值有
-                        // 时间差，车在走时模型会“飘”到车外面。直接对齐到本地那辆海蛟号里。
-                        SeaTruckSegment inTruck = FindTruckSegmentByUid(inTruckUid);
-                        if (inTruck != null)
-                        {
-                            Vector3 anchorPos = inTruck.transform.position;
-                            bool got = false;
-                            if (_truckSegCache != null)
-                            {
-                                for (int si = 0; si < _truckSegCache.Length && !got; si++)
-                                {
-                                    SeaTruckSegment sg2 = _truckSegCache[si];
-                                    if (sg2 == null) continue;
-                                    RespawnPoint rp2 = sg2.GetComponentInChildren<RespawnPoint>(true);
-                                    if (rp2 != null) { anchorPos = rp2.GetSpawnPosition(); got = true; }
-                                }
-                            }
-                            rp.Go.transform.position = anchorPos;
-                            rp.Go.transform.rotation = inTruck.transform.rotation;
-                        }
-                    }
 
                     // 驾驶时把双手 IK target 指到本地海蛟号的方向盘握点（平时关着）
                     UpdateRemoteSeatIK(rp);
@@ -2417,6 +2393,7 @@ namespace BelowZeroMultiplayer
         }
 
         private float _vehHealthSendAt;
+        private float _vehDiagAt;
 
         /// <summary>把自己正在开的载具的耐久（LiveMixin health 比例）每秒发一次。</summary>
         private void SendVehicleHealth()
@@ -2442,7 +2419,19 @@ namespace BelowZeroMultiplayer
                     SeaTruckSegment sg = ui.GetComponent<SeaTruckSegment>();
                     if (exo != null) { float h1, p1, t1; exo.GetHUDValues(out h1, out p1, out t1); pf = p1; }
                     else if (hb != null) { float h2, p2; hb.GetHUDValues(out h2, out p2); pf = p2; }
-                    else if (sg != null && sg.relay != null) { float mx = sg.relay.GetMaxPower(); pf = mx > 0.001f ? sg.relay.GetPower() / mx : 0f; }
+                    else if (sg != null)
+                    {
+                        PowerRelay rel = (sg.motor != null && sg.motor.relay != null) ? sg.motor.relay : sg.relay;
+                        if (rel != null) { float mx = rel.GetMaxPower(); pf = mx > 0.001f ? rel.GetPower() / mx : 0f; }
+                    }
+                    if (Time.unscaledTime >= _vehDiagAt)
+                    {
+                        _vehDiagAt = Time.unscaledTime + 3f;
+                        Log.LogInfo("BZM-VEH 发 uid=" + uid + " h=" + f.ToString("F2") + " pf=" + pf.ToString("F2")
+                            + " exo=" + (exo != null) + " hb=" + (hb != null) + " sg=" + (sg != null)
+                            + " relay=" + (sg != null && sg.relay != null)
+                            + " motorRelay=" + (sg != null && sg.motor != null && sg.motor.relay != null));
+                    }
                 }
                 catch { }
                 _net.Send("VEHH", uid, f.ToString("F3", CultureInfo.InvariantCulture), pf.ToString("F3", CultureInfo.InvariantCulture));
@@ -2482,6 +2471,7 @@ namespace BelowZeroMultiplayer
                 {
                     float cur0 = hb.energyMixin.charge;
                     hb.energyMixin.ModifyCharge(f * hb.energyMixin.capacity - cur0);
+                    Log.LogInfo("BZM-VEH 写回 雪狐号 " + f.ToString("F2"));
                     return;
                 }
                 EnergyInterface ei = ui.GetComponent<EnergyInterface>();
@@ -2493,18 +2483,24 @@ namespace BelowZeroMultiplayer
                     float target = f * cap;
                     if (target > charge) ei.AddEnergy(target - charge);
                     else if (target < charge) ei.ConsumeEnergy(charge - target);
+                    Log.LogInfo("BZM-VEH 写回 能量接口 " + f.ToString("F2"));
                     return;
                 }
                 SeaTruckSegment sg = ui.GetComponent<SeaTruckSegment>();
-                if (sg != null && sg.relay != null)
+                if (sg != null)
                 {
-                    float mx = sg.relay.GetMaxPower();
-                    float cur = sg.relay.GetPower();
-                    float d = f * mx - cur;
-                    if (Mathf.Abs(d) > 0.5f)
+                    PowerRelay rel = (sg.motor != null && sg.motor.relay != null) ? sg.motor.relay : sg.relay;
+                    if (rel != null)
                     {
-                        float modified;
-                        sg.relay.ModifyPower(d, out modified);
+                        float mx = rel.GetMaxPower();
+                        float cur = rel.GetPower();
+                        float d = f * mx - cur;
+                        if (Mathf.Abs(d) > 0.5f)
+                        {
+                            float modified;
+                            rel.ModifyPower(d, out modified);
+                        }
+                        Log.LogInfo("BZM-VEH 写回 海蛟号 f=" + f.ToString("F2") + " cur=" + cur.ToString("F1") + "/" + mx.ToString("F1") + " d=" + d.ToString("F1"));
                     }
                 }
             }
