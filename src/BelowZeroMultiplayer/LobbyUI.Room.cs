@@ -50,6 +50,12 @@ namespace BelowZeroMultiplayer
         /// <summary>在不在房间里。</summary>
         public bool InRoom { get { return !string.IsNullOrEmpty(_roomId); } }
 
+        /// <summary>服务器来了新的玩家状态（血量等）→ 下一帧刷新房间页。</summary>
+        public void MarkRoomPageDirty()
+        {
+            _roomPageDirty = true;
+        }
+
         /// <summary>
         /// 断线重连之后：服务器已经把我们当新人（新 playerId、不在任何房间）。
         /// 清掉本地残留的房间状态，否则 Ctrl+R 会打开一个服务器上早就没了的旧房间页，
@@ -451,6 +457,11 @@ namespace BelowZeroMultiplayer
                 if (kv.Key == MyId)
                 {
                     sb.Append(Loc.T("  (我)", "  (you)"));
+                }
+                string vt = Plugin.VitalsText(kv.Key);
+                if (vt.Length > 0)
+                {
+                    sb.Append("   ").Append(vt);
                 }
                 sb.Append('\n');
             }

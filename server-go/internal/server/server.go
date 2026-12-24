@@ -172,6 +172,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleItemDrop(c, msg)
 	case proto.TypeTruckIn:
 		s.handleTruckIn(c, msg)
+	case proto.TypePStat:
+		s.handlePStat(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
@@ -481,6 +483,18 @@ func (s *Server) handleItemDrop(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeItemDrop, args...)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handlePStat：玩家血量/食物/水/氧气。同房间转发，带服务器记的 playerId。
+func (s *Server) handlePStat(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 6 {
+		return
+	}
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	out := proto.Build(proto.TypePStat, args...)
 	c.Room.Broadcast(out, c.PlayerID)
 }
 

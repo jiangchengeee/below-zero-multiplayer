@@ -542,6 +542,84 @@ namespace BelowZeroMultiplayer
             return false;
         }
 
+        // ---------------- 玩家状态（血量/食物/水/氧气） ----------------
+
+        private class PlayerVitals
+        {
+            public float Health, MaxHealth, Food, Water, Oxygen, MaxOxygen;
+            public float At;
+        }
+        private readonly Dictionary<int, PlayerVitals> _remoteVitals = new Dictionary<int, PlayerVitals>();
+        private float _vitalsSendAt;
+
+        private void PollPlayerVitals()
+        {
+            if (_net == null || _net.PlayerId == 0) return;
+            if (Time.unscaledTime < _vitalsSendAt) return;
+            _vitalsSendAt = Time.unscaledTime + 1f;
+
+            Player p = Player.main;
+            if (p == null || p.liveMixin == null || p.oxygenMgr == null) return;
+            Survival sv = p.GetComponent<Survival>();
+            float food = sv != null ? sv.food : 0f;
+            float water = sv != null ? sv.water : 0f;
+            _net.Send("PSTAT",
+                p.liveMixin.health.ToString("F1", CultureInfo.InvariantCulture),
+                p.liveMixin.maxHealth.ToString("F1", CultureInfo.InvariantCulture),
+                food.ToString("F1", CultureInfo.InvariantCulture),
+                water.ToString("F1", CultureInfo.InvariantCulture),
+                p.oxygenMgr.GetOxygenAvailable().ToString("F1", CultureInfo.InvariantCulture),
+                p.oxygenMgr.GetOxygenCapacity().ToString("F1", CultureInfo.InvariantCulture));
+        }
+
+        private void OnPStat(NetMessage msg)
+        {
+            if (msg.Args.Length < 7) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            PlayerVitals v = new PlayerVitals
+            {
+                Health = PF(msg.Arg(1)),
+                MaxHealth = PF(msg.Arg(2)),
+                Food = PF(msg.Arg(3)),
+                Water = PF(msg.Arg(4)),
+                Oxygen = PF(msg.Arg(5)),
+                MaxOxygen = PF(msg.Arg(6)),
+                At = Time.unscaledTime
+            };
+            _remoteVitals[id] = v;
+            if (_ui != null) _ui.MarkRoomPageDirty();
+        }
+
+        /// <summary>给房间页成员列表用的一行：HP 80/100  O2 45/90  Food 60  Water 70。</summary>
+        public static string VitalsText(int id)
+        {
+            Plugin inst = _instance;
+            if (inst == null) return "";
+            float h=0,mh=0,food=0,water=0,o2=0,mo2=0;
+
+            if (inst._net != null && id == inst._net.PlayerId)
+            {
+                Player p = Player.main;
+                if (p == null || p.liveMixin == null || p.oxygenMgr == null) return "";
+                Survival sv = p.GetComponent<Survival>();
+                h = p.liveMixin.health; mh = p.liveMixin.maxHealth;
+                food = sv != null ? sv.food : 0f;
+                water = sv != null ? sv.water : 0f;
+                o2 = p.oxygenMgr.GetOxygenAvailable(); mo2 = p.oxygenMgr.GetOxygenCapacity();
+            }
+            else
+            {
+                PlayerVitals v;
+                if (!inst._remoteVitals.TryGetValue(id, out v)) return "";
+                if (Time.unscaledTime - v.At > 5f) return "";
+                h = v.Health; mh = v.MaxHealth; food = v.Food; water = v.Water; o2 = v.Oxygen; mo2 = v.MaxOxygen;
+            }
+            return "HP " + Mathf.RoundToInt(h) + "/" + Mathf.RoundToInt(mh)
+                + "  O2 " + Mathf.RoundToInt(o2) + "/" + Mathf.RoundToInt(mo2)
+                + "  Food " + Mathf.RoundToInt(food) + "  Water " + Mathf.RoundToInt(water);
+        }
+
         // ---------------- 海蛟号“车里有人”状态（车厢拼接/分离/引导 的操作锁） ----------------
         //
         // 海蛟号是按车厢拼起来的：引导一节车厢（坐到它的驾驶位）会把它和前面断开，
@@ -845,6 +923,7 @@ namespace BelowZeroMultiplayer
             SendAnimState();
             SendVehicleState();
             PollTruckInside();
+            PollPlayerVitals();
             PollBaseSync();
 
             string trig;
@@ -1281,6 +1360,7 @@ namespace BelowZeroMultiplayer
             _entTracks.Clear();
             _remoteTruckIn.Clear();
             _remoteTruckInAt.Clear();
+            _remoteVitals.Clear();
             // 切场景后 10 秒内看到的基地当作“读档自带的”（只记录不发）；
             // 10 秒后新冒出来的才是玩家新建的。之前用“第一次扫就算初始化”，
             // 但读档时第一次扫可能基地还没生成 → 已有基地会被误判成新基地发出去。
@@ -1403,6 +1483,9 @@ namespace BelowZeroMultiplayer
                         break;
                     case "TRUCK_IN":
                         OnTruckIn(msg);
+                        break;
+                    case "PSTAT":
+                        OnPStat(msg);
                         break;
                     case "WELCOME":
                         // Net 已经处理过了（分配 playerId）。
