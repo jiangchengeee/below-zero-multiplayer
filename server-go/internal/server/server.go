@@ -156,6 +156,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleAnim(c, msg, 0)
 	case proto.TypeEnt:
 		s.handleEnt(c, msg, 0)
+	case proto.TypeVehHealth:
+		s.handleVehHealth(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -375,6 +377,17 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 		return
 	}
 	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleVehHealth：载具耐久（healthFraction）。同房间转发，带服务器记的 playerId。
+func (s *Server) handleVehHealth(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 {
+		return
+	}
+	args := make([]string, 0, len(msg.Args)+1)
+	args = append(args, strconv.Itoa(c.PlayerID))
+	args = append(args, msg.Args...)
+	c.Room.Broadcast(proto.Build(proto.TypeVehHealth, args...), c.PlayerID)
 }
 
 // handleEnt：世界实体（载具）位姿同步。同房间转发；playerId 用服务器记的。

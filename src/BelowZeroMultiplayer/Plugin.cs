@@ -1282,6 +1282,7 @@ namespace BelowZeroMultiplayer
             PumpNetwork();
             SendAnimState();
             SendVehicleState();
+            SendVehicleHealth();
             PollTruckInside();
             PollPlayerVitals();
             UpdateRemoteVitalsHuds();
@@ -1832,6 +1833,9 @@ namespace BelowZeroMultiplayer
                     case "ENT":
                         OnEnt(msg);
                         break;
+                    case "VEHH":
+                        OnVehHealth(msg);
+                        break;
                     case "BASE":
                         OnBase(msg);
                         break;
@@ -2326,6 +2330,44 @@ namespace BelowZeroMultiplayer
                 Log.LogInfo("BZM-ENT 发送 " + t.name + " uid=" + ui.Id
                     + " pos=" + pos.ToString("F1") + " rot=" + rot.eulerAngles.ToString("F0"));
             }
+        }
+
+        private float _vehHealthSendAt;
+
+        /// <summary>把自己正在开的载具的耐久（LiveMixin health 比例）每秒发一次。</summary>
+        private void SendVehicleHealth()
+        {
+            if (_net == null || _net.PlayerId == 0) return;
+            if (Time.unscaledTime < _vehHealthSendAt) return;
+            _vehHealthSendAt = Time.unscaledTime + 1f;
+            if (_localPilotedUids.Count == 0) return;
+
+            foreach (string uid in _localPilotedUids)
+            {
+                UniqueIdentifier ui;
+                if (!UniqueIdentifier.TryGetIdentifier(uid, out ui) || ui == null) continue;
+                LiveMixin lm = ui.GetComponent<LiveMixin>();
+                if (lm == null) lm = ui.GetComponentInParent<LiveMixin>();
+                if (lm == null) continue;
+                float f = lm.maxHealth > 0.01f ? Mathf.Clamp01(lm.health / lm.maxHealth) : 1f;
+                _net.Send("VEHH", uid, f.ToString("F3", CultureInfo.InvariantCulture));
+            }
+        }
+
+        private void OnVehHealth(NetMessage msg)
+        {
+            if (msg.Args.Length < 3) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            string uid = msg.Arg(1);
+            if (_localPilotedUids.Contains(uid)) return;   // 我自己在开的这辆，以本地为准
+            float f = PF(msg.Arg(2));
+            UniqueIdentifier ui;
+            if (!UniqueIdentifier.TryGetIdentifier(uid, out ui) || ui == null) return;
+            LiveMixin lm = ui.GetComponent<LiveMixin>();
+            if (lm == null) lm = ui.GetComponentInParent<LiveMixin>();
+            if (lm == null) return;
+            lm.health = Mathf.Clamp01(f) * lm.maxHealth;
         }
 
         private void OnEnt(NetMessage msg)

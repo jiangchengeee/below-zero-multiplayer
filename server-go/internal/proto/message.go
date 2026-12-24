@@ -38,6 +38,7 @@ const (
 
 	// 世界实体（载具位姿）：双向: ENT <playerId> <uid> <x> <y> <z> <qx> <qy> <qz> <qw>
 	TypeEnt = "ENT"
+	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 
 	// 基地快照：双向: BASE <playerId> <key> <base64 protobuf>
 	TypeBase = "BASE"
