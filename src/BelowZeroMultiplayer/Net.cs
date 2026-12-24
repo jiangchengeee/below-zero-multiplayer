@@ -61,8 +61,10 @@ namespace BelowZeroMultiplayer
 
             m.Type = f[0];
             m.Args = new string[f.Length - 1];
+            bool hasPct = line.IndexOf('%') >= 0;
             for (int i = 1; i < f.Length; i++)
             {
+                if (!hasPct) { m.Args[i - 1] = f[i]; continue; }   // base64 里没有 % → 不用逐字符转义
                 try
                 {
                     m.Args[i - 1] = Uri.UnescapeDataString(f[i]);
@@ -321,15 +323,19 @@ namespace BelowZeroMultiplayer
 
         private void DrainKcpLines()
         {
+            if (_kcpLineBuf.Length == 0) return;
+            // 之前每行都 ToString() 复制整个缓冲 + Remove 前移 → 大存档时 O(n²) 很慢
+            string s = _kcpLineBuf.ToString();
+            int start = 0;
             while (true)
             {
-                string s = _kcpLineBuf.ToString();
-                int nl = s.IndexOf('\n');
+                int nl = s.IndexOf('\n', start);
                 if (nl < 0) break;
-                string line = s.Substring(0, nl).TrimEnd('\r');
-                _kcpLineBuf.Remove(0, nl + 1);
+                string line = s.Substring(start, nl - start).TrimEnd('\r');
+                start = nl + 1;
                 HandleIncomingLine(line);
             }
+            if (start > 0) _kcpLineBuf.Remove(0, start);
         }
 
         /// <summary>收到一条裸 UDP 不可靠包：U &lt;seq&gt; &lt;TYPE&gt; &lt;playerId&gt; &lt;args...&gt;。</summary>

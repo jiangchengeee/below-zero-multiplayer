@@ -24,7 +24,7 @@ import (
 //   - 客户端之间不用打洞（NAT 之类的麻烦全免）
 
 // 每块 4KB（base64 之后约 5.4KB 一行）
-const saveChunkSize = 4096
+const saveChunkSize = 16384   // 4K→16K：消息数少 4 倍，KCP/文本协议开销大减
 
 // 单存档上限 64MB（现在这个存档 9.6MB，留点余量）
 const maxSaveSize = 64 * 1024 * 1024

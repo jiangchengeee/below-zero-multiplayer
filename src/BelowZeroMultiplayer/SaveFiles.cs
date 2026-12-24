@@ -20,7 +20,7 @@ namespace BelowZeroMultiplayer
     /// </summary>
     public static class SaveFiles
     {
-        public const int ChunkSize = 4096;
+        public const int ChunkSize = 16384;   // 要和 server saveChunkSize 一致
 
         /// <summary>SavedGames 目录。</summary>
         public static string Root

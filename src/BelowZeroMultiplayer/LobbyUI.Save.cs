@@ -408,13 +408,23 @@ namespace BelowZeroMultiplayer
             Sender("SAVE_REQ", new string[0]);
         }
 
+        private float _downStartAt;
+        private float _downLogAt;
+        private float _downLastProgressAt;
+        private bool[] _downHave;
+
         private void OnSaveInfo(NetMessage msg)
         {
             _downTotal = msg.IntArg(0);
             _downChunkCount = (_downTotal + SaveFiles.ChunkSize - 1) / SaveFiles.ChunkSize;
             _downBuf = new byte[_downTotal];
+            _downHave = new bool[_downChunkCount];
             _downReceived = 0;
             _downRequested = 0;
+            _downStartAt = Time.unscaledTime;
+            _downLogAt = Time.unscaledTime + 2f;
+            _downLastProgressAt = Time.unscaledTime;
+            Plugin.Log.LogInfo("BZM: 存档下载开始 total=" + _downTotal + " chunks=" + _downChunkCount + " chunkSize=" + SaveFiles.ChunkSize);
         }
 
         private void OnSaveFileLine(NetMessage msg)
@@ -448,7 +458,12 @@ namespace BelowZeroMultiplayer
             }
 
             Buffer.BlockCopy(part, 0, _downBuf, off, part.Length);
-            _downReceived++;
+            if (_downHave != null && idx >= 0 && idx < _downHave.Length && !_downHave[idx])
+            {
+                _downHave[idx] = true;
+                _downReceived++;
+                _downLastProgressAt = Time.unscaledTime;
+            }
 
             if (_downReceived >= _downChunkCount)
             {
@@ -463,16 +478,44 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
-            // 保持 8 块左右的"在途"窗口：收到一批再要下一批
-            while (_downRequested < _downChunkCount && _downRequested - _downReceived < 64)
+            // 在途窗口：128 块 × 16KB = 2MB（之前 64×4KB=256KB，RTT 一卡就慢）
+            while (_downRequested < _downChunkCount && _downRequested - _downReceived < 128)
             {
-                int want = Math.Min(64, _downChunkCount - _downRequested);
+                int want = Math.Min(128, _downChunkCount - _downRequested);
                 Sender("SAVE_GET", new[] { _downRequested.ToString(), want.ToString() });
                 _downRequested += want;
             }
 
+            // 丢块补救：KCP 队列满了会丢(服务器 SendMessage 不阻塞)，3 秒没进展就把缺的块重发
+            if (_downHave != null && _downRequested >= _downChunkCount
+                && Time.unscaledTime - _downLastProgressAt > 3f)
+            {
+                _downLastProgressAt = Time.unscaledTime;
+                int i = 0, resent = 0;
+                while (i < _downChunkCount && resent < 64)
+                {
+                    if (_downHave[i]) { i++; continue; }
+                    int j = i;
+                    while (j + 1 < _downChunkCount && !_downHave[j + 1] && resent + (j + 1 - i) < 64) j++;
+                    int cnt = j - i + 1;
+                    Sender("SAVE_GET", new[] { i.ToString(), cnt.ToString() });
+                    resent += cnt;
+                    i = j + 1;
+                }
+                Plugin.Log.LogWarning("BZM: 存档下载 3 秒没进展 → 重新要缺的块（还缺 " + (_downChunkCount - _downReceived) + "）");
+            }
+
             int pct = Math.Min(100, _downReceived * SaveFiles.ChunkSize * 100 / Math.Max(1, _downTotal));
             _hint.text = string.Format(Loc.T("正在下载存档… {0}%", "Downloading save… {0}%"), pct);
+
+            if (Time.unscaledTime >= _downLogAt)
+            {
+                _downLogAt = Time.unscaledTime + 2f;
+                double sec = Math.Max(0.01, Time.unscaledTime - _downStartAt);
+                Plugin.Log.LogInfo("BZM: 下载进度 " + _downReceived + "/" + _downChunkCount
+                    + " = " + (_downReceived * SaveFiles.ChunkSize / 1048576.0).ToString("F1") + "MB"
+                    + "  " + (_downReceived * SaveFiles.ChunkSize / 1048576.0 / sec).ToString("F2") + "MB/s");
+            }
         }
 
         private void FinishDownload()
