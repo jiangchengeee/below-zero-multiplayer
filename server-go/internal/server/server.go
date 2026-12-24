@@ -200,6 +200,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleRoomDissolve(c)
 	case proto.TypeChat:
 		s.handleChat(c, msg)
+	case proto.TypeInWorld:
+		s.handleInWorld(c)
 	case proto.TypeSaveBegin:
 		s.handleSaveBegin(c, msg)
 	case proto.TypeSaveFile:
@@ -851,6 +853,15 @@ func (s *Server) clearRoomRefs(r *room.Room) {
 			cl.Room = nil
 		}
 	}
+}
+
+// handleInWorld：客户端加载完存档、真正进入世界时发来 → 告诉房间里其他人
+func (s *Server) handleInWorld(c *hub.Client) {
+	if c.PlayerID == 0 || c.Room == nil {
+		return
+	}
+	out := proto.Build(proto.TypeInWorld, strconv.Itoa(c.PlayerID), c.Name)
+	c.Room.Broadcast(out, c.PlayerID)
 }
 
 // ---------------- 聊天 ----------------

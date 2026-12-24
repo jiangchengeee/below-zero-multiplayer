@@ -100,6 +100,8 @@ const (
 	TypeRoomDissolve  = "ROOM_DISSOLVE"  // C→S: （只有房主能发）
 	TypeRoomDissolved = "ROOM_DISSOLVED" // S→C: <原因>
 
+	// 玩家真正进了世界（存档加载完/出生完）：S→C 房间广播 INWORLD <playerId> <名字>
+	TypeInWorld = "INWORLD"
 	// 聊天
 	// 存档传输（M4.5）
 	TypeSaveBegin = "SAVE_BEGIN" // C→S: <总字节> <文件数>        仅房主，开始上传

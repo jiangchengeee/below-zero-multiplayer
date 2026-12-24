@@ -763,6 +763,26 @@ namespace BelowZeroMultiplayer
             catch { return false; }
         }
 
+        private bool _inWorldAnnounced;
+
+        /// <summary>存档加载完、出生传送也做完 → 告诉房间里的人“我进世界了”。</summary>
+        private void TryAnnounceInWorld()
+        {
+            if (_inWorldAnnounced) return;
+            if (_net == null || _net.PlayerId == 0) return;
+            if (_ui == null || !_ui.InRoom) return;
+            if (Player.main == null || WaitScreen.IsWaiting) return;
+            if (_spawnNearHost) return;   // 出生传送还没做完
+            _inWorldAnnounced = true;
+            _net.Send("INWORLD");
+            Log.LogInfo("BZM: 进入世界 → 发 INWORLD");
+        }
+
+        public static void ResetWorldAnnounce()
+        {
+            if (_instance != null) _instance._inWorldAnnounced = false;
+        }
+
         private void TrySpawnNearHost()
         {
             if (!_spawnNearHost) return;
@@ -1328,6 +1348,7 @@ namespace BelowZeroMultiplayer
             PollRespawnPoint();
             PollBaseSync();
             TrySpawnNearHost();
+            TryAnnounceInWorld();
 
             string trig;
             while (TriggerQueue.TryDequeue(out trig))
@@ -1547,6 +1568,30 @@ namespace BelowZeroMultiplayer
                         {
                             rp.Go.transform.position = seat.position;
                             rp.Go.transform.rotation = seat.rotation;
+                        }
+                    }
+                    else if (rp.Animator != null && _remoteTruckIn.TryGetValue(kv.Key, out string inTruckUid)
+                             && !string.IsNullOrEmpty(inTruckUid) && inTruckUid != "-")
+                    {
+                        // 对方在海蛟号里（不是驾驶座）→ POS 的 66ms 缓冲 vs 海蛟号 120ms 插值有
+                        // 时间差，车在走时模型会“飘”到车外面。直接对齐到本地那辆海蛟号里。
+                        SeaTruckSegment inTruck = FindTruckSegmentByUid(inTruckUid);
+                        if (inTruck != null)
+                        {
+                            Vector3 anchorPos = inTruck.transform.position;
+                            bool got = false;
+                            if (_truckSegCache != null)
+                            {
+                                for (int si = 0; si < _truckSegCache.Length && !got; si++)
+                                {
+                                    SeaTruckSegment sg2 = _truckSegCache[si];
+                                    if (sg2 == null) continue;
+                                    RespawnPoint rp2 = sg2.GetComponentInChildren<RespawnPoint>(true);
+                                    if (rp2 != null) { anchorPos = rp2.GetSpawnPosition(); got = true; }
+                                }
+                            }
+                            rp.Go.transform.position = anchorPos;
+                            rp.Go.transform.rotation = inTruck.transform.rotation;
                         }
                     }
 
@@ -2389,7 +2434,18 @@ namespace BelowZeroMultiplayer
                 if (lm == null) lm = ui.GetComponentInParent<LiveMixin>();
                 if (lm == null) continue;
                 float f = lm.maxHealth > 0.01f ? Mathf.Clamp01(lm.health / lm.maxHealth) : 1f;
-                _net.Send("VEHH", uid, f.ToString("F3", CultureInfo.InvariantCulture));
+                float pf = -1f;
+                try
+                {
+                    Exosuit exo = ui.GetComponent<Exosuit>();
+                    Hoverbike hb = ui.GetComponent<Hoverbike>();
+                    SeaTruckSegment sg = ui.GetComponent<SeaTruckSegment>();
+                    if (exo != null) { float h1, p1, t1; exo.GetHUDValues(out h1, out p1, out t1); pf = p1; }
+                    else if (hb != null) { float h2, p2; hb.GetHUDValues(out h2, out p2); pf = p2; }
+                    else if (sg != null && sg.relay != null) { float mx = sg.relay.GetMaxPower(); pf = mx > 0.001f ? sg.relay.GetPower() / mx : 0f; }
+                }
+                catch { }
+                _net.Send("VEHH", uid, f.ToString("F3", CultureInfo.InvariantCulture), pf.ToString("F3", CultureInfo.InvariantCulture));
             }
         }
 
@@ -2407,6 +2463,52 @@ namespace BelowZeroMultiplayer
             if (lm == null) lm = ui.GetComponentInParent<LiveMixin>();
             if (lm == null) return;
             lm.health = Mathf.Clamp01(f) * lm.maxHealth;
+
+            if (msg.Args.Length >= 4)
+            {
+                float pf = PF(msg.Arg(3));
+                if (pf >= 0f) ApplyVehiclePower(ui, pf);
+            }
+        }
+
+        /// <summary>把电量比例写回载具（海虾号/雪狐号用能量接口，海蛟号用 relay）。</summary>
+        private void ApplyVehiclePower(UniqueIdentifier ui, float frac)
+        {
+            try
+            {
+                float f = Mathf.Clamp01(frac);
+                Hoverbike hb = ui.GetComponent<Hoverbike>();
+                if (hb != null && hb.energyMixin != null)
+                {
+                    float cur0 = hb.energyMixin.charge;
+                    hb.energyMixin.ModifyCharge(f * hb.energyMixin.capacity - cur0);
+                    return;
+                }
+                EnergyInterface ei = ui.GetComponent<EnergyInterface>();
+                if (ei == null) ei = ui.GetComponentInChildren<EnergyInterface>(true);
+                if (ei != null)
+                {
+                    float charge, cap;
+                    ei.GetValues(out charge, out cap);
+                    float target = f * cap;
+                    if (target > charge) ei.AddEnergy(target - charge);
+                    else if (target < charge) ei.ConsumeEnergy(charge - target);
+                    return;
+                }
+                SeaTruckSegment sg = ui.GetComponent<SeaTruckSegment>();
+                if (sg != null && sg.relay != null)
+                {
+                    float mx = sg.relay.GetMaxPower();
+                    float cur = sg.relay.GetPower();
+                    float d = f * mx - cur;
+                    if (Mathf.Abs(d) > 0.5f)
+                    {
+                        float modified;
+                        sg.relay.ModifyPower(d, out modified);
+                    }
+                }
+            }
+            catch (Exception e) { Log.LogWarning("BZM: 写回电量失败: " + e.Message); }
         }
 
         private void OnEnt(NetMessage msg)

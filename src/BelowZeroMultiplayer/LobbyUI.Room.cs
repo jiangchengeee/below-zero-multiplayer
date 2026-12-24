@@ -245,6 +245,7 @@ namespace BelowZeroMultiplayer
             switch (msg.Type)
             {
                 case "ROOM_CREATED":
+                    Plugin.ResetWorldAnnounce();
                     _roomId = msg.Arg(0);
                     _roomName = "";
                     _roomHostId = MyId;   // 自己就是房主
@@ -265,6 +266,7 @@ namespace BelowZeroMultiplayer
                     break;
 
                 case "ROOM_JOINED":
+                    Plugin.ResetWorldAnnounce();
                     _roomId = msg.Arg(0);
                     _roomHostId = msg.IntArg(2);
                     _roomCount = msg.IntArg(4);
@@ -311,10 +313,6 @@ namespace BelowZeroMultiplayer
                         bool isNew = !_members.ContainsKey(pid);
                         _members[pid] = name;
                         _pending.Remove(pid);
-                        if (isNew && pid != MyId && !_infoRefreshing)
-                        {
-                            Toast(name + Loc.T(" 加入了房间", " joined the room"));
-                        }
                         RefreshRoomPage();
                     }
                     break;

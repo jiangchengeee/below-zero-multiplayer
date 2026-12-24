@@ -787,6 +787,13 @@ namespace BelowZeroMultiplayer
                     OnRoomPeekIcon(msg);
                     break;
 
+                case "INWORLD":
+                    if (msg.IntArg(0) != MyId)
+                    {
+                        Toast(msg.Arg(1) + Loc.T(" 加入了房间", " joined the room"));
+                    }
+                    break;
+
                 case "ROOMS_CHANGED":
                     // 存档上传完了 → 房间列表变了，大厅开着就刷新一下
                     if (_isOpen && !InRoom && _lobbyPage != null && _lobbyPage.activeSelf
