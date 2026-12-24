@@ -863,20 +863,28 @@ namespace BelowZeroMultiplayer
             if (Time.unscaledTime < _hostRescueAt) return;
             _hostRescueDone = true;
 
-            Vector3 rp;
-            try { rp = Player.main.GetRespawnPosition(); } catch { return; }
-            if (rp.sqrMagnitude < 0.001f) return;
-            Vector3 cur = Player.main.transform.position;
-            if ((cur - rp).sqrMagnitude < 100f * 100f) return;   // 本来就在附近 → 正常
-            bool has = false;
+            // 必须拿到「真正有效」的 interior（IsValidForRespawn() 也要 true）。
+            // 只判非空会踩坑：海蛟号上电前 GetRespawnInterior 会返回 SeaTruckSegment（非空但 invalid）
+            // → GetRespawnPosition() 退回剧情检查点 → 于是把房主从海蛟号移到了海面（上一轮的 bug）。
+            IInteriorSpace intr = null;
             try
             {
                 var mi = typeof(Player).GetMethod("GetRespawnInterior", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                 object o = mi != null ? mi.Invoke(Player.main, null) : null;
-                has = o != null && !(o is UnityEngine.Object && (UnityEngine.Object)o == null);
+                intr = o as IInteriorSpace;
             }
             catch { }
-            if (!has) return;   // 复活点是剧情检查点 → 别动
+            if (intr == null) return;
+            bool valid = false;
+            try { valid = intr.IsValidForRespawn(); } catch { }
+            if (!valid) return;
+            RespawnPoint rpPoint = null;
+            try { rpPoint = intr.GetRespawnPoint(); } catch { }
+            if (rpPoint == null) return;
+            Vector3 rp = rpPoint.GetSpawnPosition();
+            if (rp.sqrMagnitude < 0.001f) return;
+            Vector3 cur = Player.main.transform.position;
+            if ((cur - rp).sqrMagnitude < 100f * 100f) return;   // 本来就在附近 → 正常
             Log.LogWarning("BZM: 房主不在复活点附近（" + cur.ToString("F1") + " vs " + rp.ToString("F1") + "）→ 移回复活点");
             try { Player.main.MovePlayerToRespawnPoint(false); } catch (Exception e) { Log.LogWarning("BZM: 房主移回复活点失败: " + e.Message); }
         }
