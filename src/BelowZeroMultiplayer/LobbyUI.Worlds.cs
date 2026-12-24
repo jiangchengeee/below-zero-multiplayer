@@ -1,0 +1,457 @@
+using System;
+using System.Collections.Generic;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BelowZeroMultiplayer
+{
+    /// <summary>
+    /// Persistent server-world browser and creation flow. This uses the same
+    /// UGUI panel/theme as the lobby instead of introducing a second UI stack.
+    /// </summary>
+    public partial class LobbyUI
+    {
+        private sealed class WorldEntry
+        {
+            public string Id, Name, Status;
+            public int Members, Max, IsCreator;
+            public long LastPlayed;
+            public ulong Revision, Checkpoint;
+        }
+
+        private GameObject _worldHubPage;
+        private GameObject _worldCreatePage;
+        private Transform _worldListRoot;
+        private Text _worldSummary;
+        private InputField _worldNameInput;
+        private Text _worldCreateSummary;
+        private readonly List<Button> _worldMaxButtons = new List<Button>();
+        private readonly List<WorldEntry> _worlds = new List<WorldEntry>();
+        private bool _worldCreateFromLocal = true;
+        private int _worldCreateMax = 4;
+        private string _pendingWorldImportSlot;
+        private string _pendingWorldImportID;
+        private byte[] _worldUploadBlob;
+        private int _worldUploadNext;
+        private int _worldUploadCount;
+        private bool _worldUploadStarted;
+
+        private void BuildWorldPages()
+        {
+            BuildWorldHubPage();
+            BuildWorldCreatePage();
+        }
+
+        private void BuildWorldHubPage()
+        {
+            _worldHubPage = NewPage("WorldHubPage");
+            MakeButton(_worldHubPage.transform, Loc.T("← 返回大厅", "← Back to lobby"),
+                new Vector2(-392f, 208f), new Vector2(150f, 42f), () => ShowPage(_lobbyPage));
+            MakeButton(_worldHubPage.transform, Loc.T("刷新", "Refresh"),
+                new Vector2(205f, 208f), new Vector2(110f, 42f), RequestWorldList);
+            MakeButton(_worldHubPage.transform, Loc.T("＋ 创建世界", "＋ Create world"),
+                new Vector2(365f, 208f), new Vector2(170f, 42f), () => ShowPage(_worldCreatePage),
+                BtnKind.Primary);
+
+            Text kicker = MakeText(_worldHubPage.transform, Loc.T("服务器持久世界", "PERSISTENT SERVER WORLDS"),
+                14, TextAnchor.MiddleLeft, new Vector2(-330f, 164f), new Vector2(300f, 24f));
+            kicker.color = UiStyle.Accent;
+            _worldSummary = MakeText(_worldHubPage.transform, Loc.T("正在读取世界…", "Loading worlds…"),
+                17, TextAnchor.MiddleLeft, new Vector2(70f, 164f), new Vector2(610f, 26f));
+            _worldSummary.color = UiStyle.TextDim;
+
+            GameObject scrollGo = NewStretch("WorldScroll", _worldHubPage.transform,
+                new Vector2(50f, 48f), new Vector2(-50f, -142f));
+            ScrollRect scroll = scrollGo.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 28f;
+
+            GameObject viewport = NewStretch("Viewport", scrollGo.transform, Vector2.zero, Vector2.zero);
+            viewport.AddComponent<Image>().color = new Color(0, 0, 0, 0.001f);
+            viewport.AddComponent<Mask>().showMaskGraphic = false;
+            scroll.viewport = viewport.GetComponent<RectTransform>();
+
+            GameObject content = new GameObject("Content");
+            content.transform.SetParent(viewport.transform, false);
+            RectTransform crt = content.AddComponent<RectTransform>();
+            crt.anchorMin = new Vector2(0f, 1f);
+            crt.anchorMax = new Vector2(1f, 1f);
+            crt.pivot = new Vector2(0.5f, 1f);
+            crt.anchoredPosition = Vector2.zero;
+            crt.sizeDelta = new Vector2(0f, 0f);
+            VerticalLayoutGroup layout = content.AddComponent<VerticalLayoutGroup>();
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            layout.spacing = 14f;
+            ContentSizeFitter fitter = content.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            scroll.content = crt;
+            _worldListRoot = content.transform;
+        }
+
+        private void BuildWorldCreatePage()
+        {
+            _worldCreatePage = NewPage("WorldCreatePage");
+            MakeButton(_worldCreatePage.transform, Loc.T("← 返回", "← Back"),
+                new Vector2(-392f, 208f), new Vector2(130f, 42f), () => ShowPage(_worldHubPage));
+
+            Text heading = MakeText(_worldCreatePage.transform, Loc.T("创建新的联机世界", "Create a new online world"),
+                28, TextAnchor.MiddleLeft, new Vector2(-190f, 166f), new Vector2(560f, 42f));
+            heading.color = UiStyle.Text;
+
+            Image card = MakeBox(_worldCreatePage.transform, new Vector2(0f, -20f),
+                new Vector2(840f, 340f), UiStyle.Surface);
+            AddOutline(card.transform);
+
+            Text label = MakeText(card.transform, Loc.T("世界名称", "WORLD NAME"), 14,
+                TextAnchor.MiddleLeft, new Vector2(-300f, 120f), new Vector2(200f, 24f));
+            label.color = UiStyle.TextDim;
+            _worldNameInput = MakeInput(card.transform, Loc.T("给这个世界起个名字…", "Name this world…"),
+                new Vector2(-80f, 74f), new Vector2(440f, 46f));
+
+            Text maxLabel = MakeText(card.transform, Loc.T("人数上限", "PLAYER LIMIT"), 14,
+                TextAnchor.MiddleLeft, new Vector2(-300f, 16f), new Vector2(180f, 24f));
+            maxLabel.color = UiStyle.TextDim;
+            _worldMaxButtons.Clear();
+            for (int i = 0; i < 3; i++)
+            {
+                int count = i + 2;
+                Button button = MakeButton(card.transform, count + Loc.T(" 人", " players"),
+                    new Vector2(-245f + i * 116f, -30f), new Vector2(102f, 42f),
+                    () => { _worldCreateMax = count; RefreshWorldCreateSummary(); });
+                _worldMaxButtons.Add(button);
+            }
+
+            Text sourceLabel = MakeText(card.transform, Loc.T("初始世界", "START FROM"), 14,
+                TextAnchor.MiddleLeft, new Vector2(-300f, -84f), new Vector2(200f, 24f));
+            sourceLabel.color = UiStyle.TextDim;
+            MakeButton(card.transform, Loc.T("从本地存档导入", "Import local save"),
+                new Vector2(-215f, -126f), new Vector2(220f, 44f),
+                () => { _worldCreateFromLocal = true; _savePickForWorld = true; ShowPage(_savePickPage); });
+            MakeButton(card.transform, Loc.T("新游戏", "New game"),
+                new Vector2(25f, -126f), new Vector2(180f, 44f),
+                () => { _worldCreateFromLocal = false; RefreshWorldCreateSummary(); });
+
+            _worldCreateSummary = MakeText(_worldCreatePage.transform, "", 16, TextAnchor.MiddleCenter,
+                new Vector2(0f, -224f), new Vector2(820f, 28f));
+            _worldCreateSummary.color = UiStyle.TextDim;
+            MakeButton(_worldCreatePage.transform, Loc.T("创建世界", "Create world"),
+                new Vector2(0f, -260f), new Vector2(260f, 50f), SubmitWorldCreate, BtnKind.Primary);
+            RefreshWorldCreateSummary();
+        }
+
+        private void RefreshWorldCreateSummary()
+        {
+            for (int i = 0; i < _worldMaxButtons.Count; i++)
+                SetButtonActive(_worldMaxButtons[i], i + 2 == _worldCreateMax);
+            if (_worldCreateSummary == null) return;
+            string source = _worldCreateFromLocal
+                ? (string.IsNullOrEmpty(_saveSlot) ? Loc.T("请选择本地存档", "Choose a local save")
+                    : Loc.T("导入 ", "Import ") + SaveFiles.Friendly(_saveSlot))
+                : Loc.T("创建新游戏，完成初始保存后上传", "Create a new game and upload its first save");
+            _worldCreateSummary.text = string.Format(Loc.T("{0} 人  ·  {1}", "{0} players  ·  {1}"),
+                _worldCreateMax, source);
+        }
+
+        private void SubmitWorldCreate()
+        {
+            string name = _worldNameInput != null ? _worldNameInput.text.Trim() : "";
+            if (string.IsNullOrEmpty(name))
+            {
+                _hint.text = Loc.T("请先填写世界名称", "Enter a world name");
+                return;
+            }
+            if (_worldCreateFromLocal && string.IsNullOrEmpty(_saveSlot))
+            {
+                _hint.text = Loc.T("请先选择本地存档", "Choose a local save first");
+                ShowPage(_savePickPage);
+                return;
+            }
+            _pendingWorldImportSlot = _worldCreateFromLocal ? _saveSlot : null;
+            _hint.text = Loc.T("正在创建世界…", "Creating world…");
+            if (Sender != null)
+                Sender("WORLD_CREATE", new[] { name, _worldCreateMax.ToString() });
+        }
+
+        private void RequestWorldList()
+        {
+            _worlds.Clear();
+            RebuildWorldList();
+            if (_worldSummary != null) _worldSummary.text = Loc.T("正在读取世界…", "Loading worlds…");
+            if (Sender != null) Sender("WORLD_LIST", new string[0]);
+        }
+
+        private void OnWorldServerMessage(NetMessage msg)
+        {
+            switch (msg.Type)
+            {
+                case "WORLD_CREATED":
+                    _pendingWorldImportID = msg.Arg(0);
+                    if (!string.IsNullOrEmpty(_pendingWorldImportSlot))
+                    {
+                        StartWorldUpload(_pendingWorldImportSlot);
+                    }
+                    else
+                    {
+                        _pendingWorldImportID = null;
+                        _hint.text = Loc.T("世界已创建；新游戏完成首次保存后再上传",
+                            "World created; upload it after the new game's first save");
+                        SetOpen(false);
+                        SaveLoader.StartNewGame();
+                    }
+                    break;
+                case "WORLD_ITEM":
+                    _worlds.Add(new WorldEntry
+                    {
+                        Id = msg.Arg(0), Name = msg.Arg(1), Status = msg.Arg(2),
+                        Members = msg.IntArg(3), Max = msg.IntArg(4), IsCreator = msg.IntArg(5),
+                        LastPlayed = ParseLong(msg.Arg(6)), Revision = ParseULong(msg.Arg(7)),
+                        Checkpoint = ParseULong(msg.Arg(8)),
+                    });
+                    break;
+                case "WORLD_LIST_END":
+                    RebuildWorldList();
+                    break;
+                case "WORLD_IMPORT_READY":
+                    if (msg.Arg(0) == _pendingWorldImportID)
+                        StartWorldTcpUpload(msg.Arg(1));
+                    break;
+                case "WORLD_IMPORT_DONE":
+                    _pendingWorldImportID = null;
+                    _hint.text = Loc.T("联机世界已创建", "Online world created");
+                    RequestWorldList();
+                    ShowPage(_worldHubPage);
+                    break;
+                case "WORLD_OPENED":
+                    _hint.text = Loc.T("世界会话已打开；世界加载层将在下一阶段接入",
+                        "World session opened; world loading is the next integration stage");
+                    RequestWorldList();
+                    break;
+                case "WORLD_DELETED":
+                    _hint.text = Loc.T("世界已移入删除保留区", "World moved to deletion retention");
+                    RequestWorldList();
+                    break;
+                case "WORLD_RESTORED":
+                    _hint.text = Loc.T("世界已恢复", "World restored");
+                    RequestWorldList();
+                    break;
+                case "WORLD_ERROR":
+                    _hint.text = WorldErrorText(msg.Arg(1));
+                    break;
+            }
+        }
+
+        private void RebuildWorldList()
+        {
+            if (_worldListRoot == null) return;
+            for (int i = _worldListRoot.childCount - 1; i >= 0; i--)
+                DestroyImmediate(_worldListRoot.GetChild(i).gameObject);
+            if (_worldSummary != null)
+                _worldSummary.text = string.Format(Loc.T("{0} 个世界 · 离线时冻结", "{0} worlds · frozen while offline"), _worlds.Count);
+            if (_worlds.Count == 0)
+            {
+                BuildWorldEmptyState();
+                return;
+            }
+            for (int i = 0; i < _worlds.Count; i++) BuildWorldCard(_worlds[i]);
+        }
+
+        private void BuildWorldEmptyState()
+        {
+            GameObject card = new GameObject("Empty", typeof(RectTransform));
+            card.transform.SetParent(_worldListRoot, false);
+            LayoutElement le = card.AddComponent<LayoutElement>();
+            le.preferredHeight = 220f;
+            Text glyph = MakeText(card.transform, "◇", 42, TextAnchor.MiddleCenter,
+                new Vector2(0f, 28f), new Vector2(120f, 58f));
+            glyph.color = UiStyle.Accent;
+            Text text = MakeText(card.transform, Loc.T("还没有联机世界", "No online worlds yet"),
+                22, TextAnchor.MiddleCenter, new Vector2(0f, -28f), new Vector2(600f, 34f));
+            Text sub = MakeText(card.transform, Loc.T("创建新世界，或在另一台设备上导入存档",
+                "Create a new world or import a save from another device"),
+                16, TextAnchor.MiddleCenter, new Vector2(0f, -64f), new Vector2(700f, 28f));
+            sub.color = UiStyle.TextDim;
+        }
+
+        private void BuildWorldCard(WorldEntry world)
+        {
+            GameObject card = new GameObject("WorldCard", typeof(RectTransform));
+            card.transform.SetParent(_worldListRoot, false);
+            Image bg = card.AddComponent<Image>();
+            bg.sprite = UiStyle.Rounded;
+            bg.type = Image.Type.Sliced;
+            bg.color = UiStyle.Surface;
+            AddOutline(card.transform);
+            LayoutElement le = card.AddComponent<LayoutElement>();
+            le.preferredHeight = 118f;
+            le.minHeight = 118f;
+
+            Image stripe = MakeBox(card.transform, new Vector2(-396f, 0f), new Vector2(5f, 94f),
+                StatusColor(world.Status));
+            stripe.color = StatusColor(world.Status);
+
+            Text name = MakeText(card.transform, world.Name, 22, TextAnchor.MiddleLeft,
+                new Vector2(-170f, 24f), new Vector2(400f, 32f));
+            name.horizontalOverflow = HorizontalWrapMode.Wrap;
+            name.verticalOverflow = VerticalWrapMode.Truncate;
+            Text meta = MakeText(card.transform, string.Format("{0}  ·  {1}/{2}  ·  {3}",
+                world.Status, world.Members, world.Max, PlayedText(world.LastPlayed)),
+                14, TextAnchor.MiddleLeft, new Vector2(-170f, -18f), new Vector2(400f, 24f));
+            meta.color = UiStyle.TextDim;
+
+            if (world.IsCreator != 0)
+            {
+                Text owner = MakeText(card.transform, Loc.T("由我创建", "OWNED BY ME"), 12,
+                    TextAnchor.MiddleCenter, new Vector2(-338f, -43f), new Vector2(100f, 20f));
+                owner.color = UiStyle.Accent;
+            }
+
+            if (world.Status == "READY" || world.Status == "OFFLINE")
+            {
+                WorldEntry captured = world;
+                MakeButton(card.transform, world.Status == "OFFLINE" ? Loc.T("继续", "Resume") : Loc.T("打开", "Open"),
+                    new Vector2(250f, -20f), new Vector2(120f, 40f),
+                    () => { if (Sender != null) Sender("WORLD_OPEN", new[] { captured.Id }); },
+                    BtnKind.Primary);
+            }
+            if (world.IsCreator != 0 && world.Status != "ACTIVE" && world.Status != "DELETED")
+            {
+                WorldEntry captured = world;
+                MakeButton(card.transform, "✕", new Vector2(340f, 32f), new Vector2(34f, 30f),
+                    () => { if (Sender != null) Sender("WORLD_DELETE", new[] { captured.Id }); },
+                    BtnKind.Danger);
+            }
+        }
+
+        private void StartWorldUpload(string slot)
+        {
+            List<string> paths; List<int> sizes; byte[] blob;
+            if (!SaveFiles.ReadSlot(slot, out paths, out sizes, out blob) || blob == null || blob.Length == 0)
+            {
+                _hint.text = Loc.T("读取存档失败，无法导入", "Could not read save for import");
+                return;
+            }
+            try { blob = SaveFiles.Gzip(blob); } catch { }
+            _worldUploadBlob = blob;
+            _worldUploadNext = 0;
+            _worldUploadCount = (blob.Length + SaveFiles.ChunkSize - 1) / SaveFiles.ChunkSize;
+            _worldUploadStarted = false;
+            Sender("WORLD_IMPORT_BEGIN", new[] { _pendingWorldImportID, blob.Length.ToString(), paths.Count.ToString() });
+            for (int i = 0; i < paths.Count; i++)
+                Sender("WORLD_IMPORT_FILE", new[] { _pendingWorldImportID, paths[i], sizes[i].ToString() });
+            Sender("WORLD_IMPORT_READY_REQ", new[] { _pendingWorldImportID });
+        }
+
+        private void StartWorldTcpUpload(string token)
+        {
+            if (_worldUploadBlob == null || _worldUploadStarted) return;
+            _worldUploadStarted = true;
+            byte[] blob = _worldUploadBlob;
+            Thread thread = new Thread(() =>
+            {
+                try
+                {
+                    Net net = NetGetter != null ? NetGetter() : null;
+                    if (net == null) return;
+                    using (TcpClient tc = new TcpClient())
+                    {
+                        tc.Connect(net.Host, net.Port);
+                        NetworkStream ns = tc.GetStream();
+                        byte[] head = Encoding.UTF8.GetBytes(
+                            "WORLD_UP_TCP " + token + " " + blob.Length + "\n");
+                        ns.Write(head, 0, head.Length);
+                        int index = 0;
+                        for (int offset = 0; offset < blob.Length; offset += SaveFiles.ChunkSize, index++)
+                        {
+                            int len = Math.Min(SaveFiles.ChunkSize, blob.Length - offset);
+                            byte[] part = new byte[len];
+                            Buffer.BlockCopy(blob, offset, part, 0, len);
+                            byte[] line = Encoding.UTF8.GetBytes(
+                                "UDATA " + index + " " + SaveFiles.B64(part) + "\n");
+                            ns.Write(line, 0, line.Length);
+                            _worldUploadNext = index + 1;
+                        }
+                        byte[] end = Encoding.UTF8.GetBytes("UDATA_END\n");
+                        ns.Write(end, 0, end.Length);
+                        ns.Flush();
+                    }
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning("BZM: World base 上传失败: " + e.Message);
+                }
+            });
+            thread.IsBackground = true;
+            thread.Name = "BZM-WorldImport";
+            thread.Start();
+            _hint.text = Loc.T("正在导入基础存档…", "Importing base save…");
+        }
+
+        private void TickWorldUi()
+        {
+            if (_worldUploadStarted && _worldUploadBlob != null && _hint != null)
+            {
+                int done = Math.Min(_worldUploadBlob.Length,
+                    _worldUploadNext * SaveFiles.ChunkSize);
+                _hint.text = string.Format(Loc.T("正在导入世界… {0}%", "Importing world… {0}%"),
+                    done * 100 / Math.Max(1, _worldUploadBlob.Length));
+            }
+        }
+
+        private GameObject NewPage(string name)
+        {
+            GameObject page = new GameObject(name);
+            page.transform.SetParent(_panel.transform, false);
+            StretchAll(page.AddComponent<RectTransform>());
+            return page;
+        }
+
+        private static GameObject NewStretch(string name, Transform parent, Vector2 min, Vector2 max)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = min; rt.offsetMax = max;
+            return go;
+        }
+
+        private static Color StatusColor(string status)
+        {
+            if (status == "ACTIVE") return UiStyle.Success;
+            if (status == "DELETING") return UiStyle.DangerSoft;
+            if (status == "CREATING") return UiStyle.Warn;
+            return UiStyle.Accent;
+        }
+
+        private static string PlayedText(long unix)
+        {
+            if (unix <= 0) return Loc.T("尚未游玩", "Never played");
+            DateTime local = DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime;
+            return local.ToString("MM-dd HH:mm");
+        }
+
+        private static string WorldErrorText(string code)
+        {
+            switch (code)
+            {
+                case "world_store_unavailable": return Loc.T("服务器未启用持久世界存储", "World storage is disabled on the server");
+                case "identity_required": return Loc.T("等待 Steam 身份初始化", "Waiting for Steam identity");
+                case "not_creator": return Loc.T("只有创建者可以执行此操作", "Only the creator can do that");
+                case "already_active": return Loc.T("世界正在另一场会话中运行", "The world already has an active session");
+                case "world_limit": return Loc.T("已达到可创建世界数量上限", "World limit reached");
+                default: return Loc.T("世界操作失败：", "World operation failed: ") + code;
+            }
+        }
+
+        private static long ParseLong(string value) { long n; return long.TryParse(value, out n) ? n : 0; }
+        private static ulong ParseULong(string value) { ulong n; return ulong.TryParse(value, out n) ? n : 0; }
+    }
+}

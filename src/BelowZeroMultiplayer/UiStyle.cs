@@ -26,6 +26,10 @@ namespace BelowZeroMultiplayer
 
         public static readonly Color Btn = new Color(0.086f, 0.204f, 0.231f, 0.96f);       // 普通按钮
         public static readonly Color Danger = new Color(0.478f, 0.176f, 0.176f, 0.96f);    // 危险按钮（解散）
+        public static readonly Color Surface = new Color(0.063f, 0.137f, 0.161f, 0.96f);
+        public static readonly Color SurfaceRaised = new Color(0.082f, 0.180f, 0.204f, 0.98f);
+        public static readonly Color Success = new Color(0.392f, 0.843f, 0.616f, 1f);
+        public static readonly Color DangerSoft = new Color(1f, 0.51f, 0.51f, 1f);
 
         // ---- 圆角图 ----
         private static Sprite _rounded;

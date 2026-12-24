@@ -238,6 +238,7 @@ namespace BelowZeroMultiplayer
             BuildSavePickPage();
             BuildRoomPage();
             BuildDetailPage();
+            BuildWorldPages();
             BuildToast();
             ShowPage(_lobbyPage);
         }
@@ -303,14 +304,16 @@ namespace BelowZeroMultiplayer
             _searchInput = MakeInput(_lobbyPage.transform, Loc.T("输入房间 ID 搜索…", "Search by room ID…"),
                 new Vector2(-240f, 210f), new Vector2(480f, 44f));
 
-            MakeButton(_lobbyPage.transform, Loc.T("搜索", "Search"), new Vector2(60f, 210f), new Vector2(120f, 44f),
+            MakeButton(_lobbyPage.transform, Loc.T("搜索", "Search"), new Vector2(15f, 210f), new Vector2(95f, 44f),
                 () => RequestRoomList(_searchInput.text));
 
-            MakeButton(_lobbyPage.transform, Loc.T("刷新", "Refresh"), new Vector2(200f, 210f), new Vector2(120f, 44f),
+            MakeButton(_lobbyPage.transform, Loc.T("刷新", "Refresh"), new Vector2(120f, 210f), new Vector2(95f, 44f),
                 () => RequestRoomList(null));
 
-            MakeButton(_lobbyPage.transform, Loc.T("创建房间", "Create room"), new Vector2(370f, 210f), new Vector2(150f, 44f),
+            MakeButton(_lobbyPage.transform, Loc.T("创建房间", "Create room"), new Vector2(245f, 210f), new Vector2(130f, 44f),
                 () => ShowPage(_createPage));
+            MakeButton(_lobbyPage.transform, Loc.T("联机世界", "Online worlds"), new Vector2(385f, 210f), new Vector2(140f, 44f),
+                () => { ShowPage(_worldHubPage); RequestWorldList(); }, BtnKind.Primary);
 
             // 房间列表容器
             GameObject listRoot = new GameObject("RoomList");
@@ -358,7 +361,7 @@ namespace BelowZeroMultiplayer
             y -= 66f;
             MakeLabel(_createPage.transform, Loc.T("存档", "Save"), new Vector2(-260f, y));
             MakeButton(_createPage.transform, Loc.T("选择存档…", "Choose save…"), new Vector2(20f, y), new Vector2(140f, 40f),
-                () => ShowPage(_savePickPage));
+                () => { _savePickForWorld = false; ShowPage(_savePickPage); });
             _saveDescText = MakeText(_createPage.transform, "", 15, TextAnchor.MiddleLeft,
                 new Vector2(270f, y), new Vector2(370f, 40f));
             _saveDescText.color = UiStyle.TextDim;
@@ -471,6 +474,8 @@ namespace BelowZeroMultiplayer
             {
                 _detailPage.SetActive(page == _detailPage);
             }
+            if (_worldHubPage != null) _worldHubPage.SetActive(page == _worldHubPage);
+            if (_worldCreatePage != null) _worldCreatePage.SetActive(page == _worldCreatePage);
 
             if (page == _detailPage)
             {
@@ -487,6 +492,14 @@ namespace BelowZeroMultiplayer
             else if (page == _savePickPage)
             {
                 _title.text = Loc.T("选择存档", "Choose save");
+            }
+            else if (page == _worldHubPage)
+            {
+                _title.text = Loc.T("联机世界", "Online worlds");
+            }
+            else if (page == _worldCreatePage)
+            {
+                _title.text = Loc.T("创建联机世界", "Create online world");
             }
             else
             {
@@ -681,6 +694,7 @@ namespace BelowZeroMultiplayer
 
             CheckLanguageChanged();
             TickSave();      // 存档传输：上传/下载的每帧进度
+            TickWorldUi();
             UpdateToast();
 
             if (_roomPageDirty)
@@ -811,6 +825,19 @@ namespace BelowZeroMultiplayer
                     {
                         RequestRoomList(_searchInput.text);
                     }
+                    break;
+
+                case "WORLD_CREATED":
+                case "WORLD_ITEM":
+                case "WORLD_LIST_END":
+                case "WORLD_OPENED":
+                case "WORLD_CLOSED":
+                case "WORLD_DELETED":
+                case "WORLD_RESTORED":
+                case "WORLD_IMPORT_READY":
+                case "WORLD_IMPORT_DONE":
+                case "WORLD_ERROR":
+                    OnWorldServerMessage(msg);
                     break;
 
                 case "ERROR":
