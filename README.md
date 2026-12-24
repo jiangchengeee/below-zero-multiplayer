@@ -22,6 +22,7 @@
 - **行动清单（16 步，Mac 开发 + Windows 朋友联机）：[docs/04-行动清单.md](docs/04-行动清单.md)**
 - **测试指南（核心单测 / 假玩家 / 自动双游戏）：[docs/08-测试指南.md](docs/08-测试指南.md)**
 - **Nitrox 级演进计划与工程清单：[docs/09-Nitrox级演进计划.md](docs/09-Nitrox级演进计划.md)**
+- **KCP + HTTP 精简架构：[docs/10-KCP精简架构方案.md](docs/10-KCP精简架构方案.md)**
 
 ```
 ✅ M0  让 mod 加载起来：BepInEx + HelloWorld 插件能在游戏日志里打字   （2026-12-22 完成）
