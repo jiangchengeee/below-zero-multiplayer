@@ -13,12 +13,11 @@ namespace BelowZeroMultiplayer.WorldState
         public WorldRuntimeReplication(Plugin plugin)
         {
             _world = new UnityWorldRuntime();
-            RuntimeContext context = new RuntimeContext(plugin);
             _core = new ReplicatedMapSyncCore(
-                context,
+                new PluginWorldSyncContext(plugin, "runtime-"),
                 _world,
-                new RuntimeSink(plugin),
-                null,
+                new PluginWorldMessageSink(plugin),
+                new PluginWorldSyncLog("BZM-RUNTIME", "runtime"),
                 new MapSyncDomain(UnityWorldRuntime.TimeDomain, false),
                 new MapSyncDomain(UnityWorldRuntime.BaseDomain, false),
                 new MapSyncDomain(UnityWorldRuntime.FireDomain, true),
@@ -78,26 +77,5 @@ namespace BelowZeroMultiplayer.WorldState
             return "";
         }
 
-        private sealed class RuntimeContext : ISyncContext
-        {
-            private readonly Plugin _plugin;
-            public RuntimeContext(Plugin plugin) { _plugin = plugin; }
-            public int LocalPlayerId { get { return _plugin.NetworkPlayerId; } }
-            public bool CanSend { get { return _plugin.CanReplicateContainers; } }
-            public bool CanPublishSnapshots { get { return _plugin.CanPublishContainerSnapshots; } }
-            public bool CanAcceptMessages { get { return _plugin.CanAcceptContainerMessages; } }
-            public double Now { get { return Time.unscaledTime; } }
-            public string NextGeneration() { return ""; }
-        }
-
-        private sealed class RuntimeSink : IWorldMessageSink
-        {
-            private readonly Plugin _plugin;
-            public RuntimeSink(Plugin plugin) { _plugin = plugin; }
-            public void SendReliable(string type, params string[] args)
-            {
-                _plugin.SendWorldState(type, args);
-            }
-        }
     }
 }

@@ -316,7 +316,7 @@ namespace BelowZeroMultiplayer
 
             CreateUI();
             StartNetworking();
-            _containerTestDriver = ContainerTestDriver.Create(
+            _worldStateTestDriver = WorldStateTestDriver.Create(
                 this, _ui, _containerReplication, _energyReplication,
                 _worldRuntimeReplication);
 
@@ -1219,7 +1219,7 @@ namespace BelowZeroMultiplayer
             _containerReplication.Update();
             _energyReplication.Update();
             _worldRuntimeReplication.Update();
-            if (_containerTestDriver != null) _containerTestDriver.Tick();
+            if (_worldStateTestDriver != null) _worldStateTestDriver.Tick();
             SendAnimState();
             SendVehicleState();
             SendVehicleHealth();

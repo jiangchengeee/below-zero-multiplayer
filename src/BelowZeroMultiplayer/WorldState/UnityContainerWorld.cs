@@ -563,18 +563,6 @@ namespace BelowZeroMultiplayer.WorldState
                 LogWarning("物品没有自己的 UniqueIdentifier: " + key + "（跳过同步）");
         }
 
-        private static InventoryItem FindInEquipment(Equipment equipment, string itemUid)
-        {
-            Dictionary<string, InventoryItem>.Enumerator slots = equipment.GetEquipment();
-            while (slots.MoveNext())
-            {
-                InventoryItem item = slots.Current.Value;
-                if (item != null && item.item != null && ItemUid(item.item) == itemUid)
-                    return item;
-            }
-            return null;
-        }
-
         private void DiscardReconstructed(Pickupable pickupable)
         {
             if (pickupable == null || !_reconstructed.Remove(pickupable)) return;

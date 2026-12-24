@@ -12,9 +12,9 @@ namespace BelowZeroMultiplayer
         private ContainerReplication _containerReplication;
         private EnergyReplication _energyReplication;
         private WorldRuntimeReplication _worldRuntimeReplication;
-        private ContainerTestDriver _containerTestDriver;
+        private WorldStateTestDriver _worldStateTestDriver;
 
-        internal bool CanReplicateContainers
+        internal bool CanSendWorldState
         {
             get
             {
@@ -29,7 +29,7 @@ namespace BelowZeroMultiplayer
             }
         }
 
-        internal bool CanAcceptContainerMessages
+        internal bool CanAcceptWorldStateMessages
         {
             get
             {
@@ -70,11 +70,11 @@ namespace BelowZeroMultiplayer
         /// Other clients still publish incremental changes, but must never
         /// replace the host's current state with a possibly stale full copy.
         /// </summary>
-        internal bool CanPublishContainerSnapshots
+        internal bool CanAuthorWorldState
         {
             get
             {
-                return CanReplicateContainers
+                return CanSendWorldState
                     && _ui.RoomHostId != 0
                     && _ui.RoomHostId == _net.PlayerId;
             }

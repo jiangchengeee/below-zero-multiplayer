@@ -1,8 +1,5 @@
-using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Threading;
 using BelowZeroMultiplayer.WorldSync.Core;
 using UnityEngine;
 
@@ -12,17 +9,18 @@ namespace BelowZeroMultiplayer.WorldState
     {
         private readonly UnityEnergyWorld _world;
         private readonly EnergySyncCore _core;
+        private readonly PluginWorldSyncLog _log;
 
         public EnergyReplication(Plugin plugin)
         {
             _world = new UnityEnergyWorld(plugin);
-            EnergyContext context = new EnergyContext(plugin);
+            _log = new PluginWorldSyncLog("BZM-ENERGY", "energy");
             _core = new EnergySyncCore(
                 new ContainerSyncOptions(),
-                context,
+                new PluginWorldSyncContext(plugin, "energy-"),
                 _world,
-                new EnergySink(plugin),
-                new EnergyLog());
+                new PluginWorldMessageSink(plugin, LogBeforeSend),
+                _log);
         }
 
         public void NotifyAdded(EnergyMixin mixin, InventoryItem item)
@@ -68,13 +66,18 @@ namespace BelowZeroMultiplayer.WorldState
 
         public void RequestPublish(float delaySeconds) { _core.RequestPublish(delaySeconds); }
         public void OnPeerEnteredWorld() { _core.RequestPublish(0.75); }
-        public void ResetSession() { _core.ResetSession(); _world.ResetSession(); }
         public void Update() { _core.Tick(); }
         public bool HandleNetworkMessage(NetMessage msg)
         {
             return _core.HandleMessage(new WorldMessage(msg.Type, msg.Args));
         }
         public List<SyncEnergySlot> CaptureDebugState() { return _world.CaptureLoadedSlots(); }
+
+        public void ResetSession()
+        {
+            _core.ResetSession();
+            _world.ResetSession();
+        }
 
         internal string DebugAdjustCharge(float delta)
         {
@@ -95,64 +98,10 @@ namespace BelowZeroMultiplayer.WorldState
             return "";
         }
 
-        private sealed class EnergyContext : ISyncContext
+        private void LogBeforeSend(string type, string[] args)
         {
-            private readonly Plugin _plugin;
-            private long _generation;
-            public EnergyContext(Plugin plugin) { _plugin = plugin; }
-            public int LocalPlayerId { get { return _plugin.NetworkPlayerId; } }
-            public bool CanSend { get { return _plugin.CanReplicateContainers; } }
-            public bool CanPublishSnapshots { get { return _plugin.CanPublishContainerSnapshots; } }
-            public bool CanAcceptMessages { get { return _plugin.CanAcceptContainerMessages; } }
-            public double Now { get { return Time.unscaledTime; } }
-            public string NextGeneration()
-            {
-                return "energy-" + Plugin.Clock.ElapsedMilliseconds.ToString(
-                    CultureInfo.InvariantCulture) + "-"
-                    + Interlocked.Increment(ref _generation).ToString(
-                        CultureInfo.InvariantCulture);
-            }
-        }
-
-        private sealed class EnergySink : IWorldMessageSink
-        {
-            private readonly Plugin _plugin;
-            public EnergySink(Plugin plugin) { _plugin = plugin; }
-            public void SendReliable(string type, params string[] args)
-            {
-                if (type == "ENERGY_SET" || type == "ENERGY_CLEAR")
-                    EnergyLog.Write("发送 " + type + " " + string.Join(" ", args));
-                _plugin.SendWorldState(type, args);
-            }
-        }
-
-        private sealed class EnergyLog : ISyncLog
-        {
-            public void Info(string message) { Write(message); }
-            public void Warning(string message)
-            {
-                Plugin.Log.LogWarning("BZM-ENERGY " + message);
-                Write("WARN " + message);
-            }
-
-            public static void Write(string message)
-            {
-                Plugin.Log.LogInfo("BZM-ENERGY " + message);
-                string directory = Environment.GetEnvironmentVariable("BZM_E2E_DIR");
-                string role = Environment.GetEnvironmentVariable("BZM_E2E_ROLE");
-                if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(role)) return;
-                try
-                {
-                    lock (typeof(EnergyLog))
-                    {
-                        Directory.CreateDirectory(directory);
-                        File.AppendAllText(Path.Combine(directory, "energy-" + role + ".log"),
-                            DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)
-                            + " " + message + "\n");
-                    }
-                }
-                catch { }
-            }
+            if (type == "ENERGY_SET" || type == "ENERGY_CLEAR")
+                _log.Info("发送 " + type + " " + string.Join(" ", args));
         }
     }
 }

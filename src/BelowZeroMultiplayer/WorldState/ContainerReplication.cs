@@ -1,33 +1,28 @@
-using System.Threading;
 using System.Collections.Generic;
-using System;
-using System.Globalization;
-using System.IO;
 using BelowZeroMultiplayer.WorldSync.Core;
-using UnityEngine;
 
 namespace BelowZeroMultiplayer.WorldState
 {
     /// <summary>
-    /// Connects the Unity-independent ContainerSyncCore to the running plugin.
-    /// Protocol rules and ordering live in WorldSync.Core; game mutations live
-    /// in UnityContainerWorld.
+    /// Connects ContainerSyncCore to the plugin. Protocol rules live in
+    /// WorldSync.Core; Unity mutations live in UnityContainerWorld.
     /// </summary>
     internal sealed class ContainerReplication
     {
         private readonly UnityContainerWorld _world;
         private readonly ContainerSyncCore _core;
+        private readonly PluginWorldSyncLog _log;
 
         public ContainerReplication(Plugin plugin)
         {
             _world = new UnityContainerWorld(plugin);
-            PluginSyncContext context = new PluginSyncContext(plugin);
+            _log = new PluginWorldSyncLog("BZM-WORLD", "world");
             _core = new ContainerSyncCore(
                 new ContainerSyncOptions(),
-                context,
+                new PluginWorldSyncContext(plugin, "container-"),
                 _world,
-                new PluginMessageSink(plugin),
-                new PluginSyncLog());
+                new PluginWorldMessageSink(plugin, LogBeforeSend),
+                _log);
         }
 
         public void NotifyItemsContainerAdded(ItemsContainer container, InventoryItem item)
@@ -74,15 +69,8 @@ namespace BelowZeroMultiplayer.WorldState
                 _core.NotifyUnequip(itemUid, containerUid, slot);
         }
 
-        public void RequestPublish(float delaySeconds)
-        {
-            _core.RequestPublish(delaySeconds);
-        }
-
-        public void OnPeerEnteredWorld()
-        {
-            _core.RequestPublish(0.75);
-        }
+        public void RequestPublish(float delaySeconds) { _core.RequestPublish(delaySeconds); }
+        public void OnPeerEnteredWorld() { _core.RequestPublish(0.75); }
 
         public void ResetSession()
         {
@@ -90,22 +78,18 @@ namespace BelowZeroMultiplayer.WorldState
             _world.ResetSession();
         }
 
-        public void Update()
-        {
-            _core.Tick();
-        }
+        public void Update() { _core.Tick(); }
 
         public bool HandleNetworkMessage(NetMessage msg)
         {
-            if (msg.Type == "CONT_MOVE" || msg.Type == "CONT_TAKE"
-                || msg.Type == "CONT_EQUIP" || msg.Type == "CONT_UNEQUIP")
+            if (IsDelta(msg.Type))
             {
-                PluginSyncLog.Write(false, "收到 " + msg.Type + " sender=" + msg.Arg(0)
+                _log.Info("收到 " + msg.Type + " sender=" + msg.Arg(0)
                     + " item=" + msg.Arg(1) + " container=" + msg.Arg(2));
             }
             else if (msg.Type == "CONT_SYNC_END")
             {
-                PluginSyncLog.Write(false, "收到快照结束 sender=" + msg.Arg(0)
+                _log.Info("收到快照结束 sender=" + msg.Arg(0)
                     + " generation=" + msg.Arg(1));
             }
             return _core.HandleMessage(new WorldMessage(msg.Type, msg.Args));
@@ -121,79 +105,21 @@ namespace BelowZeroMultiplayer.WorldState
             return _world.MoveFirstAvailableItem();
         }
 
-        private sealed class PluginSyncContext : ISyncContext
+        private void LogBeforeSend(string type, string[] args)
         {
-            private readonly Plugin _plugin;
-            private long _generation;
-
-            public PluginSyncContext(Plugin plugin) { _plugin = plugin; }
-            public int LocalPlayerId
-            {
-                get { return _plugin.NetworkPlayerId; }
-            }
-            public bool CanSend { get { return _plugin.CanReplicateContainers; } }
-            public bool CanPublishSnapshots { get { return _plugin.CanPublishContainerSnapshots; } }
-            public bool CanAcceptMessages { get { return _plugin.CanAcceptContainerMessages; } }
-            public double Now { get { return Time.unscaledTime; } }
-
-            public string NextGeneration()
-            {
-                long sequence = Interlocked.Increment(ref _generation);
-                return Plugin.Clock.ElapsedMilliseconds.ToString()
-                    + "-" + sequence.ToString();
-            }
+            if (!IsDelta(type)) return;
+            _log.Info("发送 " + type + " item=" + Arg(args, 0) + " target=" + Arg(args, 1));
         }
 
-        private sealed class PluginMessageSink : IWorldMessageSink
+        private static bool IsDelta(string type)
         {
-            private readonly Plugin _plugin;
-            public PluginMessageSink(Plugin plugin) { _plugin = plugin; }
-            public void SendReliable(string type, params string[] args)
-            {
-                if (type == "CONT_MOVE" || type == "CONT_TAKE"
-                    || type == "CONT_EQUIP" || type == "CONT_UNEQUIP")
-                {
-                    PluginSyncLog.Write(false, "发送 " + type + " item="
-                        + (args.Length > 0 ? args[0] : "") + " target="
-                        + (args.Length > 1 ? args[1] : ""));
-                }
-                _plugin.SendWorldState(type, args);
-            }
+            return type == "CONT_MOVE" || type == "CONT_TAKE"
+                || type == "CONT_EQUIP" || type == "CONT_UNEQUIP";
         }
 
-        private sealed class PluginSyncLog : ISyncLog
+        private static string Arg(string[] args, int index)
         {
-            public void Info(string message)
-            {
-                Write(false, message);
-            }
-
-            public void Warning(string message)
-            {
-                Write(true, message);
-            }
-
-            internal static void Write(bool warning, string message)
-            {
-                if (warning) Plugin.Log.LogWarning("BZM-WORLD " + message);
-                else Plugin.Log.LogInfo("BZM-WORLD " + message);
-
-                string directory = Environment.GetEnvironmentVariable("BZM_E2E_DIR");
-                string role = Environment.GetEnvironmentVariable("BZM_E2E_ROLE");
-                if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(role)) return;
-                try
-                {
-                    lock (typeof(PluginSyncLog))
-                    {
-                        Directory.CreateDirectory(directory);
-                        string path = Path.Combine(directory, "world-" + role + ".log");
-                        File.AppendAllText(path, DateTime.Now.ToString(
-                            "HH:mm:ss.fff", CultureInfo.InvariantCulture)
-                            + (warning ? " WARN " : " INFO ") + message + "\n");
-                    }
-                }
-                catch { }
-            }
+            return args != null && index >= 0 && index < args.Length ? args[index] : "";
         }
     }
 }

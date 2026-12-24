@@ -12,7 +12,7 @@ namespace BelowZeroMultiplayer.WorldState
     /// instances create/join a room and run one container scenario without UI
     /// clicks. It is never created unless BZM_E2E_ROLE is set.
     /// </summary>
-    internal sealed class ContainerTestDriver
+    internal sealed class WorldStateTestDriver
     {
         private enum Phase
         {
@@ -50,7 +50,7 @@ namespace BelowZeroMultiplayer.WorldState
         private string _error = "";
         private bool _reported;
 
-        private ContainerTestDriver(Plugin plugin, LobbyUI ui,
+        private WorldStateTestDriver(Plugin plugin, LobbyUI ui,
             ContainerReplication containers, EnergyReplication energy,
             WorldRuntimeReplication runtime, string role)
         {
@@ -73,7 +73,7 @@ namespace BelowZeroMultiplayer.WorldState
             _phaseAt = _startedAt;
         }
 
-        public static ContainerTestDriver Create(Plugin plugin, LobbyUI ui,
+        public static WorldStateTestDriver Create(Plugin plugin, LobbyUI ui,
             ContainerReplication containers, EnergyReplication energy,
             WorldRuntimeReplication runtime)
         {
@@ -84,7 +84,7 @@ namespace BelowZeroMultiplayer.WorldState
                 Plugin.Log.LogWarning("BZM-E2E 已设置 ROLE 但没有 BZM_E2E_DIR，测试驱动不启动");
                 return null;
             }
-            ContainerTestDriver driver = new ContainerTestDriver(
+            WorldStateTestDriver driver = new WorldStateTestDriver(
                 plugin, ui, containers, energy, runtime, role);
             driver.PrepareDirectory();
             Plugin.Log.LogInfo("BZM-E2E 启动 role=" + driver._role
