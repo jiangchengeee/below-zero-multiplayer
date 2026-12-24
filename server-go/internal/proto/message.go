@@ -59,6 +59,11 @@ const (
 	TypeItemPick = "ITEM_PICK"
 	TypeItemDrop = "ITEM_DROP"
 
+	// 玩家在海蛟号里（乘客/司机）：C→S: TRUCK_IN <uid|->
+	// S→C: TRUCK_IN <playerId> <uid|->
+	// uid 是玩家所在车厢的 UniqueIdentifier.Id，"-" = 不在海蛟号里
+	TypeTruckIn = "TRUCK_IN"
+
 	// 房间
 	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
 	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>

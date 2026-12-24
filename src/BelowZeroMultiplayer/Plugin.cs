@@ -542,6 +542,97 @@ namespace BelowZeroMultiplayer
             return false;
         }
 
+        // ---------------- 海蛟号“车里有人”状态（车厢拼接/分离/引导 的操作锁） ----------------
+        //
+        // 海蛟号是按车厢拼起来的：引导一节车厢（坐到它的驾驶位）会把它和前面断开，
+        // 拉分离杆会把车拆开。如果这时别的玩家正坐在车厢里（乘客），他会被卡住/掉出来。
+        // → 每个客户端每秒广播一次“我在哪节车厢里”（uid 或 "-"），
+        //   其它人要做拼接/分离/引导之前，先看这列海蛟号里有没有别人。
+
+        private readonly Dictionary<int, string> _remoteTruckIn = new Dictionary<int, string>();
+        private readonly Dictionary<int, float> _remoteTruckInAt = new Dictionary<int, float>();
+        private float _truckInSendAt;
+        private static float _lastTruckOpWarn = -999f;
+
+        private string GetLocalTruckInUid()
+        {
+            SeaTruckSegment[] segs = _truckSegCache;
+            if (segs == null) return "-";
+            for (int i = 0; i < segs.Length; i++)
+            {
+                SeaTruckSegment s = segs[i];
+                if (s == null) continue;
+                if (s.GetPlayer() != null)
+                {
+                    string uid = UidOf(s.transform);
+                    if (!string.IsNullOrEmpty(uid)) return uid;
+                }
+            }
+            return "-";
+        }
+
+        private void PollTruckInside()
+        {
+            if (_net == null || _net.PlayerId == 0) return;
+            if (Time.unscaledTime < _truckInSendAt) return;
+            _truckInSendAt = Time.unscaledTime + 1f;
+            _net.Send("TRUCK_IN", GetLocalTruckInUid());
+        }
+
+        private void OnTruckIn(NetMessage msg)
+        {
+            if (msg.Args.Length < 2) return;
+            int id = msg.IntArg(0);
+            if (_net != null && id == _net.PlayerId) return;
+            string uid = msg.Arg(1);
+            if (string.IsNullOrEmpty(uid) || uid == "-")
+            {
+                _remoteTruckIn.Remove(id);
+            }
+            else
+            {
+                _remoteTruckIn[id] = uid;
+            }
+            _remoteTruckInAt[id] = Time.unscaledTime;
+        }
+
+        private bool IsRemoteInTruckChain(SeaTruckSegment seg)
+        {
+            if (seg == null || _remoteTruckIn.Count == 0) return false;
+            SeaTruckSegment[] group = CollectSeatruckGroup(seg);
+            for (int i = 0; i < group.Length; i++)
+            {
+                if (group[i] == null) continue;
+                string gu = UidOf(group[i].transform);
+                if (string.IsNullOrEmpty(gu)) continue;
+                foreach (KeyValuePair<int, string> kv in _remoteTruckIn)
+                {
+                    if (kv.Value != gu) continue;
+                    float at;
+                    if (_remoteTruckInAt.TryGetValue(kv.Key, out at) && Time.unscaledTime - at > 5f) continue;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>要改海蛟号的结构（拼接 / 分离 / 引导车厢）之前先问这里。
+        /// 别人还坐在这列海蛟号里 → false（提示 + 日志）。</summary>
+        public static bool AllowSeatruckStructureChange(SeaTruckSegment seg)
+        {
+            Plugin inst = _instance;
+            if (inst == null) return true;
+            if (!inst.IsRemoteInTruckChain(seg)) return true;
+            if (Time.unscaledTime - _lastTruckOpWarn > 1f)
+            {
+                _lastTruckOpWarn = Time.unscaledTime;
+                ErrorMessage.AddMessage(Loc.T("还有人在海蛟号里，让他先下来再操作车厢",
+                    "Someone is still inside the Seatruck — let them get out first"));
+                Log.LogInfo("BZM: 海蛟号里还有人 → 禁止拼接/分离/引导车厢");
+            }
+            return false;
+        }
+
         // ---------------- 物品 / 库存同步（拾取 / 掉落） ----------------
         //
         // 身份用游戏自己的 UniqueIdentifier.Id（同一份存档两边一样）。
@@ -753,6 +844,7 @@ namespace BelowZeroMultiplayer
             PumpNetwork();
             SendAnimState();
             SendVehicleState();
+            PollTruckInside();
             PollBaseSync();
 
             string trig;
@@ -1187,6 +1279,8 @@ namespace BelowZeroMultiplayer
             _hoverbikeCache = new Hoverbike[0];
             _entCacheTimer = 0f;
             _entTracks.Clear();
+            _remoteTruckIn.Clear();
+            _remoteTruckInAt.Clear();
             // 切场景后 10 秒内看到的基地当作“读档自带的”（只记录不发）；
             // 10 秒后新冒出来的才是玩家新建的。之前用“第一次扫就算初始化”，
             // 但读档时第一次扫可能基地还没生成 → 已有基地会被误判成新基地发出去。
@@ -1306,6 +1400,9 @@ namespace BelowZeroMultiplayer
                         break;
                     case "ITEM_DROP":
                         OnItemDrop(msg);
+                        break;
+                    case "TRUCK_IN":
+                        OnTruckIn(msg);
                         break;
                     case "WELCOME":
                         // Net 已经处理过了（分配 playerId）。

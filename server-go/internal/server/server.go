@@ -170,6 +170,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleItemPick(c, msg)
 	case proto.TypeItemDrop:
 		s.handleItemDrop(c, msg)
+	case proto.TypeTruckIn:
+		s.handleTruckIn(c, msg)
 	case proto.TypeRoomCreate:
 		s.handleRoomCreate(c, msg)
 	case proto.TypeRoomList:
@@ -479,6 +481,15 @@ func (s *Server) handleItemDrop(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeItemDrop, args...)
+	c.Room.Broadcast(out, c.PlayerID)
+}
+
+// handleTruckIn：玩家是否在海蛟号里（uid 或 "-"）。同房间转发，带服务器记的 playerId。
+func (s *Server) handleTruckIn(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+	out := proto.Build(proto.TypeTruckIn, strconv.Itoa(c.PlayerID), msg.Arg(0))
 	c.Room.Broadcast(out, c.PlayerID)
 }
 
