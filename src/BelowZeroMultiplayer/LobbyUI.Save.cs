@@ -347,6 +347,7 @@ namespace BelowZeroMultiplayer
             _uploadTotal = blob.Length;
             _uploadNextChunk = 0;
             _uploading = true;
+            _uploadChunkCount = (blob.Length + SaveFiles.ChunkSize - 1) / SaveFiles.ChunkSize;
 
             Sender("SAVE_BEGIN", new[] { blob.Length.ToString(), paths.Count.ToString() });
             for (int i = 0; i < paths.Count; i++)
@@ -354,7 +355,51 @@ namespace BelowZeroMultiplayer
                 Sender("SAVE_FILE", new[] { paths[i], sizes[i].ToString() });
             }
 
+            // blob 改走 TCP（UDP/KCP 这条线被 QoS 限到 ~0.07MB/s；TCP 现在 ~4MB/s）
+            _uploadTcp = true;
+            string rid = _roomId;
+            Thread th = new Thread(() => TcpUploadLoop(blob, rid));
+            th.IsBackground = true;
+            th.Name = "BZM-SaveUpTcp";
+            th.Start();
+
             _hint.text = Loc.T("开始上传存档…", "Uploading save…");
+        }
+
+        private bool _uploadTcp;
+        private int _uploadChunkCount;
+
+        private void TcpUploadLoop(byte[] blob, string rid)
+        {
+            try
+            {
+                Net n = NetGetter != null ? NetGetter() : null;
+                if (n == null) return;
+                using (TcpClient tc = new TcpClient())
+                {
+                    tc.Connect(n.Host, n.Port);
+                    NetworkStream ns = tc.GetStream();
+                    byte[] head = Encoding.UTF8.GetBytes("SAVE_UP_TCP " + rid + " " + blob.Length + "\n");
+                    ns.Write(head, 0, head.Length);
+                    int idx = 0;
+                    for (int off = 0; off < blob.Length; off += SaveFiles.ChunkSize, idx++)
+                    {
+                        int len = Math.Min(SaveFiles.ChunkSize, blob.Length - off);
+                        byte[] part = new byte[len];
+                        Buffer.BlockCopy(blob, off, part, 0, len);
+                        byte[] b = Encoding.UTF8.GetBytes("UDATA " + idx + " " + SaveFiles.B64(part) + "\n");
+                        ns.Write(b, 0, b.Length);
+                        _uploadNextChunk = idx + 1;
+                    }
+                    byte[] tail = Encoding.UTF8.GetBytes("UDATA_END\n");
+                    ns.Write(tail, 0, tail.Length);
+                    ns.Flush();
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM: TCP 上传失败: " + e.Message);
+            }
         }
 
         private void TickUpload()
@@ -362,6 +407,22 @@ namespace BelowZeroMultiplayer
             if (_uploadBlob == null)
             {
                 _uploading = false;
+                return;
+            }
+
+            if (_uploadTcp)
+            {
+                int doneTcp = Math.Min(_uploadTotal, _uploadNextChunk * SaveFiles.ChunkSize);
+                if (_uploadNextChunk >= _uploadChunkCount)
+                {
+                    _uploading = false;
+                    _uploadBlob = null;
+                    _hint.text = string.Format(Loc.T("存档已上传（{0} KB）", "Save uploaded ({0} KB)"), _uploadTotal / 1024);
+                }
+                else
+                {
+                    _hint.text = string.Format(Loc.T("正在上传存档… {0}%", "Uploading save… {0}%"), doneTcp * 100 / Math.Max(1, _uploadTotal));
+                }
                 return;
             }
 

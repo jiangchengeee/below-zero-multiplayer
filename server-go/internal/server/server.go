@@ -109,6 +109,11 @@ func (s *Server) HandleConn(conn transport.Conn) {
 			s.serveSaveTCP(conn, strings.TrimSpace(string(raw)[len("SAVE_TCP "):]))
 			return
 		}
+		// 房主上传 blob：同样走 TCP（KCP/UDP 被 QoS 限到 ~0.07MB/s）。首条 SAVE_UP_TCP <roomId> <total>
+		if strings.HasPrefix(string(raw), "SAVE_UP_TCP ") {
+			s.serveSaveUpTCP(conn, strings.TrimSpace(string(raw)[len("SAVE_UP_TCP "):]))
+			return
+		}
 		s.dispatchMu.Lock()
 		s.dispatch(c, string(raw))
 		s.dispatchMu.Unlock()
@@ -140,6 +145,81 @@ func (s *Server) serveSaveTCP(conn transport.Conn, roomID string) {
 		}
 	}
 	_ = conn.WriteMessage(proto.Build("SDATA_END"))
+}
+
+// serveSaveUpTCP：房主上传 blob 的 TCP 专用连接。
+// 先等 KCP 上的 SAVE_BEGIN/SAVE_FILE 把房间存档记录建好；然后按 UDATA <idx> <b64> 行收，
+// 收满 total 就置 ready 并广播 SAVE_READY（和 handleSaveEnd 一样的收尾）。
+func (s *Server) serveSaveUpTCP(conn transport.Conn, rest string) {
+	fields := strings.Fields(rest)
+	if len(fields) < 2 {
+		return
+	}
+	roomID := fields[0]
+	total, _ := strconv.Atoi(fields[1])
+
+	// SAVE_BEGIN 走的是 KCP 通道，可能晚几十毫秒才到 → 等一下
+	var sv *roomSave
+	for i := 0; i < 600; i++ {   // 最多等 ~3 秒（60x50ms）
+		s.saveMu.Lock()
+		sv = s.saves[roomID]
+		s.saveMu.Unlock()
+		if sv != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if sv == nil || total != sv.total {
+		return
+	}
+
+	for {
+		raw, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		line := string(raw)
+		if line == "UDATA_END" {
+			break
+		}
+		if !strings.HasPrefix(line, "UDATA ") {
+			continue
+		}
+		rest2 := line[len("UDATA "):]
+		sp := strings.IndexByte(rest2, ' ')
+		if sp < 0 {
+			continue
+		}
+		data, err := base64.RawURLEncoding.DecodeString(rest2[sp+1:])
+		if err != nil {
+			continue
+		}
+		s.saveMu.Lock()
+		if len(sv.blob)+len(data) <= maxSaveSize {
+			sv.blob = append(sv.blob, data...)
+		}
+		s.saveMu.Unlock()
+	}
+
+	s.saveMu.Lock()
+	got := len(sv.blob)
+	ok := got == sv.total && sv.total > 0
+	if ok {
+		sv.ready = true
+	}
+	total2, count := sv.total, len(sv.files)
+	s.saveMu.Unlock()
+
+	if !ok {
+		log.Printf("[存档] TCP 上传失败：收到 %d 字节，应该 %d（房间 %s）", got, total2, roomID)
+		return
+	}
+	log.Printf("[存档] 上传完成(TCP)：%d 字节 / %d 个文件（房间 %s）", total2, count, roomID)
+	if r, ok2 := s.reg.Get(roomID); ok2 {
+		r.Broadcast(proto.Build(proto.TypeSaveReady,
+			strconv.Itoa(total2), strconv.Itoa(count)), 0)
+	}
+	s.hub.Broadcast(nil, proto.Build(proto.TypeRoomsChanged))
 }
 
 // cleanup 在连接断开时收尾：退房、解散、注销。
