@@ -1,5 +1,8 @@
 # 以 KCP 为优势的精简 Nitrox 架构
 
+> 产品目标收敛见 `11-房主权威联机收敛方案.md`。本文的 KCP/HTTP 和统一信封可保留；
+> 服务器 EntityRegistry 权威、ownership 服务、房主迁移等不再作为当前目标。
+
 这份方案用于优化 `09-Nitrox级演进计划.md`：保留 Nitrox 的实体、权威状态、
 模拟所有权思想，但不复刻它所有 Subnautica 专用基础设施。
 
