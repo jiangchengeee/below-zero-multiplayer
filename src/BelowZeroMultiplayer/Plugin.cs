@@ -23,7 +23,7 @@ namespace BelowZeroMultiplayer
     /// M3：收到别人的坐标 → 在游戏里生成一个球跟着动。
     /// </summary>
     [BepInPlugin(PluginInfo.GUID, PluginInfo.Name, PluginInfo.Version)]
-    public class Plugin : BaseUnityPlugin
+    public partial class Plugin : BaseUnityPlugin
     {
         /// <summary>给别的类用的日志器。</summary>
         internal static ManualLogSource Log;
@@ -789,106 +789,6 @@ namespace BelowZeroMultiplayer
         private int _bedDiagStage;
         private float _bedDiagNextAt;
 
-        private void LogBedDiagOnce()
-        {
-            if (_bedDiagStage >= 4) return;
-            if (Player.main == null || WaitScreen.IsWaiting) return;
-            if (_bedDiagStage > 0 && Time.unscaledTime < _bedDiagNextAt) return;
-            _bedDiagStage++;
-            _bedDiagNextAt = Time.unscaledTime + 4f;
-            try
-            {
-                SeaTruckSegment[] segs = UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
-                string s = "BZM-BED-DIAG trucks=" + segs.Length;
-                for (int i = 0; i < segs.Length && i < 10; i++)
-                {
-                    SeaTruckSegment sg = segs[i];
-                    if (sg == null) continue;
-                    bool pw = false, dock = false, valid = false;
-                    float pp = 0f, pmm = 0f;
-                    try { pw = sg.relay != null && sg.relay.IsPowered(); } catch { }
-                    try { dock = sg.isDocked; } catch { }
-                    try { valid = sg.IsValidForRespawn(); } catch { }
-                    try { pp = sg.relay.GetPower(); pmm = sg.relay.GetMaxPower(); } catch { }
-                    s += " [" + sg.name + " main=" + sg.isMainCab + " powered=" + pw + " docked=" + dock + " valid=" + valid
-                        + " p=" + pp.ToString("F0") + "/" + pmm.ToString("F0") + "]";
-                }
-                Log.LogInfo(s);
-            }
-            catch (Exception e) { Log.LogWarning("BZM-BED-DIAG trucks 失败: " + e.Message); }
-            try { Log.LogInfo("BZM-BED-DIAG GetRespawnPosition=" + Player.main.GetRespawnPosition().ToString("F1")); } catch { }
-            try
-            {
-                var mi = typeof(Player).GetMethod("GetRespawnInterior", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                object o = mi != null ? mi.Invoke(Player.main, null) : null;
-                Log.LogInfo("BZM-BED-DIAG GetRespawnInterior=" + (o != null ? o.GetType().Name + " " + ((UnityEngine.Object)o).name : "null"));
-            }
-            catch (Exception e) { Log.LogWarning("BZM-BED-DIAG interior 失败: " + e.Message); }
-        }
-
-        private static string _diagFile;
-        private static readonly object _diagLock = new object();
-
-        /// <summary>两个实例共写同一个 LogOutput.log 会互相截断（同帧写入）→ 关键诊断另写自己 pid 的文件。</summary>
-        internal static void Diag(string s)
-        {
-            try
-            {
-                if (_diagFile == null)
-                {
-                    int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
-                    _diagFile = System.IO.Path.Combine(Paths.BepInExRootPath, "bzm-diag-" + pid + ".log");
-                }
-                lock (_diagLock)
-                {
-                    System.IO.File.AppendAllText(_diagFile, DateTime.Now.ToString("HH:mm:ss.fff") + " " + s + "\n");
-                }
-            }
-            catch { }
-        }
-
-        private bool _hostRescueDone;
-        private float _hostRescueAt;
-
-        /// <summary>
-        /// 房主自己读档后如果被丢在了别处（比如海面检查点），但复活点(海蛟号卧铺)其实是有效的
-        /// → 5 秒后把房主自己移回自己的复活点。
-        /// </summary>
-        private void TryHostRescue()
-        {
-            if (_hostRescueDone) return;
-            if (_ui == null || _net == null || !_ui.InRoom || _ui.RoomHostId != _net.PlayerId) return;
-            if (Player.main == null || WaitScreen.IsWaiting) return;
-            if (_hostRescueAt == 0f) { _hostRescueAt = Time.unscaledTime + 5f; return; }
-            if (Time.unscaledTime < _hostRescueAt) return;
-            _hostRescueDone = true;
-
-            // 必须拿到「真正有效」的 interior（IsValidForRespawn() 也要 true）。
-            // 只判非空会踩坑：海蛟号上电前 GetRespawnInterior 会返回 SeaTruckSegment（非空但 invalid）
-            // → GetRespawnPosition() 退回剧情检查点 → 于是把房主从海蛟号移到了海面（上一轮的 bug）。
-            IInteriorSpace intr = null;
-            try
-            {
-                var mi = typeof(Player).GetMethod("GetRespawnInterior", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                object o = mi != null ? mi.Invoke(Player.main, null) : null;
-                intr = o as IInteriorSpace;
-            }
-            catch { }
-            if (intr == null) return;
-            bool valid = false;
-            try { valid = intr.IsValidForRespawn(); } catch { }
-            if (!valid) return;
-            RespawnPoint rpPoint = null;
-            try { rpPoint = intr.GetRespawnPoint(); } catch { }
-            if (rpPoint == null) return;
-            Vector3 rp = rpPoint.GetSpawnPosition();
-            if (rp.sqrMagnitude < 0.001f) return;
-            Vector3 cur = Player.main.transform.position;
-            if ((cur - rp).sqrMagnitude < 100f * 100f) return;   // 本来就在附近 → 正常
-            Log.LogWarning("BZM: 房主不在复活点附近（" + cur.ToString("F1") + " vs " + rp.ToString("F1") + "）→ 移回复活点");
-            try { Player.main.MovePlayerToRespawnPoint(false); } catch (Exception e) { Log.LogWarning("BZM: 房主移回复活点失败: " + e.Message); }
-        }
-
         private bool _inWorldAnnounced;
 
         /// <summary>存档加载完、出生传送也做完 → 告诉房间里的人“我进世界了”。</summary>
@@ -907,203 +807,6 @@ namespace BelowZeroMultiplayer
         public static void ResetWorldAnnounce()
         {
             if (_instance != null) _instance._inWorldAnnounced = false;
-        }
-
-        private void TrySpawnNearHost()
-        {
-            if (!_spawnNearHost) return;
-            if (Time.unscaledTime > _spawnNearHostUntil)
-            {
-                Log.LogWarning("BZM: 出生传送超时（读档超过 " + (int)(_spawnNearHostUntil - _spawnNearHostAt) + " 秒了）→ 放弃");
-                _spawnNearHost = false;
-                return;
-            }
-            if (_net == null || _ui == null || !_ui.InRoom) { _spawnNearHost = false; return; }
-
-            Player p = Player.main;
-            if (p == null) return;   // 还在加载存档，等 Player.main 出来
-            if (WaitScreen.IsWaiting) return;   // 还在加载/读盘 → 等加载真正结束再传
-            // 读档后海蛟号要 2 秒才能“上电”：PowerRelay.GetPower() 在 enableElectronics 后
-            // 2 秒线性爬升 → 这段时间 IsValidForRespawn()=false → 复活点暂时退回剧情检查点(海面)。
-            // 下载改 TCP 后读档变快，正好撞进这个窗口 → 出生到海面。等 5 秒再传。
-            if (_spawnAfterAt == 0f) _spawnAfterAt = Time.unscaledTime + 5f;
-            if (Time.unscaledTime < _spawnAfterAt) return;
-
-            // 读档后玩家本来就在海蛟号里（下载的是房主存档，位置一样）→ 不用再传。
-            // 之前无条件传送：一旦房主那边短暂 (bed=False) 就会把你从海蛟号丢到“房主旁边”.
-            if (p.currentInterior != null)
-            {
-                // 已经在海蛟号里 → 不传送到“房主旁边”；但光不动也不行：
-                // 读档自带的 interior 状态，房主一开车人就会掉出去。
-                // 用游戏自己的 MovePlayerToRespawnPoint(false) 重新套一次（成功的那些次就是这么干的）。
-                Diag("已经在 interior 里 → 重新套一次 MovePlayerToRespawnPoint");
-                try { p.MovePlayerToRespawnPoint(false); } catch (Exception e) { Log.LogWarning("BZM: 重套复活点失败: " + e.Message); }
-                _spawnNearHost = false;
-                return;
-            }
-            int host = _ui.RoomHostId;
-            if (host == 0 || host == _net.PlayerId) { _spawnNearHost = false; return; }
-
-            RemotePlayer rp;
-            if (!_remotePlayers.TryGetValue(host, out rp) || rp == null || rp.Snapshots.Count == 0) return;
-            Snapshot s = rp.Snapshots[rp.Snapshots.Count - 1];
-            if (Clock.Elapsed.TotalSeconds - s.Time > 3.0) return;   // 房主的位置太旧了，等下一个包
-
-            Quaternion rot = Quaternion.Euler(0f, s.Yaw, 0f);
-            Vector3 target = s.Pos + rot * new Vector3(1.2f, 0f, -1.2f);
-
-            // 优先：房主的「死亡后复活点」（Player.GetRespawnPosition：基地的床/救生舱）
-            Vector3 rpPos;
-            float rpAt;
-            bool bedOk;
-            _remoteRespawnBed.TryGetValue(host, out bedOk);
-            bool useRespawn = _remoteRespawn.TryGetValue(host, out rpPos)
-                && _remoteRespawnAt.TryGetValue(host, out rpAt)
-                && Time.unscaledTime - rpAt < 5f
-                && rpPos.sqrMagnitude > 0.001f
-                && bedOk;   // 只认真正的床/复活舱；没有时是剧情检查点（海面），不能用
-            float _dbgAge = -1f;
-            float _dbgAt;
-            if (_remoteRespawnAt.TryGetValue(host, out _dbgAt)) _dbgAge = Time.unscaledTime - _dbgAt;
-            Diag("出生判定 useRespawn=" + useRespawn + " age=" + _dbgAge.ToString("F1")
-                + " bed=" + bedOk + " truckIn=" + _remoteTruckIn.ContainsKey(host)
-                + " rp=" + (useRespawn ? rpPos.ToString("F1") : "-"));
-
-            if (useRespawn) target = rpPos;
-
-            // 房主在海蛟号里（正在开/坐着）→ 别直接传到车里面（会卡在车里/穿模）。
-            // 之前用 FindExitPoint（车尾出口，离房主有点远）→ 先试「车旁边最近的安全点」，
-            // 都不行再用出口点。
-            string hostTruckUid;
-            if (!useRespawn && _remoteTruckIn.TryGetValue(host, out hostTruckUid))
-            {
-                SeaTruckSegment hostTruck = FindTruckSegmentByUid(hostTruckUid);
-                if (hostTruck != null)
-                {
-                    Vector3 near;
-                    if (FindSafeSpawnPointNear(s.Pos, s.Yaw, out near))
-                    {
-                        target = near;
-                    }
-                    else
-                    {
-                        try
-                        {
-                            Vector3 exit;
-                            bool skip;
-                            if (hostTruck.FindExitPoint(out exit, out skip)) target = exit;
-                        }
-                        catch { }
-                    }
-                }
-            }
-
-            if (useRespawn)
-            {
-                // 用游戏自己的复活流程：SetPosition + EnterInterior(respawnInterior)
-                // → 才会把“在舱内/室内”的状态（陆地状态）设对。
-                // 之前只 SetPosition + 清 currentInterior → 出生在海蛟号里却是游泳状态。
-                try { p.MovePlayerToRespawnPoint(false); } catch (Exception e) { Log.LogWarning("BZM: 复活点出生失败: " + e.Message); }
-                Vector3 after = p.transform.position;
-                if ((after - rpPos).sqrMagnitude < 25f)   // 5m 内 → 成功（走的是房主那个复活点）
-                {
-                    target = after;
-                    try { p.transform.rotation = rot; } catch { }
-                }
-                else
-                {
-                    Log.LogWarning("BZM: 本地复活点和房主的不一样（" + after.ToString("F1") + " vs " + rpPos.ToString("F1") + "）→ 直接用房主的位置 + 找那里的 interior");
-
-                    // 房主复活点在海蛟号卧铺/基地里 → 必须找到那个 interior 并 EnterInterior，
-                    // 否则人虽然在舱内，游戏仍按“游泳/户外”算（氧气温度不对，车一动就掉出去）
-                    IInteriorSpace intr0 = FindInteriorForRespawnPoint(rpPos);
-                    if (intr0 == null)
-                    {
-                        // 房主读档后把海蛟号开走了 → 本地这辆还在存档时的旧位置 → 坐标对不上。
-                        // 用房主 TRUCK_IN 报的 uid 找本地那列，再用它自己的复活点。
-                        string htUid;
-                        if (_remoteTruckIn.TryGetValue(host, out htUid) && !string.IsNullOrEmpty(htUid) && htUid != "-")
-                        {
-                            SeaTruckSegment hseg = FindTruckSegmentByUid(htUid);
-                            if (hseg != null)
-                            {
-                                SeaTruckSegment[] grp = CollectSeatruckGroup(hseg);
-                                for (int gi = 0; gi < grp.Length; gi++)
-                                {
-                                    if (grp[gi] == null) continue;
-                                    try
-                                    {
-                                        if (((IInteriorSpace)grp[gi]).GetRespawnPoint() != null) { intr0 = grp[gi]; break; }
-                                    }
-                                    catch { }
-                                }
-                                if (intr0 == null) intr0 = hseg;
-                                Log.LogWarning("BZM: 复活点坐标对不上 → 按房主 TRUCK_IN uid 找到本地海蛟号: " + hseg.name);
-                            }
-                        }
-                    }
-                    if (intr0 != null)
-                    {
-                        // 海蛟号的 interior 用的是“整列最前面那节”（GetFirstSegment，进驾驶座时游戏也这么设），
-                        // 不是有床的那节 → 拿 first segment 当 interior，不然状态不对（一会就掉出车）
-                        IInteriorSpace intr = intr0;
-                        SeaTruckSegment seg0 = intr0 as SeaTruckSegment;
-                        if (seg0 != null)
-                        {
-                            SeaTruckSegment first = SeatruckFirstSegment(seg0);
-                            if (first != null) intr = first;
-                        }
-
-                        // 落点用 intr0 的 RespawnPoint “本地现在”的坐标：
-                        // 房主发来的 rpPos 可能已经 1 秒前的了 —— 车在开的话早就挪位置了
-                        // → 传过去就是车后面的一片水 → 掉下去摔死。
-                        Vector3 put = rpPos;
-                        try
-                        {
-                            RespawnPoint rpNow = intr0.GetRespawnPoint();
-                            if (rpNow != null) put = rpNow.GetSpawnPosition();
-                        }
-                        catch { }
-                        p.SetPosition(put, rot);
-
-                        try { p.EnterInterior(intr); } catch (Exception e) { Log.LogWarning("BZM: EnterInterior 失败: " + e.Message); }
-                        Log.LogInfo("BZM: 房主复活点 → interior: " + ((MonoBehaviour)intr).name + " @ " + put.ToString("F1"));
-                        target = put;
-                    }
-                    else
-                    {
-                        Log.LogWarning("BZM: 房主复活点附近找不到任何 interior");
-                        p.SetPosition(rpPos, rot);
-                        try { if (p.currentInterior != null) p.currentInterior = null; } catch { }
-                        try { p.SetCurrentSub(null); } catch { }
-                        target = rpPos;
-                    }
-                }
-            }
-            else
-            {
-                p.SetPosition(target, rot);
-
-                // 读档可能把“玩家在某个 interior 里”的状态带过来 → 人挪出来了但状态还在 →
-                // 走路像在陆地上、不能动。清掉（currentInterior 的 setter 会 SetPlayerInsideState(false)）
-                try
-                {
-                    if (p.currentInterior != null) p.currentInterior = null;
-                }
-                catch { }
-                try { p.SetCurrentSub(null); } catch { }
-            }
-
-            // 一次就够（等 WaitScreen 结束才传）——之前每帧都传 + 每次都把截止时间 +4 秒
-            // → 永远停不下来，人就被钉在房主旁边动不了
-            _spawnNearHost = false;
-            if (!_spawnNearHostLogged)
-            {
-                _spawnNearHostLogged = true;
-                Diag("队友出生 → 传送到" + (useRespawn ? "房主复活点" : "房主旁边") + " "
-                    + target.ToString("F1") + " (host=" + host
-                    + " interior=" + (p.currentInterior != null ? "set" : "null") + ")");
-            }
         }
 
         private static Texture2D _newGameThumb;
@@ -1134,11 +837,6 @@ namespace BelowZeroMultiplayer
             get { Plugin i = _instance; return i != null && i._ui != null && i._ui.IsOpen; }
         }
 
-        // 队友出生：加入的人加载完存档后，传送到房主**现在**的位置旁边
-        private bool _spawnNearHost;
-        private float _spawnNearHostUntil;
-        private float _spawnAfterAt;
-        private float _spawnNearHostAt;
 
         public struct VitalsEntry
         {
@@ -1538,8 +1236,6 @@ namespace BelowZeroMultiplayer
             PollBaseSync();
             TrySpawnNearHost();
             TryAnnounceInWorld();
-            TryHostRescue();
-            LogBedDiagOnce();
 
             string trig;
             while (TriggerQueue.TryDequeue(out trig))
@@ -1982,8 +1678,6 @@ namespace BelowZeroMultiplayer
             _remoteTruckIn.Clear();
             _seatruckLockAfter = Time.unscaledTime + 30f;
             _bedDiagStage = 0;
-            _hostRescueDone = false;
-            _hostRescueAt = 0f;   // 切场景/读档内不拦（游戏在恢复连接；另外 WaitScreen 也放行）
             _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
             _remoteRespawn.Clear();
@@ -2141,7 +1835,6 @@ namespace BelowZeroMultiplayer
                         {
                             // 我是加入的一方 → 等存档加载完把玩家放到房主旁边（不再是存档里那个老出生点）
                             _spawnNearHost = true;
-                            _spawnAfterAt = 0f;
                             _spawnNearHostLogged = false;
                             _spawnNearHostAt = Time.unscaledTime;
                             _spawnNearHostUntil = Time.unscaledTime + 900f;   // 读档可能要几分钟，180 太短了
