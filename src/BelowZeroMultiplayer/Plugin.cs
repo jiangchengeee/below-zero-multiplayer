@@ -599,6 +599,39 @@ namespace BelowZeroMultiplayer
             if (_ui != null) _ui.MarkRoomPageDirty();
         }
 
+        private void TrySpawnNearHost()
+        {
+            if (!_spawnNearHost) return;
+            if (Time.unscaledTime > _spawnNearHostUntil) { _spawnNearHost = false; return; }
+            if (_net == null || _ui == null || !_ui.InRoom) { _spawnNearHost = false; return; }
+
+            Player p = Player.main;
+            if (p == null) return;   // 还在加载存档，等 Player.main 出来
+            int host = _ui.RoomHostId;
+            if (host == 0 || host == _net.PlayerId) { _spawnNearHost = false; return; }
+
+            RemotePlayer rp;
+            if (!_remotePlayers.TryGetValue(host, out rp) || rp == null || rp.Snapshots.Count == 0) return;
+            Snapshot s = rp.Snapshots[rp.Snapshots.Count - 1];
+            if (Clock.Elapsed.TotalSeconds - s.Time > 3.0) return;   // 房主的位置太旧了，等下一个包
+
+            Quaternion rot = Quaternion.Euler(0f, s.Yaw, 0f);
+            Vector3 target = s.Pos + rot * new Vector3(1.2f, 0f, -1.2f);
+            p.SetPosition(target, rot);
+            // 加载可能还没结束、后面还会把玩家摆回存档里的位置 → 再重复摆 4 秒
+            _spawnNearHostUntil = Time.unscaledTime + 4f;
+            Log.LogInfo("BZM: 队友出生 → 传送到房主旁边 " + target.ToString("F1") + " (host=" + host + ")");
+        }
+
+        public static bool IsLobbyOpen
+        {
+            get { Plugin i = _instance; return i != null && i._ui != null && i._ui.IsOpen; }
+        }
+
+        // 队友出生：加入的人加载完存档后，传送到房主**现在**的位置旁边
+        private bool _spawnNearHost;
+        private float _spawnNearHostUntil;
+
         public struct VitalsEntry
         {
             public int Id;
@@ -988,6 +1021,7 @@ namespace BelowZeroMultiplayer
             PollTruckInside();
             PollPlayerVitals();
             PollBaseSync();
+            TrySpawnNearHost();
 
             string trig;
             while (TriggerQueue.TryDequeue(out trig))
@@ -1566,6 +1600,12 @@ namespace BelowZeroMultiplayer
                         if (msg.Type == "ROOM_JOINED" || msg.Type == "ROOM_MEMBER" || msg.Type == "ROOM_CREATED")
                         {
                             _lastAnimSent.Clear();
+                        }
+                        if (msg.Type == "ROOM_JOINED")
+                        {
+                            // 我是加入的一方 → 等存档加载完把玩家放到房主旁边（不再是存档里那个老出生点）
+                            _spawnNearHost = true;
+                            _spawnNearHostUntil = Time.unscaledTime + 180f;
                         }
 
                         // ERROR 和房间相关的消息都交给大厅界面

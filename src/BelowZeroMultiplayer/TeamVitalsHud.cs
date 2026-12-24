@@ -116,7 +116,7 @@ namespace BelowZeroMultiplayer
             _next = Time.unscaledTime + 0.25f;
 
             List<Plugin.VitalsEntry> entries = Plugin.GetVitalsEntries();
-            bool show = entries.Count > 0 && EnsureOriginals();
+            bool show = entries.Count > 0 && EnsureOriginals() && Plugin.IsLobbyOpen;   // 只在 Ctrl+R 打开时显示
             if (_panelGo.activeSelf != show) _panelGo.SetActive(show);
             if (!show) return;
 
@@ -202,7 +202,11 @@ namespace BelowZeroMultiplayer
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.anchoredPosition = new Vector2(x, 0f);
 
-                float w = Mathf.Max(rt.rect.width, rt.rect.height);
+                // 缩放要量**原来那个（已经布局好的）**条的 rect —— 刚 Instantiate 的
+                // clone rect 还没算出来（可能是 0），所以上次缩放到 42 没生效、全叠一起了。
+                RectTransform ort = original.GetComponent<RectTransform>();
+                float w = ort != null ? Mathf.Max(ort.rect.width, ort.rect.height) : 0f;
+                if (w <= 1f) w = Mathf.Max(rt.rect.width, rt.rect.height);
                 if (w > 1f)
                 {
                     float k = 42f / w;

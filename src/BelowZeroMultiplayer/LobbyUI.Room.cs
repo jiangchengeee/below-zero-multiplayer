@@ -50,6 +50,9 @@ namespace BelowZeroMultiplayer
         /// <summary>在不在房间里。</summary>
         public bool InRoom { get { return !string.IsNullOrEmpty(_roomId); } }
 
+        /// <summary>房主的 playerId（出生逻辑要往房主那儿传送）。</summary>
+        public int RoomHostId { get { return _roomHostId; } }
+
         /// <summary>房间成员的名字（队伍状态面板用）。</summary>
         public string GetMemberName(int id)
         {
