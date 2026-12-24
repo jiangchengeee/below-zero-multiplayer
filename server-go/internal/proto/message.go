@@ -38,8 +38,25 @@ const (
 
 	// 世界实体（载具位姿）：双向: ENT <playerId> <uid> <x> <y> <z> <qx> <qy> <qz> <qw>
 	TypeEnt = "ENT"
-	TypeContMove = "CONT_MOVE" // 物品放进容器：S→C <pid> <itemUid> <containerUid> <techType>
-	TypeContTake = "CONT_TAKE" // 物品从容器拿走：<pid> <itemUid> <containerUid>
+
+	// 世界容器
+	// C→S 不带 playerId，S→C 由服务器加在第一位，防止客户端冒充。
+	// CONT_MOVE 把物品放进 ItemsContainer：<itemUid> <containerUid> <techType>
+	// CONT_TAKE 从 ItemsContainer 拿走：<itemUid> <containerUid>
+	// CONT_EQUIP 安装到装备槽：<itemUid> <equipmentUid> <techType> <slot>
+	// CONT_UNEQUIP 从装备槽卸下：<itemUid> <equipmentUid> <slot>
+	TypeContMove    = "CONT_MOVE"
+	TypeContTake    = "CONT_TAKE"
+	TypeContEquip   = "CONT_EQUIP"
+	TypeContUnequip = "CONT_UNEQUIP"
+
+	// 容器完整快照（可靠、分块）：
+	// <containerUid> <generation> <chunkIndex> <chunkCount> [itemUid techType slot]...
+	// 一个块最多 8 件物品；空容器也有一个不含物品的块。
+	TypeContSync      = "CONT_SYNC"
+	TypeContSyncBegin = "CONT_SYNC_BEGIN" // 仅房主：<generation>；服务器开始暂存容器增量
+	TypeContSyncEnd   = "CONT_SYNC_END"   // 仅房主：<generation>；服务器先广播它，再放行暂存增量
+
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 
 	// 基地快照：双向: BASE <playerId> <key> <base64 protobuf>
@@ -76,31 +93,31 @@ const (
 	TypeRespawn = "RESPAWN"
 
 	// 房间
-	TypeRoomCreate    = "ROOM_CREATE"    // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
-	TypeRoomCreated   = "ROOM_CREATED"   // S→C: <id>
-	TypeRoomList      = "ROOM_LIST"      // C→S: （无参数）
-	TypeRoomItem      = "ROOM_ITEM"      // S→C: <id> <房间名> <人数> <上限> <加入方式> <是否公开> <存档名>
-	TypeRoomListEnd   = "ROOM_LIST_END"  // S→C: （无参数）
-	TypeRoomPeek      = "ROOM_PEEK"        // C→S: <roomId>（详情页要成员名字）
+	TypeRoomCreate     = "ROOM_CREATE"      // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
+	TypeRoomCreated    = "ROOM_CREATED"     // S→C: <id>
+	TypeRoomList       = "ROOM_LIST"        // C→S: （无参数）
+	TypeRoomItem       = "ROOM_ITEM"        // S→C: <id> <房间名> <人数> <上限> <加入方式> <是否公开> <存档名>
+	TypeRoomListEnd    = "ROOM_LIST_END"    // S→C: （无参数）
+	TypeRoomPeek       = "ROOM_PEEK"        // C→S: <roomId>（详情页要成员名字）
 	TypeRoomPeekMember = "ROOM_PEEK_MEMBER" // S→C: <playerId> <名字> <是否房主>
-	TypeRoomPeekEnd   = "ROOM_PEEK_END"   // S→C: <roomId>
-	TypeRoomMeta      = "ROOM_META"       // C→S: <存档描述> <照片base64 | ->
-	TypeRoomPeekIcon  = "ROOM_PEEK_ICON"  // S→C: <roomId> <照片base64 | ->
-	TypeRoomsChanged  = "ROOMS_CHANGED"   // S→C 广播：房间列表变了（存档上传完了）
-	TypeRoomJoin      = "ROOM_JOIN"      // C→S: <id>
-	TypeRoomJoined    = "ROOM_JOINED"    // S→C: <id> <自己的playerId> <房主id> <房主名> <人数> <上限>
-	TypeRoomPending   = "ROOM_PENDING"   // S→C: 你的申请已发给房主，等批准
-	TypeRoomApply     = "ROOM_APPLY"     // S→C: <playerId> <名字>  （只有房主收得到）
-	TypeRoomApprove   = "ROOM_APPROVE"   // C→S: <playerId>
-	TypeRoomReject    = "ROOM_REJECT"    // C→S: <playerId>
-	TypeRoomLeave     = "ROOM_LEAVE"     // C→S: （无参数）
-	TypeRoomLeft      = "ROOM_LEFT"      // S→C: <playerId> <名字>（广播给房间内其他人）
-	TypeRoomInfo      = "ROOM_INFO"      // C→S: （无参数）
-	TypeRoomInfoLine  = "ROOM_INFO_LINE" // S→C: <id> <房间名> <人数> <上限> <加入方式> <是否公开> <存档名> <房主id>
-	TypeRoomMember    = "ROOM_MEMBER"    // S→C: <playerId> <名字>
-	TypeRoomInfoEnd   = "ROOM_INFO_END"  // S→C: （无参数）
-	TypeRoomDissolve  = "ROOM_DISSOLVE"  // C→S: （只有房主能发）
-	TypeRoomDissolved = "ROOM_DISSOLVED" // S→C: <原因>
+	TypeRoomPeekEnd    = "ROOM_PEEK_END"    // S→C: <roomId>
+	TypeRoomMeta       = "ROOM_META"        // C→S: <存档描述> <照片base64 | ->
+	TypeRoomPeekIcon   = "ROOM_PEEK_ICON"   // S→C: <roomId> <照片base64 | ->
+	TypeRoomsChanged   = "ROOMS_CHANGED"    // S→C 广播：房间列表变了（存档上传完了）
+	TypeRoomJoin       = "ROOM_JOIN"        // C→S: <id>
+	TypeRoomJoined     = "ROOM_JOINED"      // S→C: <id> <自己的playerId> <房主id> <房主名> <人数> <上限>
+	TypeRoomPending    = "ROOM_PENDING"     // S→C: 你的申请已发给房主，等批准
+	TypeRoomApply      = "ROOM_APPLY"       // S→C: <playerId> <名字>  （只有房主收得到）
+	TypeRoomApprove    = "ROOM_APPROVE"     // C→S: <playerId>
+	TypeRoomReject     = "ROOM_REJECT"      // C→S: <playerId>
+	TypeRoomLeave      = "ROOM_LEAVE"       // C→S: （无参数）
+	TypeRoomLeft       = "ROOM_LEFT"        // S→C: <playerId> <名字>（广播给房间内其他人）
+	TypeRoomInfo       = "ROOM_INFO"        // C→S: （无参数）
+	TypeRoomInfoLine   = "ROOM_INFO_LINE"   // S→C: <id> <房间名> <人数> <上限> <加入方式> <是否公开> <存档名> <房主id>
+	TypeRoomMember     = "ROOM_MEMBER"      // S→C: <playerId> <名字>
+	TypeRoomInfoEnd    = "ROOM_INFO_END"    // S→C: （无参数）
+	TypeRoomDissolve   = "ROOM_DISSOLVE"    // C→S: （只有房主能发）
+	TypeRoomDissolved  = "ROOM_DISSOLVED"   // S→C: <原因>
 
 	// 玩家真正进了世界（存档加载完/出生完）：S→C 房间广播 INWORLD <playerId> <名字>
 	TypeInWorld = "INWORLD"

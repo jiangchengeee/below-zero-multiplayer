@@ -1,114 +1,85 @@
-using System;
-using System.Collections.Generic;
-using HarmonyLib;
-using UnityEngine;
+using BelowZeroMultiplayer.WorldState;
 
 namespace BelowZeroMultiplayer
 {
-    /// <summary>容器同步（照 Nitrox ItemContainers 的 reparent 思路）：
-    /// 容器 NotifyAddItem / NotifyRemoveItem 时，发 <itemUid> <containerUid>。
-    /// 接收端按 uid 找容器，UnsafeAdd / Remove，用 ApplyingContainer 防回环。
-    /// 容器身份 = 容器 tr 上的 UniqueIdentifier.Id。</summary>
+    /// <summary>
+    /// Integration surface between the plugin host and the world-state systems.
+    /// Implementations live under WorldState/; Harmony patches only call these
+    /// methods so game hooks stay small and synchronization logic stays isolated.
+    /// </summary>
     public partial class Plugin
     {
-        public static bool ApplyingContainer;
+        private ContainerReplication _containerReplication;
 
-        internal static void OnContainerItemAdded(ItemsContainer c, InventoryItem item)
+        internal bool CanReplicateContainers
         {
-            if (ApplyingContainer || _instance == null || _instance._net == null) return;
-            if (_instance._ui == null || !_instance._ui.InRoom) return;
-            if (item == null || item.item == null) return;
-            if (c.tr != null && c.tr.GetComponentInParent<Player>() != null) return;   // 玩家自己的背包/装备：不同步
-            string iuid = UidOf(item.item.transform);
-            string cuid = UidOf(c.tr);
-            if (string.IsNullOrEmpty(iuid) || string.IsNullOrEmpty(cuid)) return;
-            _instance._net.Send("CONT_MOVE", iuid, cuid, ((int)item.item.GetTechType()).ToString());
-        }
-
-        internal static void OnContainerItemRemoved(ItemsContainer c, InventoryItem item)
-        {
-            if (ApplyingContainer || _instance == null || _instance._net == null) return;
-            if (_instance._ui == null || !_instance._ui.InRoom) return;
-            if (item == null || item.item == null) return;
-            if (c.tr != null && c.tr.GetComponentInParent<Player>() != null) return;
-            string iuid = UidOf(item.item.transform);
-            string cuid = UidOf(c.tr);
-            if (string.IsNullOrEmpty(iuid) || string.IsNullOrEmpty(cuid)) return;
-            _instance._net.Send("CONT_TAKE", iuid, cuid);
-        }
-
-        private static ItemsContainer FindContainerByUid(string cuid)
-        {
-            try
+            get
             {
-                UniqueIdentifier ui;
-                if (!UniqueIdentifier.TryGetIdentifier(cuid, out ui) || ui == null) return null;
-                MonoBehaviour[] mbs = ui.GetComponentsInChildren<MonoBehaviour>(true);
-                foreach (MonoBehaviour mb in mbs)
-                {
-                    if (mb == null) continue;
-                    System.Reflection.FieldInfo[] fs = mb.GetType().GetFields(
-                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
-                        System.Reflection.BindingFlags.Instance);
-                    foreach (System.Reflection.FieldInfo f in fs)
-                    {
-                        if (f.FieldType != typeof(ItemsContainer)) continue;
-                        ItemsContainer c = f.GetValue(mb) as ItemsContainer;
-                        if (c != null && c.tr != null && UidOf(c.tr) == cuid) return c;
-                    }
-                }
+                return _instance != null
+                    && _net != null
+                    && _net.Connected
+                    && _net.PlayerId != 0
+                    && _ui != null
+                    && _ui.InRoom
+                    && Player.main != null
+                    && !WaitScreen.IsWaiting;
             }
-            catch { }
-            return null;
         }
 
-        private void OnContMove(NetMessage msg)
+        internal bool CanAcceptContainerMessages
         {
-            if (msg.Args.Length < 5) return;
-            string iuid = msg.Arg(2), cuid = msg.Arg(3);
-            ItemsContainer c = FindContainerByUid(cuid);
-            if (c == null) return;
-            Pickupable p = FindPickupableByUid(iuid);
-            if (p == null) return;
-            ApplyingContainer = true;
-            try
+            get
             {
-                if (!c.Contains(p)) c.UnsafeAdd(new InventoryItem(p));
+                return _net != null
+                    && _net.Connected
+                    && _net.PlayerId != 0
+                    && _ui != null
+                    && _ui.InRoom;
             }
-            catch (Exception e) { Log.LogWarning("BZM: 容器加物品失败: " + e.Message); }
-            finally { ApplyingContainer = false; }
         }
 
-        private void OnContTake(NetMessage msg)
+        /// <summary>
+        /// Only the room host publishes the baseline for shared containers.
+        /// Other clients still publish incremental changes, but must never
+        /// replace the host's current state with a possibly stale full copy.
+        /// </summary>
+        internal bool CanPublishContainerSnapshots
         {
-            if (msg.Args.Length < 4) return;
-            string iuid = msg.Arg(2), cuid = msg.Arg(3);
-            ItemsContainer c = FindContainerByUid(cuid);
-            if (c == null) return;
-            ApplyingContainer = true;
-            try
+            get
             {
-                InventoryItem found = null;
-                foreach (InventoryItem it in c)
-                {
-                    if (it != null && it.item != null && UidOf(it.item.transform) == iuid) { found = it; break; }
-                }
-                if (found != null) c.RemoveItem(found.item, true);
+                return CanReplicateContainers
+                    && _ui.RoomHostId != 0
+                    && _ui.RoomHostId == _net.PlayerId;
             }
-            catch (Exception e) { Log.LogWarning("BZM: 容器删物品失败: " + e.Message); }
-            finally { ApplyingContainer = false; }
         }
-    }
 
-    [HarmonyPatch(typeof(ItemsContainer), "NotifyAddItem")]
-    public static class ItemsContainer_NotifyAddItem_Patch
-    {
-        static void Postfix(ItemsContainer __instance, InventoryItem item) { Plugin.OnContainerItemAdded(__instance, item); }
-    }
+        internal void SendWorldState(string type, params string[] args)
+        {
+            if (_net != null) _net.SendReliable(type, args);
+        }
 
-    [HarmonyPatch(typeof(ItemsContainer), "NotifyRemoveItem")]
-    public static class ItemsContainer_NotifyRemoveItem_Patch
-    {
-        static void Postfix(ItemsContainer __instance, InventoryItem item) { Plugin.OnContainerItemRemoved(__instance, item); }
+        internal static void ContainerAdded(ItemsContainer container, InventoryItem item)
+        {
+            if (_instance != null && _instance._containerReplication != null)
+                _instance._containerReplication.NotifyItemsContainerAdded(container, item);
+        }
+
+        internal static void ContainerRemoved(ItemsContainer container, InventoryItem item)
+        {
+            if (_instance != null && _instance._containerReplication != null)
+                _instance._containerReplication.NotifyItemsContainerRemoved(container, item);
+        }
+
+        internal static void EquipmentAdded(Equipment equipment, string slot, InventoryItem item)
+        {
+            if (_instance != null && _instance._containerReplication != null)
+                _instance._containerReplication.NotifyEquipmentAdded(equipment, slot, item);
+        }
+
+        internal static void EquipmentRemoved(Equipment equipment, string slot, InventoryItem item)
+        {
+            if (_instance != null && _instance._containerReplication != null)
+                _instance._containerReplication.NotifyEquipmentRemoved(equipment, slot, item);
+        }
     }
 }

@@ -11,8 +11,8 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
 )
 
-// sendQueueSize 是每个连接自己的发送队列长度。
-// 10Hz 位置包 + 聊天，64 条 ≈ 几秒的缓冲，够了。
+// sendQueueSize 是每个连接自己的发送队列长度。它吸收短时突发；
+// 持续积压则说明客户端已经跟不上，由 SendMessage 主动断开。
 const sendQueueSize = 1024
 
 // Client 表示一个已连接的客户端。
@@ -39,13 +39,22 @@ type Client struct {
 
 // SendMessage 实现 room.Sender：给这个客户端推一条消息。
 //
-// **绝不阻塞**：队列满了就丢掉这一条。因为只要有一个客户端卡住
-// （TCP 发送窗口打满 / 网络断了），在这里等它写完就会把所有人一起拖死。
-// 位置包丢一个没关系——下一个很快就来了。
+// 发送永不阻塞房间里的其他人。队列满说明这个客户端已经长时间跟不上；
+// 此时关闭它的连接，让客户端重连，而不是静默丢掉可靠状态消息造成两边分叉。
 func (c *Client) SendMessage(msg []byte) {
+	select {
+	case <-c.done:
+		return
+	default:
+	}
+
 	select {
 	case c.Send <- msg:
 	default:
+		c.close()
+		if c.Conn != nil {
+			_ = c.Conn.Close()
+		}
 	}
 }
 
@@ -137,7 +146,9 @@ func (c *Client) writeLoop() {
 		select {
 		case msg := <-c.Send:
 			if err := c.Conn.WriteMessage(msg); err != nil {
-				return // 对端断了：读循环那边也会跟着退出，由它负责收尾
+				c.close()
+				_ = c.Conn.Close() // 唤醒读循环，由 HandleConn 的 defer 做完整清理
+				return
 			}
 		case <-c.done:
 			return

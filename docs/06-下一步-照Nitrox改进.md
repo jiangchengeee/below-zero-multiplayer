@@ -54,13 +54,12 @@ Nitrox 参考文件（`/tmp/Nitrox_ref`）：
 - `NitroxClient/GameLogic/Items.cs` / `NitroxClient/GameLogic/LiveMixinManager.cs`
 
 要做：
-1. **初始化全量**：进房/读档后，对「已注册容器」发一次完整内容（现在只有增量，开房时对面的箱子里已有的东西不会同步）。
-   可以：扫一遍世界里的 `StorageContainer` / `SeaTruckStorageModule` / `Exosuit.storageContainer` 等 → 发快照
+1. ~~**初始化全量**：进房/读档后，对「已注册容器」发一次完整内容。~~ 已做成分块可靠快照，支持空快照、晚加载排队和缺失物品重建，详见 `07-大世界状态同步.md`。
 2. 容器范围要真的覆盖到这些（我们的 patch 是全局的 ItemsContainer，理论都会触发）：
    - `Exosuit.storageContainer.container`（海虾号储物，6×4，`VehicleStorageModule` 会 `UpdateStorageSize`）
    - `SeaTruckStorageModule`（海蛟号储物车厢）
-   - `SeaTruckUpgrades`（海蛟号升级控制台 equipment）、`Exosuit.modules`、`Hoverbike` 的升级槽 → **Equipment（升级槽）是另一种 ItemsContainer**，请看 Nitrox 的 EquipmentSlots 做法
-   - 电池/能量槽：Nitrox `BroadcastBatteryAdd` ← `EnergyMixin`；我们已有电量 VEHH 但没做「电池物品在槽里」的同步
+   - ~~`SeaTruckUpgrades`（海蛟号升级控制台 equipment）、`Exosuit.modules`、`Hoverbike` 的升级槽~~ 已由 `Equipment` 独立快照和增量覆盖。
+   - 电池/能量槽：Nitrox `BroadcastBatteryAdd` ← `EnergyMixin`；我们已有电量 VEHH 但没做「电池物品在槽里」的同步（待做）
 3. 注意：`ItemsContainer` 是**普通类**不是 Unity Object（不能 FindObjectsOfTypeAll），所以找容器只能用 uid → UniqueIdentifier → 反射组件字段（我们的做法）或按 owner 类型试
 
 ### B. 基地

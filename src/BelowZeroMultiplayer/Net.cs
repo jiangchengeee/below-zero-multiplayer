@@ -16,6 +16,8 @@ namespace BelowZeroMultiplayer
     {
         public string Type;
         public string[] Args;
+        /// <summary>收到这条消息时所在的连接代次；重连后旧代次的消息会被丢弃。</summary>
+        public long Session;
 
         /// <summary>收到这条消息的时刻（距 Plugin.Clock 启动的秒数）。
         /// 位置插值要用"到达时刻"，不是"被处理的时刻"。</summary>
@@ -122,6 +124,7 @@ namespace BelowZeroMultiplayer
 
         private volatile int _playerId;
         private volatile bool _connected;
+        private long _session;
 
         /// <summary>服务器分配的玩家 id（0 = 还没拿到）。</summary>
         public int PlayerId { get { return _playerId; } }
@@ -143,12 +146,19 @@ namespace BelowZeroMultiplayer
         {
             _running = false;
             try { _client?.Close(); } catch { /* 忽略 */ }
+            try { _kcpSocket?.Close(); } catch { /* 忽略 */ }
         }
 
         /// <summary>主线程取一条收到的消息。</summary>
         public bool TryRead(out NetMessage msg)
         {
-            return _inbox.TryDequeue(out msg);
+            long currentSession = Interlocked.Read(ref _session);
+            while (_inbox.TryDequeue(out msg))
+            {
+                if (msg.Session == currentSession
+                    && msg.Session == Interlocked.Read(ref _session)) return true;
+            }
+            return false;
         }
 
         /// <summary>发一条消息（参数自动 URL 编码；调用方不用关心换行）。</summary>
@@ -262,6 +272,7 @@ namespace BelowZeroMultiplayer
                         {
                             _stream = stream;
                         }
+                        Interlocked.Increment(ref _session);
                         _connected = true;
 
                         Plugin.Log.LogInfo($"BZM: 已连接服务器 {Host}:{Port}");
@@ -308,6 +319,7 @@ namespace BelowZeroMultiplayer
         private void HandleIncomingLine(string line)
         {
             NetMessage m = NetMessage.Parse(line);
+            m.Session = Interlocked.Read(ref _session);
             if (m.Type == "WELCOME")
             {
                 _playerId = m.IntArg(0);
@@ -359,6 +371,7 @@ namespace BelowZeroMultiplayer
 
             NetMessage m = new NetMessage();
             m.RecvTime = Plugin.Clock.Elapsed.TotalSeconds;
+            m.Session = Interlocked.Read(ref _session);
             m.Type = parts[2];
             m.Args = new string[parts.Length - 3];
             for (int i = 3; i < parts.Length; i++)
@@ -396,6 +409,8 @@ namespace BelowZeroMultiplayer
                     k.SetWindowSize(1024, 1024);
                     _kcp = k;
 
+                    Interlocked.Increment(ref _session);
+                    _rawLastSeq.Clear();
                     _connected = true;
                     _playerId = 0;
                     _kcpLineBuf.Length = 0;

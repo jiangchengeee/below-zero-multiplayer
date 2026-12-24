@@ -10,6 +10,7 @@ using System.Threading;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using BelowZeroMultiplayer.WorldState;
 using RootMotion.FinalIK;
 using UnityEngine;
 
@@ -262,6 +263,7 @@ namespace BelowZeroMultiplayer
         {
             _instance = this;
             Log = Logger;
+            _containerReplication = new ContainerReplication(this);
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
 
             try
@@ -793,12 +795,18 @@ namespace BelowZeroMultiplayer
             if (_spawnNearHost) return;   // 出生传送还没做完
             _inWorldAnnounced = true;
             _net.Send("INWORLD");
+            _containerReplication.RequestPublish(0.25f);
             Log.LogInfo("BZM: 进入世界 → 发 INWORLD");
         }
 
         public static void ResetWorldAnnounce()
         {
-            if (_instance != null) _instance._inWorldAnnounced = false;
+            if (_instance != null)
+            {
+                _instance._inWorldAnnounced = false;
+                if (_instance._containerReplication != null)
+                    _instance._containerReplication.ResetSession();
+            }
         }
 
         private static Texture2D _newGameThumb;
@@ -1035,7 +1043,7 @@ namespace BelowZeroMultiplayer
             Log.LogInfo("BZM-ITEM 本地丢下 → uid=" + uid + " " + p.GetTechType());
         }
 
-        private static Pickupable FindPickupableByUid(string uid)
+        internal static Pickupable FindPickupableByUid(string uid)
         {
             UniqueIdentifier ui;
             if (UniqueIdentifier.TryGetIdentifier(uid, out ui) && ui != null)
@@ -1186,6 +1194,7 @@ namespace BelowZeroMultiplayer
 
             HandleHotkey();
             PumpNetwork();
+            _containerReplication.Update();
             SendAnimState();
             SendVehicleState();
             SendVehicleHealth();
@@ -1744,10 +1753,11 @@ namespace BelowZeroMultiplayer
                         OnVehHealth(msg);
                         break;
                     case "CONT_MOVE":
-                        OnContMove(msg);
-                        break;
                     case "CONT_TAKE":
-                        OnContTake(msg);
+                    case "CONT_SYNC":
+                    case "CONT_EQUIP":
+                    case "CONT_UNEQUIP":
+                        _containerReplication.HandleNetworkMessage(msg);
                         break;
                     case "BASE":
                         OnBase(msg);
@@ -1783,6 +1793,7 @@ namespace BelowZeroMultiplayer
                         // Net 已经处理过了（分配 playerId）。
                         // 如果是重连（之前还在房间里）→ 服务器已经把咱们当新人了 →
                         // 清掉本地残留的房间状态，不然 Ctrl+R 打开的是早就没了的旧房间。
+                        _containerReplication.ResetSession();
                         if (_ui != null && _ui.InRoom)
                         {
                             _ui.OnReconnected();
@@ -1802,6 +1813,10 @@ namespace BelowZeroMultiplayer
                             _spawnNearHostLogged = false;
                             _spawnNearHostAt = Time.unscaledTime;
                             _spawnNearHostUntil = Time.unscaledTime + 900f;   // 读档可能要几分钟，180 太短了
+                        }
+                        if (msg.Type == "INWORLD")
+                        {
+                            _containerReplication.OnPeerEnteredWorld();
                         }
 
                         // ERROR 和房间相关的消息都交给大厅界面

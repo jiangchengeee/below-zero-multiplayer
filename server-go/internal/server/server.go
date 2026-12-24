@@ -73,16 +73,29 @@ type Server struct {
 	// 裸 UDP 的 HandleRaw 跑在 kcp-go 的读协程里，跟每个连接自己的 dispatch 协程并发。
 	// 用一个全局锁把它们串起来（玩家就几个，串行完全够用，也避免 c.PlayerID/c.Room 数据竞争）。
 	dispatchMu sync.Mutex
+
+	// 容器快照事务期间暂存的增量：roomID → 快照屏障。
+	// 受 dispatchMu 保护，不另加锁。
+	containerSyncs map[string]*containerSyncState
 }
 
 func New(verbose bool) *Server {
 	return &Server{
-		hub:     hub.New(),
-		reg:     room.NewRegistry(),
-		verbose: verbose,
-		clients: make(map[int]*hub.Client),
-		saves:   make(map[string]*roomSave),
+		hub:            hub.New(),
+		reg:            room.NewRegistry(),
+		verbose:        verbose,
+		clients:        make(map[int]*hub.Client),
+		saves:          make(map[string]*roomSave),
+		containerSyncs: make(map[string]*containerSyncState),
 	}
+}
+
+const maxBufferedContainerMessages = 512
+
+type containerSyncState struct {
+	generation string
+	hostID     int
+	buffered   [][]byte
 }
 
 // HandleConn 处理一个连接的整个生命周期。
@@ -92,7 +105,11 @@ func (s *Server) HandleConn(conn transport.Conn) {
 	log.Printf("[连接] %s（连接编号 %d）", remote, c.ID)
 
 	defer func() {
+		// HandleRaw runs in the KCP reader goroutine and reads c.Room/PlayerID.
+		// Use the same lock as dispatch so disconnect cleanup cannot race it.
+		s.dispatchMu.Lock()
 		s.cleanup(c)
+		s.dispatchMu.Unlock()
 		log.Printf("[断开] %s（还剩 %d 个连接）", remote, s.hub.Count())
 	}()
 
@@ -178,7 +195,7 @@ func (s *Server) serveSaveUpTCP(conn transport.Conn, rest string) {
 
 	// SAVE_BEGIN 走的是 KCP 通道，可能晚几十毫秒才到 → 等一下
 	var sv *roomSave
-	for i := 0; i < 600; i++ {   // 最多等 ~3 秒（60x50ms）
+	for i := 0; i < 600; i++ { // 最多等 ~3 秒（60x50ms）
 		s.saveMu.Lock()
 		sv = s.saves[roomID]
 		s.saveMu.Unlock()
@@ -294,6 +311,16 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleCont(c, msg)
 	case proto.TypeContTake:
 		s.handleCont(c, msg)
+	case proto.TypeContEquip:
+		s.handleCont(c, msg)
+	case proto.TypeContUnequip:
+		s.handleCont(c, msg)
+	case proto.TypeContSync:
+		s.handleCont(c, msg)
+	case proto.TypeContSyncBegin:
+		s.handleContSyncBegin(c, msg)
+	case proto.TypeContSyncEnd:
+		s.handleContSyncEnd(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -519,9 +546,118 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 
 // handleVehHealth：载具耐久（healthFraction）。同房间转发，带服务器记的 playerId。
 func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 { return }
+	if c.PlayerID == 0 || c.Room == nil || !validContainerMessage(msg) {
+		return
+	}
 	args := append([]string{strconv.Itoa(c.PlayerID)}, msg.Args...)
-	c.Room.Broadcast(proto.Build(msg.Type, args...), c.PlayerID)
+	out := proto.Build(msg.Type, args...)
+
+	if msg.Type == proto.TypeContSync {
+		// Snapshot chunks are only valid inside a host-started transaction.
+		state := s.containerSyncs[c.Room.ID]
+		if state == nil || state.hostID != c.PlayerID || state.generation != msg.Arg(1) {
+			return
+		}
+		c.Room.Broadcast(out, 0)
+		return
+	}
+
+	// A live delta that races with a snapshot must survive it. Hold the
+	// delta until END; every client then receives snapshot → END → deltas.
+	if state := s.containerSyncs[c.Room.ID]; state != nil {
+		if len(state.buffered) >= maxBufferedContainerMessages {
+			s.abortContainerSync(c.Room, state)
+		} else {
+			state.buffered = append(state.buffered, out)
+			return
+		}
+	}
+
+	// Include the sender: these are ordered state transitions, not merely
+	// notifications. Replaying our own transition is idempotent and lets every
+	// client converge when two players move the same item concurrently.
+	c.Room.Broadcast(out, 0)
+}
+
+func (s *Server) handleContSyncBegin(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || !c.Room.IsHost(c.PlayerID) ||
+		!validContainerGeneration(msg) {
+		return
+	}
+
+	if old := s.containerSyncs[c.Room.ID]; old != nil {
+		s.flushContainerSync(c.Room, old)
+	}
+	state := &containerSyncState{
+		generation: msg.Arg(0),
+		hostID:     c.PlayerID,
+	}
+	s.containerSyncs[c.Room.ID] = state
+	c.Room.Broadcast(proto.Build(proto.TypeContSyncBegin,
+		strconv.Itoa(c.PlayerID), state.generation), 0)
+}
+
+func (s *Server) handleContSyncEnd(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || !c.Room.IsHost(c.PlayerID) ||
+		!validContainerGeneration(msg) {
+		return
+	}
+	state := s.containerSyncs[c.Room.ID]
+	if state == nil || state.hostID != c.PlayerID || state.generation != msg.Arg(0) {
+		return
+	}
+
+	delete(s.containerSyncs, c.Room.ID)
+	c.Room.Broadcast(proto.Build(proto.TypeContSyncEnd,
+		strconv.Itoa(c.PlayerID), state.generation), 0)
+	for _, buffered := range state.buffered {
+		c.Room.Broadcast(buffered, 0)
+	}
+}
+
+func (s *Server) flushContainerSync(r *room.Room, state *containerSyncState) {
+	for _, buffered := range state.buffered {
+		r.Broadcast(buffered, 0)
+	}
+	delete(s.containerSyncs, r.ID)
+}
+
+func (s *Server) abortContainerSync(r *room.Room, state *containerSyncState) {
+	log.Printf("[容器同步] 房间 %s 的暂存增量超过 %d 条，放弃本次快照并放行增量",
+		r.ID, maxBufferedContainerMessages)
+	s.flushContainerSync(r, state)
+}
+
+func validContainerGeneration(msg proto.Message) bool {
+	return len(msg.Args) == 1 && msg.Arg(0) != "" && len(msg.Arg(0)) <= 64
+}
+
+// validContainerMessage keeps malformed container traffic off the room
+// broadcast path. The server does not interpret inventory state; it only
+// validates the shape that every current client understands.
+func validContainerMessage(msg proto.Message) bool {
+	switch msg.Type {
+	case proto.TypeContMove:
+		return len(msg.Args) == 3 && msg.Arg(0) != "" && msg.Arg(1) != ""
+	case proto.TypeContTake:
+		return len(msg.Args) == 2 && msg.Arg(0) != "" && msg.Arg(1) != ""
+	case proto.TypeContEquip:
+		return len(msg.Args) == 4 && msg.Arg(0) != "" && msg.Arg(1) != "" && msg.Arg(3) != ""
+	case proto.TypeContUnequip:
+		return len(msg.Args) == 3 && msg.Arg(0) != "" && msg.Arg(1) != "" && msg.Arg(2) != ""
+	case proto.TypeContSync:
+		if len(msg.Args) < 4 || msg.Arg(0) == "" || msg.Arg(1) == "" {
+			return false
+		}
+		index, errIndex := strconv.Atoi(msg.Arg(2))
+		count, errCount := strconv.Atoi(msg.Arg(3))
+		payload := len(msg.Args) - 4
+		return errIndex == nil && errCount == nil &&
+			count >= 1 && count <= 256 && index >= 0 && index < count &&
+			payload%3 == 0 && payload/3 <= 8
+	default:
+		return false
+	}
 }
 
 func (s *Server) handleVehHealth(c *hub.Client, msg proto.Message) {
@@ -722,7 +858,7 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
 		return
 	}
-	r.Icons = msg.Arg(5)   // 存档小图标（SavedSeatruck,SavedSnowfox,SavedExo）
+	r.Icons = msg.Arg(5) // 存档小图标（SavedSeatruck,SavedSnowfox,SavedExo）
 	c.Room = r
 
 	c.SendMessage(proto.Build(proto.TypeRoomCreated, r.ID))
@@ -973,6 +1109,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 		s.reg.Remove(r.ID)
 		s.clearRoomRefs(r)
 		s.dropSave(r.ID)
+		delete(s.containerSyncs, r.ID)
 		log.Printf("[解散] 房间 %q（%s）", r.ID, why)
 		return
 	}
