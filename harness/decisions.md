@@ -120,3 +120,8 @@ ANIM 节流也 0.033s。
 背景：D-24 时容器和电池没有位置字段；直接空格子会漏恢复，等完整新协议又阻塞空间路由验证。
 决定：snapshot/mutation 落盘时，若实体 cell 未知，记录发布者/修改者当前粗 cell；cell 存进 materialized payload 支持重启。实体之后保持该 cell。未知 cell 保守全局发送。mutation 仍 sender echo，source/destination 分开路由（R-32）。
 后果：这是保守近似，不是最终精度：host 发布一批流式加载对象时可能把 64m 邻域内多个对象记到 host cell；若加载半径超过 3×3×3，可能误过滤，需后续 `ENTITY_CELL` 精确上报并实测半径。当前 E2E 明确把 far object 在 far cell 发布，只证明机制闭环。
+
+**D-27 durable mutation 与 checkpoint 是两阶段结果，不能混成一个 error**
+背景：journal append/fsync 成功后 mutation 已提交；checkpoint 只是压缩加速。旧 `Apply` 把 checkpoint error 当整个 Apply error，破坏请求语义（P-67）。
+决定：`Apply` 的 error 只表示“未提交”；提交后只返回 revision/replayed。checkpoint 状态通过 `LastCheckpointError` 或服务器日志单独呈现。服务器每 128 action 主动 checkpoint，失败保留 journal 并在后续重试。
+后果：网络 handler 可安全广播已提交 mutation，不会因磁盘压缩问题诱发重试/actionId 混淆。若 journal 本身写/fsync 失败仍返回 error 并截断尾包。

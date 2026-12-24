@@ -319,3 +319,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **后续**: Unity adapter 应发 `ENTITY_CELL <kind> <uid> <position>` 替换作者近似，并按实际 streaming 半径校准（D-26）。
 - **依据**: `observeContainerSnapshot/applyContainerMutationLocked/observeEnergySnapshot/applyEnergyLocked`；`world_restart_e2e.py` initial filter + far-cell restore。
 - **验证**: Go 单测 + 协议 E2E revision 14。
+
+**P-67 mutation 已 fsync，却因为后续自动 checkpoint 失败返回 error** — ✅ 已修
+
+- 日期: 2026-12-24
+- 模块: `worlddelta` / 调用方重试语义
+- **症状/风险**: `Store.Apply` 先把 record 写 journal+fsync、更新内存，再尝试自动 checkpoint；旧代码 checkpoint 失败直接 `return result, err`。调用方会把整个 mutation 当失败/不广播，但磁盘 revision 已推进；若下次沿用同一 actionId 还可能把不同动作当成 replay。
+- **修法**: journal 成功后 `Apply` 永远返回成功；自动 checkpoint 错误存到 `LastCheckpointError()` 单独观察。服务器另设 128-action cadence：先同步 manifest，再 checkpoint，失败只 log 并在下一 action 重试，不撤已提交状态。
+- **依据**: `server-go/internal/worlddelta/store.go:Apply/LastCheckpointError`；`world_persistence.go:recordMutationLocked`；`TestApplyDoesNotReportFailureAfterJournalWasDurable`、`TestLongSessionCheckpointsEveryMutationWindow`。
+- **验证**: 故意破坏 checkpoint 目录，Apply 仍返回 rev1、journal 可重开恢复；第 128 action 自动生成 checkpoint+manifest。

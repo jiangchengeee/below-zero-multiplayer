@@ -105,8 +105,7 @@ func (p *worldPersistence) applyBuildArtifact(
 	} else {
 		delete(state.artifactCells, entity)
 	}
-	_, err = p.manager.SyncRevisions(worldID, result.Revision, 0)
-	return err
+	return p.recordMutationLocked(worldID, state, result.Revision)
 }
 
 func ghostProgress(args []string) float64 {

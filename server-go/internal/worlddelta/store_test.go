@@ -245,6 +245,40 @@ func TestConcurrentActionsHaveContiguousUniqueRevisions(t *testing.T) {
 	}
 }
 
+func TestApplyDoesNotReportFailureAfterJournalWasDurable(t *testing.T) {
+	dir := t.TempDir()
+	actor := testActor(t, "checkpoint-failure")
+	store, err := Open(dir, Options{CheckpointInterval: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Force only the post-journal checkpoint step to fail.
+	store.checkpointsDir = filepath.Join(dir, "missing", "checkpoints")
+	result, err := store.Apply("action-1", actor, 1, []Change{
+		change("entity", "set", `{"value":1}`),
+	})
+	if err != nil || result.Revision != 1 {
+		t.Fatalf("durable apply = %#v, %v", result, err)
+	}
+	if store.LastCheckpointError() == nil {
+		t.Fatal("checkpoint failure was not surfaced separately")
+	}
+	if store.LatestRevision() != 1 {
+		t.Fatalf("latest revision = %d", store.LatestRevision())
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir, Options{CheckpointInterval: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if reopened.LatestRevision() != 1 {
+		t.Fatalf("journal did not survive checkpoint failure: %d", reopened.LatestRevision())
+	}
+}
+
 func onlyJournal(t *testing.T, dir string) string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(dir, "journal"))

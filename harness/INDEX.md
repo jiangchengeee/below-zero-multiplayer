@@ -151,3 +151,5 @@
 | P-66 | 容器/电池无坐标，先用 author cell，未知则全局 | ⚠️ 临时方案 |
 | R-32 | 空间过滤保留 sender echo、来源/目标双路由、未知 cell 全发 | ✅ |
 | D-26 | 容器/电池 author-cell 索引；Unity 精确 ENTITY_CELL 为下一步 | ⚠️ |
+| P-67 | journal 已 fsync 后 checkpoint 失败被误报为 Apply 失败 | ✅ 已修 |
+| D-27 | durable mutation 与 checkpoint 两阶段结果；128-action 自动 checkpoint | ✅ |

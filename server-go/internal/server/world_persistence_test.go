@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -214,5 +216,29 @@ func TestWorldPersistenceSurvivesCoordinatorLoss(t *testing.T) {
 		case <-deadline:
 			t.Fatal("timed out waiting for restored runtime value")
 		}
+	}
+}
+
+func TestLongSessionCheckpointsEveryMutationWindow(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.server.worldPersistence.mu.Lock()
+	state := f.server.worldPersistence.active[f.record.ID]
+	state.mutationsSinceCheckpoint = checkpointEveryMutations - 1
+	f.server.worldPersistence.mu.Unlock()
+
+	f.server.handleWorldState(f.host, proto.Message{
+		Type: proto.TypeWorldSet,
+		Args: []string{"time", "cycle", "50"},
+	})
+	record, err := f.manager.Get(f.record.ID)
+	if err != nil || record.LatestRevision != 1 || record.CheckpointRevision != 1 {
+		t.Fatalf("automatic checkpoint manifest = %#v, %v", record, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(
+		f.manager.Store().WorldDir(f.record.ID), "checkpoints",
+	))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("checkpoint files = %#v, %v", entries, err)
 	}
 }

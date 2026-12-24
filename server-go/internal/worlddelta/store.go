@@ -58,6 +58,7 @@ type Store struct {
 	journalPath            string
 	appendsSinceCheckpoint int
 	now                    func() time.Time
+	lastCheckpointErr      error
 }
 
 // ApplyResult describes the result of an idempotent action.
@@ -179,13 +180,21 @@ func (s *Store) Apply(actionID string, actor identity.ID, epoch uint64, changes 
 	result := ApplyResult{Revision: s.revision}
 	if s.appendsSinceCheckpoint >= s.options.CheckpointInterval {
 		if checkpointErr := s.checkpointLocked(); checkpointErr != nil {
-			// The journal record is already durable. A retry with the same
-			// action ID is idempotent; report the compaction problem so the
-			// server can log it.
-			return result, checkpointErr
+			// The journal record is already durable. Returning an Apply error
+			// would make callers retry or allocate another actionId even
+			// though this mutation committed. Surface compaction separately.
+			s.lastCheckpointErr = checkpointErr
+		} else {
+			s.lastCheckpointErr = nil
 		}
 	}
 	return result, nil
+}
+
+func (s *Store) LastCheckpointError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastCheckpointErr
 }
 
 func (s *Store) Snapshot() Snapshot {

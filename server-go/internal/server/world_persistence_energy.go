@@ -286,7 +286,7 @@ func (p *worldPersistence) persistEnergySlotsLocked(
 			state.energyWroteAt[key] = time.Now()
 			delete(state.energyDirty, key)
 		}
-		if _, err := p.manager.SyncRevisions(worldID, result.Revision, 0); err != nil {
+		if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {
 			return err
 		}
 	}

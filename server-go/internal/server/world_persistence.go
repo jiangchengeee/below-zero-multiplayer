@@ -20,7 +20,10 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldspatial"
 )
 
-const restoreChunkItems = 8
+const (
+	restoreChunkItems        = 8
+	checkpointEveryMutations = 128
+)
 
 type worldPersistence struct {
 	manager *worldmanager.Manager
@@ -30,23 +33,24 @@ type worldPersistence struct {
 }
 
 type persistentWorldState struct {
-	store          *worlddelta.Store
-	epoch          uint64
-	nextMutation   uint64
-	containers     map[string]map[string]persistedContainerItem
-	containerSyncs map[string]*containerSnapshotAssembly
-	energy         map[string]persistedEnergySlot
-	energySyncs    map[string]*energySnapshotAssembly
-	energyDirty    map[string]dirtyEnergySlot
-	energyWroteAt  map[string]time.Time
-	artifacts      map[string]persistedBase
-	artifactCells  map[string]worldspatial.CellKey
-	containerCells map[string]worldspatial.CellKey
-	energyCells    map[string]worldspatial.CellKey
-	positions      map[int]worldspatial.Position
-	playerCells    map[int]worldspatial.CellKey
-	interests      map[int]map[string]bool
-	restored       map[int]bool
+	store                    *worlddelta.Store
+	epoch                    uint64
+	nextMutation             uint64
+	containers               map[string]map[string]persistedContainerItem
+	containerSyncs           map[string]*containerSnapshotAssembly
+	energy                   map[string]persistedEnergySlot
+	energySyncs              map[string]*energySnapshotAssembly
+	energyDirty              map[string]dirtyEnergySlot
+	energyWroteAt            map[string]time.Time
+	artifacts                map[string]persistedBase
+	artifactCells            map[string]worldspatial.CellKey
+	containerCells           map[string]worldspatial.CellKey
+	energyCells              map[string]worldspatial.CellKey
+	positions                map[int]worldspatial.Position
+	playerCells              map[int]worldspatial.CellKey
+	interests                map[int]map[string]bool
+	restored                 map[int]bool
+	mutationsSinceCheckpoint int
 }
 
 type persistedContainerItem struct {
@@ -219,8 +223,32 @@ func (p *worldPersistence) handoff(
 	if _, err := p.manager.SyncRevisions(worldID, revision, revision); err != nil {
 		return 0, err
 	}
+	state.mutationsSinceCheckpoint = 0
 	state.epoch++
 	return state.epoch, nil
+}
+
+func (p *worldPersistence) recordMutationLocked(
+	worldID string, state *persistentWorldState, revision uint64,
+) error {
+	if _, err := p.manager.SyncRevisions(worldID, revision, 0); err != nil {
+		return err
+	}
+	state.mutationsSinceCheckpoint++
+	if state.mutationsSinceCheckpoint < checkpointEveryMutations {
+		return nil
+	}
+	if err := state.store.Checkpoint(); err != nil {
+		log.Printf("[世界] 自动 checkpoint 失败 %s: %v", worldID, err)
+		return nil
+	}
+	latest := state.store.LatestRevision()
+	if _, err := p.manager.SyncRevisions(worldID, latest, latest); err != nil {
+		log.Printf("[世界] 自动 checkpoint 后同步 revision 失败 %s: %v", worldID, err)
+		return nil
+	}
+	state.mutationsSinceCheckpoint = 0
+	return nil
 }
 
 func (p *worldPersistence) isActive(worldID string) bool {
@@ -260,8 +288,7 @@ func (p *worldPersistence) applyRuntime(
 		return err
 	}
 	state.nextMutation++
-	_, err = p.manager.SyncRevisions(worldID, result.Revision, 0)
-	return err
+	return p.recordMutationLocked(worldID, state, result.Revision)
 }
 
 func (p *worldPersistence) observeContainerSnapshot(
@@ -488,7 +515,7 @@ func (p *worldPersistence) applySnapshotLocked(
 			uid := strings.TrimPrefix(change.Entity, "container:")
 			state.containers[uid] = next[uid]
 		}
-		if _, err := p.manager.SyncRevisions(worldID, result.Revision, 0); err != nil {
+		if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {
 			return err
 		}
 	}
@@ -568,8 +595,7 @@ func (p *worldPersistence) applyContainerMutationLocked(
 	}
 	state.nextMutation++
 	state.containers = next
-	_, err = p.manager.SyncRevisions(worldID, result.Revision, 0)
-	return err
+	return p.recordMutationLocked(worldID, state, result.Revision)
 }
 
 func cloneContainers(

@@ -30,3 +30,7 @@
   - sender reliable echo 永不按距离过滤；TAKE/MOVE 分别按 source/dest 路由
   - E2E 初始 restore 过滤 far-box/energy，跨到 far cell 后补发；revision 14
   - 新增 P-64..P-66、R-32、D-26；把 author-cell 近似标成待替换边界，不宣称精确坐标完成
+- 2026-12-24 深夜 · commit `9195b0d` 之后：长会话 checkpoint 语义
+  - `worlddelta.Apply` 区分 durable mutation 与 post-commit checkpoint 错误
+  - 服务器每 128 个 action 自动 checkpoint+manifest，失败回退 journal 并在后续重试
+  - 新增 P-67、D-27；补故意破坏 checkpoint 目录与自动 cadence 单测
