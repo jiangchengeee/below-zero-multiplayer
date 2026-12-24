@@ -842,7 +842,7 @@ namespace BelowZeroMultiplayer
         {
             _detailRoom = r;
             _detailMemberLines.Clear();
-            _detailName.text = r.Name + "   ·   " + r.Id;
+            _title.text = Loc.T("房间详情", "Room details") + " · " + r.Name;
 
             string saveStatus;
             if (r.SaveReady)
@@ -910,17 +910,16 @@ namespace BelowZeroMultiplayer
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            _detailName = MakeText(_detailPage.transform, "", 28, TextAnchor.MiddleLeft,
-                new Vector2(-220f, 195f), new Vector2(600f, 40f));
-            _detailName.color = UiStyle.Accent;
+            // 房间名/ID 直接写到顶栏标题里（不再单独放一个大字 → 之前和 Back 按钮重叠）
+            _detailName = null;
 
             _detailBody = MakeText(_detailPage.transform, "", 20, TextAnchor.UpperLeft,
-                new Vector2(-250f, 40f), new Vector2(470f, 260f));
+                new Vector2(-250f, 20f), new Vector2(470f, 300f));
             _detailBody.horizontalOverflow = HorizontalWrapMode.Wrap;
             _detailBody.verticalOverflow = VerticalWrapMode.Overflow;
 
             _detailMembers = MakeText(_detailPage.transform, "", 20, TextAnchor.UpperLeft,
-                new Vector2(190f, 40f), new Vector2(320f, 260f));
+                new Vector2(190f, 20f), new Vector2(320f, 300f));
             _detailMembers.horizontalOverflow = HorizontalWrapMode.Wrap;
             _detailMembers.verticalOverflow = VerticalWrapMode.Overflow;
 

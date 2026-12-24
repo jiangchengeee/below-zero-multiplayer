@@ -326,11 +326,11 @@ namespace BelowZeroMultiplayer
                 long id = FindLong(File.ReadAllText(path), "\"gameModePresetId\":");
                 switch (id)
                 {
-                    case 0: return "Survival";
-                    case 1: return "Freedom";
-                    case 2: return "Hardcore";
-                    case 3: return "Creative";
-                    case 100: return "Custom";
+                    case 0: return Loc.T("生存", "Survival");
+                    case 1: return Loc.T("自由", "Freedom");
+                    case 2: return Loc.T("硬核", "Hardcore");
+                    case 3: return Loc.T("创造", "Creative");
+                    case 100: return Loc.T("自定义", "Custom");
                     default: return "";
                 }
             }

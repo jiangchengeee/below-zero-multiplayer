@@ -35,6 +35,7 @@ namespace BelowZeroMultiplayer
         private Text _roomInfoText;
         private Text _roomIdText;
         private Button _saveLocalBtn;
+        private Button _dissolveBtn;
         private Text _vitalsToggleText;
         private Text _roomMembersText;
         private Text _pendingLabel;
@@ -150,7 +151,7 @@ namespace BelowZeroMultiplayer
             MakeButton(_roomPage.transform, Loc.T("离开房间", "Leave room"), new Vector2(-380f, -270f), new Vector2(160f, 44f),
                 () => { if (Sender != null) Sender("ROOM_LEAVE", new string[0]); });
 
-            MakeButton(_roomPage.transform, Loc.T("解散房间", "Dissolve room"), new Vector2(-200f, -270f), new Vector2(160f, 44f),
+            _dissolveBtn = MakeButton(_roomPage.transform, Loc.T("解散房间", "Dissolve room"), new Vector2(-200f, -270f), new Vector2(160f, 44f),
                 () => { if (Sender != null) Sender("ROOM_DISSOLVE", new string[0]); }, BtnKind.Danger);
 
             // 只有"加入别人房间"的人才有这份临时存档，才需要这个按钮
@@ -249,7 +250,6 @@ namespace BelowZeroMultiplayer
                     // 先把成员表清掉，等 ROOM_INFO 回来填
                     _members.Clear();
                     RequestRoomInfo();
-                    if (_isOpen) ShowPage(_roomPage);   // 从详情页/大厅点进来 → 切到房间页
                     break;
 
                 case "ROOM_PENDING":
@@ -463,6 +463,10 @@ namespace BelowZeroMultiplayer
             if (_roomIdText != null)
             {
                 _roomIdText.text = Loc.T("房间 ID：", "Room ID: ") + _roomId;
+            }
+            if (_dissolveBtn != null)
+            {
+                _dissolveBtn.gameObject.SetActive(MyId == _roomHostId);   // 只有房主能解散
             }
             if (_saveLocalBtn != null)
             {
