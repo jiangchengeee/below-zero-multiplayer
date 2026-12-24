@@ -858,6 +858,31 @@ namespace BelowZeroMultiplayer
                     // 房主复活点在海蛟号卧铺/基地里 → 必须找到那个 interior 并 EnterInterior，
                     // 否则人虽然在舱内，游戏仍按“游泳/户外”算（氧气温度不对，车一动就掉出去）
                     IInteriorSpace intr0 = FindInteriorForRespawnPoint(rpPos);
+                    if (intr0 == null)
+                    {
+                        // 房主读档后把海蛟号开走了 → 本地这辆还在存档时的旧位置 → 坐标对不上。
+                        // 用房主 TRUCK_IN 报的 uid 找本地那列，再用它自己的复活点。
+                        string htUid;
+                        if (_remoteTruckIn.TryGetValue(host, out htUid) && !string.IsNullOrEmpty(htUid) && htUid != "-")
+                        {
+                            SeaTruckSegment hseg = FindTruckSegmentByUid(htUid);
+                            if (hseg != null)
+                            {
+                                SeaTruckSegment[] grp = CollectSeatruckGroup(hseg);
+                                for (int gi = 0; gi < grp.Length; gi++)
+                                {
+                                    if (grp[gi] == null) continue;
+                                    try
+                                    {
+                                        if (((IInteriorSpace)grp[gi]).GetRespawnPoint() != null) { intr0 = grp[gi]; break; }
+                                    }
+                                    catch { }
+                                }
+                                if (intr0 == null) intr0 = hseg;
+                                Log.LogWarning("BZM: 复活点坐标对不上 → 按房主 TRUCK_IN uid 找到本地海蛟号: " + hseg.name);
+                            }
+                        }
+                    }
                     if (intr0 != null)
                     {
                         // 海蛟号的 interior 用的是“整列最前面那节”（GetFirstSegment，进驾驶座时游戏也这么设），
@@ -2206,6 +2231,25 @@ namespace BelowZeroMultiplayer
                 for (int j = 0; j < group.Length; j++)
                 {
                     SendEnt(group[j].transform);
+                }
+            }
+
+            // 房主：人在海蛟号里、但没在开（刚下车/站着）→ 也要续发它的位置。
+            // 不然别人读完档后，他本地那辆会停在存档里的旧位置（房主早开远了）→ 看不见车。
+            if (_ui != null && _net.PlayerId == _ui.RoomHostId)
+            {
+                string myTruckUid = GetLocalTruckInUid();
+                if (!string.IsNullOrEmpty(myTruckUid) && myTruckUid != "-")
+                {
+                    SeaTruckSegment mt = FindTruckSegmentByUid(myTruckUid);
+                    if (mt != null && (mt.motor == null || !mt.motor.IsPiloted()))
+                    {
+                        SeaTruckSegment[] mg = CollectSeatruckGroup(mt);
+                        for (int j = 0; j < mg.Length; j++)
+                        {
+                            if (mg[j] != null) SendEnt(mg[j].transform);
+                        }
+                    }
                 }
             }
 
