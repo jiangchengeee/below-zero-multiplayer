@@ -58,7 +58,7 @@ namespace BelowZeroMultiplayer
         private Text _hint;
 
         private GameObject _detailPage;
-        private Text _detailName, _detailBody, _detailMembers;
+        private Text _detailName, _detailSub, _detailTags, _detailSaveName, _detailSaveMeta, _detailPlayersLabel, _detailMembers;
         private GameObject _detailIconsRoot;
         private RoomEntry _detailRoom;
         private readonly List<string> _detailMemberLines = new List<string>();
@@ -836,35 +836,53 @@ namespace BelowZeroMultiplayer
             ShowRoomDetail(r);
         }
 
-        // ---------------- 房间详情页 ----------------
+        // ---------------- 房间详情页（仿官方存档信息卡片） ----------------
+
+        private static Image MakeBox(Transform parent, Vector2 pos, Vector2 size, Color color)
+        {
+            GameObject go = new GameObject("Box");
+            go.transform.SetParent(parent, false);
+            Image img = go.AddComponent<Image>();
+            img.sprite = UiStyle.Rounded;
+            img.type = Image.Type.Sliced;
+            img.color = color;
+            img.raycastTarget = false;
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            return img;
+        }
 
         private void ShowRoomDetail(RoomEntry r)
         {
             _detailRoom = r;
             _detailMemberLines.Clear();
-            _title.text = Loc.T("房间详情", "Room details") + " · " + r.Name;
+
+            _detailName.text = r.Name;
+            _detailSub.text = Loc.T("房主 ", "Host ") + r.HostName + "   ·   " + Loc.T("房间 ID ", "Room ID ") + r.Id;
+            _detailTags.text = (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"))
+                + "   ·   " + (r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"));
+
+            _detailSaveName.text = string.IsNullOrEmpty(r.SaveName) ? "-" : r.SaveName;
 
             string saveStatus;
             if (r.SaveReady)
             {
-                saveStatus = string.Format("{0} · {1:0.0} MB · {2} {3}",
+                saveStatus = string.Format("{0}  ·  {1:0.0} MB  ·  {2} {3}",
                     Loc.T("已上传", "Ready"), r.SaveTotal / 1048576.0, r.SaveFiles, Loc.T("个文件", "files"));
             }
             else if (r.SaveTotal > 0) saveStatus = Loc.T("上传中…", "Uploading…");
             else saveStatus = Loc.T("无存档", "No save");
+            _detailSaveMeta.text = saveStatus;
 
-            _detailBody.text =
-                Loc.T("房间 ID：", "Room ID: ") + r.Id + "\n" +
-                Loc.T("房主：", "Host: ") + r.HostName + "\n" +
-                Loc.T("人数：", "Players: ") + r.Count + " / " + r.Max + "\n" +
-                Loc.T("加入方式：", "Join: ") + (r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open")) + "\n" +
-                Loc.T("可见性：", "Visibility: ") + (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private")) + "\n" +
-                Loc.T("存档：", "Save: ") + (string.IsNullOrEmpty(r.SaveName) ? "-" : r.SaveName) + "\n" +
-                Loc.T("存档状态：", "Save status: ") + saveStatus;
-
+            _detailPlayersLabel.text = Loc.T("玩家 ", "PLAYERS ") + r.Count + " / " + r.Max;
             _detailMembers.text = Loc.T("正在读取成员…", "Loading members…");
             RebuildDetailIcons(r);
+
             ShowPage(_detailPage);
+            _title.text = Loc.T("房间详情", "Room details") + " · " + r.Name;
             if (Sender != null) Sender("ROOM_PEEK", new[] { r.Id });
         }
 
@@ -895,8 +913,8 @@ namespace BelowZeroMultiplayer
                 irt.anchorMin = irt.anchorMax = new Vector2(0f, 0.5f);
                 irt.pivot = new Vector2(0f, 0.5f);
                 irt.anchoredPosition = new Vector2(x, 0f);
-                irt.sizeDelta = new Vector2(24f, 24f);
-                x += 28f;
+                irt.sizeDelta = new Vector2(26f, 26f);
+                x += 30f;
             }
         }
 
@@ -910,32 +928,68 @@ namespace BelowZeroMultiplayer
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            // 房间名/ID 直接写到顶栏标题里（不再单独放一个大字 → 之前和 Back 按钮重叠）
-            _detailName = null;
+            // ---- 上半：缩略图方框 + 房间名 / 副标题 / 标签 ----
+            MakeBox(_detailPage.transform, new Vector2(-340f, 135f), new Vector2(150f, 112f),
+                new Color(0.05f, 0.2f, 0.24f, 0.95f));
+            Text glyph = MakeText(_detailPage.transform, "◈", 44, TextAnchor.MiddleCenter,
+                new Vector2(-340f, 135f), new Vector2(150f, 112f));
+            glyph.color = new Color(0.23f, 0.48f, 0.51f, 1f);
 
-            _detailBody = MakeText(_detailPage.transform, "", 20, TextAnchor.UpperLeft,
-                new Vector2(-250f, 20f), new Vector2(470f, 300f));
-            _detailBody.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _detailBody.verticalOverflow = VerticalWrapMode.Overflow;
+            _detailName = MakeText(_detailPage.transform, "", 34, TextAnchor.MiddleLeft,
+                new Vector2(-45f, 165f), new Vector2(420f, 44f));
+            _detailName.color = UiStyle.Text;
 
-            _detailMembers = MakeText(_detailPage.transform, "", 20, TextAnchor.UpperLeft,
-                new Vector2(190f, 20f), new Vector2(320f, 300f));
-            _detailMembers.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _detailMembers.verticalOverflow = VerticalWrapMode.Overflow;
+            _detailSub = MakeText(_detailPage.transform, "", 16, TextAnchor.MiddleLeft,
+                new Vector2(-45f, 126f), new Vector2(470f, 24f));
+            _detailSub.color = UiStyle.TextDim;
+
+            _detailTags = MakeText(_detailPage.transform, "", 15, TextAnchor.MiddleLeft,
+                new Vector2(-45f, 98f), new Vector2(470f, 22f));
+            _detailTags.color = UiStyle.Accent;
+
+            MakeLine(_detailPage.transform, new Vector2(0f, 76f), new Vector2(900f, 1.5f), UiStyle.Border);
+
+            // ---- 左卡片：存档 ----
+            MakeBox(_detailPage.transform, new Vector2(-240f, -25f), new Vector2(470f, 180f),
+                new Color(0.055f, 0.165f, 0.196f, 0.9f));
+            Text saveLabel = MakeText(_detailPage.transform, Loc.T("存档", "SAVE"), 14, TextAnchor.MiddleLeft,
+                new Vector2(-415f, 40f), new Vector2(120f, 20f));
+            saveLabel.color = UiStyle.Accent;
+
+            _detailSaveName = MakeText(_detailPage.transform, "", 24, TextAnchor.MiddleLeft,
+                new Vector2(-405f, 5f), new Vector2(320f, 32f));
+            _detailSaveName.color = UiStyle.Text;
+
+            _detailSaveMeta = MakeText(_detailPage.transform, "", 15, TextAnchor.MiddleLeft,
+                new Vector2(-395f, -28f), new Vector2(400f, 24f));
+            _detailSaveMeta.color = UiStyle.TextDim;
 
             _detailIconsRoot = new GameObject("Icons");
             _detailIconsRoot.transform.SetParent(_detailPage.transform, false);
             RectTransform irt = _detailIconsRoot.AddComponent<RectTransform>();
             irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
             irt.pivot = new Vector2(0.5f, 0.5f);
-            irt.anchoredPosition = new Vector2(-250f, -200f);
+            irt.anchoredPosition = new Vector2(-455f, -68f);
             irt.sizeDelta = new Vector2(440f, 26f);
 
-            MakeButton(_detailPage.transform, Loc.T("← 返回", "← Back"), new Vector2(-400f, 210f), new Vector2(130f, 44f),
-                () => ShowPage(_lobbyPage));
+            // ---- 右卡片：玩家 ----
+            MakeBox(_detailPage.transform, new Vector2(250f, -25f), new Vector2(440f, 180f),
+                new Color(0.055f, 0.165f, 0.196f, 0.9f));
+            _detailPlayersLabel = MakeText(_detailPage.transform, "", 14, TextAnchor.MiddleLeft,
+                new Vector2(100f, 40f), new Vector2(180f, 20f));
+            _detailPlayersLabel.color = UiStyle.Accent;
 
-            MakeButton(_detailPage.transform, Loc.T("加入房间", "Join room"), new Vector2(0f, -250f), new Vector2(260f, 56f),
-                OnClickJoinDetail, BtnKind.Primary);
+            _detailMembers = MakeText(_detailPage.transform, "", 16, TextAnchor.UpperLeft,
+                new Vector2(210f, -30f), new Vector2(360f, 130f));
+            _detailMembers.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _detailMembers.verticalOverflow = VerticalWrapMode.Overflow;
+
+            // ---- 底部按钮 ----
+            MakeButton(_detailPage.transform, Loc.T("← 返回", "← Back"), new Vector2(-390f, -255f),
+                new Vector2(130f, 44f), () => ShowPage(_lobbyPage));
+
+            MakeButton(_detailPage.transform, Loc.T("加入房间", "Join room"), new Vector2(330f, -250f),
+                new Vector2(220f, 48f), OnClickJoinDetail, BtnKind.Primary);
         }
 
         private void OnClickJoinDetail()
