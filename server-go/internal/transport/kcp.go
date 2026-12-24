@@ -47,8 +47,9 @@ func (c *kcpMuxConn) ReadFrom(p []byte) (int, net.Addr, error) {
 			return 0, addr, err
 		}
 		if n > 0 && p[0] == rawMagic {
-			buf := make([]byte, n)
-			copy(buf, p[:n])
+			// 去掉首字节的 rawMagic，只把正文（"U <seq> ..."）交给 onRaw
+			buf := make([]byte, n-1)
+			copy(buf, p[1:n])
 			if c.onRaw != nil {
 				c.onRaw(addr, buf)
 			}

@@ -326,11 +326,11 @@ namespace BelowZeroMultiplayer
                 long id = FindLong(File.ReadAllText(path), "\"gameModePresetId\":");
                 switch (id)
                 {
-                    case 0: return "生存";
-                    case 1: return "自由";
-                    case 2: return "硬核";
-                    case 3: return "创造";
-                    case 100: return "自定义";
+                    case 0: return "Survival";
+                    case 1: return "Freedom";
+                    case 2: return "Hardcore";
+                    case 3: return "Creative";
+                    case 100: return "Custom";
                     default: return "";
                 }
             }
@@ -362,7 +362,7 @@ namespace BelowZeroMultiplayer
                 if (gameTime > 0)
                 {
                     play = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "{0:0.#} 小时", gameTime / 3600.0);
+                        "{0:0.#} h", gameTime / 3600.0);
                 }
 
                 string when = "";

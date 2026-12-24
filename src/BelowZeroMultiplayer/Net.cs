@@ -177,10 +177,12 @@ namespace BelowZeroMultiplayer
             }
         }
 
-        /// <summary>不可靠通道只管这三种“状态”：丢了等下一个包就行。</summary>
+        /// <summary>不可靠通道只管这些“状态”：丢了等下一个包就行。</summary>
         private static bool IsUnreliableType(string type)
         {
-            return type == "POS" || type == "ANIM" || type == "HAND";
+            // ENT（载具位姿）也是 33ms 一条的高频状态：KCP 的到达时间抖动会让
+            // 乘客视角里的海蛟号轻微抖（POS 走裸 UDP 就没事）→ 一起走裸 UDP。
+            return type == "POS" || type == "ANIM" || type == "HAND" || type == "ENT";
         }
 
         private static string BuildLine(string type, string[] args)
@@ -223,7 +225,12 @@ namespace BelowZeroMultiplayer
             string line = BuildLine(type, args);
             line = line.Substring(0, line.Length - 1);   // 数据报不要结尾的 \n
             uint seq = (uint)Interlocked.Increment(ref _unrelSeq);
-            byte[] bytes = Encoding.UTF8.GetBytes("U " + seq.ToString(CultureInfo.InvariantCulture) + " " + line);
+            byte[] payload = Encoding.UTF8.GetBytes("U " + seq.ToString(CultureInfo.InvariantCulture) + " " + line);
+
+            // 服务器靠首字节 0xF7（rawMagic）把裸数据报和 KCP 包区分开 —— 必须带上！
+            byte[] bytes = new byte[payload.Length + 1];
+            bytes[0] = 0xF7;
+            Buffer.BlockCopy(payload, 0, bytes, 1, payload.Length);
 
             // 规则 7：不可靠数据报 ≤ 1200 字节。超了（比如 ANIM 的 2 秒全量重发）就走可靠通道。
             if (bytes.Length > 1200)

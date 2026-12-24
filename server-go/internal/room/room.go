@@ -21,12 +21,12 @@ const (
 
 // 错误。
 var (
-	ErrRoomFull   = errors.New("房间人数已满")
-	ErrRoomExists = errors.New("房间 id 已经被占用")
-	ErrNoRoomID   = errors.New("房间 id 不能为空")
-	ErrHostLeave  = errors.New("房主离开了，房间已解散")
-	ErrNotMember  = errors.New("不在这个房间里")
-	ErrNoPending  = errors.New("没有这个申请")
+	ErrRoomFull   = errors.New("Room is full")
+	ErrRoomExists = errors.New("Room ID is already in use")
+	ErrNoRoomID   = errors.New("Room ID cannot be empty")
+	ErrHostLeave  = errors.New("The host left; the room was dissolved")
+	ErrNotMember  = errors.New("You are not in this room")
+	ErrNoPending  = errors.New("No such request")
 )
 
 // Sender 是"能往某个玩家推一条消息"的东西。

@@ -90,7 +90,7 @@ func (s *Server) handleSaveBegin(c *hub.Client, msg proto.Message) {
 
 	total, err := msg.IntArg(0)
 	if err != nil || total <= 0 || total > maxSaveSize {
-		c.SendMessage(proto.Build(proto.TypeError, "存档太大，传不了"))
+		c.SendMessage(proto.Build(proto.TypeError, "Save file is too large to transfer"))
 		return
 	}
 	count, _ := msg.IntArg(1)
@@ -158,7 +158,7 @@ func (s *Server) handleSaveEnd(c *hub.Client) {
 
 	if !ok {
 		log.Printf("[存档] %s 上传失败：收到 %d 字节，应该 %d", c.Name, got, total)
-		c.SendMessage(proto.Build(proto.TypeError, "存档大小对不上，上传失败"))
+		c.SendMessage(proto.Build(proto.TypeError, "Save size mismatch, upload failed"))
 		return
 	}
 
@@ -187,7 +187,7 @@ func (s *Server) handleSaveReq(c *hub.Client) {
 	s.saveMu.Unlock()
 
 	if !ready {
-		c.SendMessage(proto.Build(proto.TypeError, "房主还没上传完存档"))
+		c.SendMessage(proto.Build(proto.TypeError, "The host has not finished uploading the save"))
 		return
 	}
 

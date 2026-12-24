@@ -111,7 +111,7 @@ func (s *Server) HandleConn(conn transport.Conn) {
 // cleanup 在连接断开时收尾：退房、解散、注销。
 func (s *Server) cleanup(c *hub.Client) {
 	if c.Room != nil {
-		s.leaveRoom(c, "掉线了")
+		s.leaveRoom(c, "disconnected")
 	}
 	// 还在某个房间排着队就掉线了 → 把那条申请清掉，别留"幽灵申请"
 	if c.PendingRoom != nil {
@@ -155,7 +155,7 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 	case proto.TypeAnimTrig:
 		s.handleAnim(c, msg, 0)
 	case proto.TypeEnt:
-		s.handleEnt(c, msg)
+		s.handleEnt(c, msg, 0)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseGone:
@@ -212,7 +212,7 @@ func (s *Server) handleHello(c *hub.Client, msg proto.Message) {
 
 	name := msg.Arg(0)
 	if name == "" {
-		name = "无名玩家"
+		name = "Unnamed player"
 	}
 
 	s.mu.Lock()
@@ -313,6 +313,8 @@ func (s *Server) HandleRaw(addr net.Addr, data []byte) {
 		s.handleAnim(c, msg, uint32(seq))
 	case proto.TypeHand:
 		s.handleHand(c, msg, uint32(seq))
+	case proto.TypeEnt:
+		s.handleEnt(c, msg, uint32(seq))
 	}
 }
 
@@ -362,7 +364,8 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 }
 
 // handleEnt：世界实体（载具）位姿同步。同房间转发；playerId 用服务器记的。
-func (s *Server) handleEnt(c *hub.Client, msg proto.Message) {
+// 客户端把 ENT 放进了不可靠通道（裸 UDP，seq != 0）→ 用 sendLossy 发。
+func (s *Server) handleEnt(c *hub.Client, msg proto.Message, seq uint32) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
 		return
 	}
@@ -370,6 +373,10 @@ func (s *Server) handleEnt(c *hub.Client, msg proto.Message) {
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
 	out := proto.Build(proto.TypeEnt, args...)
+	if seq != 0 {
+		s.sendLossy(c, seq, out)
+		return
+	}
 	c.Room.Broadcast(out, c.PlayerID)
 }
 
@@ -455,7 +462,7 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if c.Room != nil {
-		c.SendMessage(proto.Build(proto.TypeError, "你已经在房间里了"))
+		c.SendMessage(proto.Build(proto.TypeError, "You are already in a room"))
 		return
 	}
 
@@ -464,11 +471,11 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 	name := msg.Arg(0)
 	limit, err := msg.IntArg(1)
 	if err != nil {
-		c.SendMessage(proto.Build(proto.TypeError, "人数上限不是数字"))
+		c.SendMessage(proto.Build(proto.TypeError, "Max players must be a number"))
 		return
 	}
 	if limit < minPlayers || limit > maxPlayers {
-		c.SendMessage(proto.Build(proto.TypeError, "人数上限只能是 2~4"))
+		c.SendMessage(proto.Build(proto.TypeError, "Max players must be 2-4"))
 		return
 	}
 
@@ -523,14 +530,14 @@ func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if c.Room != nil {
-		c.SendMessage(proto.Build(proto.TypeError, "你已经在房间里了"))
+		c.SendMessage(proto.Build(proto.TypeError, "You are already in a room"))
 		return
 	}
 
 	id := msg.Arg(0)
 	r, ok := s.reg.Get(id)
 	if !ok {
-		c.SendMessage(proto.Build(proto.TypeError, "没有这个房间: "+id))
+		c.SendMessage(proto.Build(proto.TypeError, "No such room: "+id))
 		return
 	}
 
@@ -564,7 +571,7 @@ func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
 func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 	r := c.Room
 	if r == nil || !r.IsHost(c.PlayerID) {
-		c.SendMessage(proto.Build(proto.TypeError, "只有房主能批准"))
+		c.SendMessage(proto.Build(proto.TypeError, "Only the host can approve"))
 		return
 	}
 
@@ -581,7 +588,7 @@ func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 
 	// 这个人可能早就掉线了（申请还留着）—— 别把幽灵加进房间
 	if cl, ok := s.clientOf(p.PlayerID); !ok || cl == nil {
-		c.SendMessage(proto.Build(proto.TypeError, p.Name+" 已经掉线了"))
+		c.SendMessage(proto.Build(proto.TypeError, p.Name+" has disconnected"))
 		r.RemovePending(p.PlayerID)
 		return
 	}
@@ -609,7 +616,7 @@ func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 func (s *Server) handleRoomReject(c *hub.Client, msg proto.Message) {
 	r := c.Room
 	if r == nil || !r.IsHost(c.PlayerID) {
-		c.SendMessage(proto.Build(proto.TypeError, "只有房主能拒绝"))
+		c.SendMessage(proto.Build(proto.TypeError, "Only the host can reject"))
 		return
 	}
 
@@ -623,14 +630,14 @@ func (s *Server) handleRoomReject(c *hub.Client, msg proto.Message) {
 		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
 		return
 	}
-	p.Sender.SendMessage(proto.Build(proto.TypeError, "房主拒绝了你的申请"))
+	p.Sender.SendMessage(proto.Build(proto.TypeError, "The host rejected your request"))
 	log.Printf("[拒绝] %s 的申请", p.Name)
 }
 
 func (s *Server) handleRoomInfo(c *hub.Client) {
 	r := c.Room
 	if r == nil {
-		c.SendMessage(proto.Build(proto.TypeError, "你不在房间里"))
+		c.SendMessage(proto.Build(proto.TypeError, "You are not in a room"))
 		return
 	}
 
@@ -659,7 +666,7 @@ func (s *Server) handleRoomLeave(c *hub.Client) {
 	if c.Room == nil {
 		return
 	}
-	s.leaveRoom(c, "离开了房间")
+	s.leaveRoom(c, "left the room")
 }
 
 func (s *Server) handleRoomDissolve(c *hub.Client) {
@@ -668,10 +675,10 @@ func (s *Server) handleRoomDissolve(c *hub.Client) {
 		return
 	}
 	if !r.IsHost(c.PlayerID) {
-		c.SendMessage(proto.Build(proto.TypeError, "只有房主能解散房间"))
+		c.SendMessage(proto.Build(proto.TypeError, "Only the host can dissolve the room"))
 		return
 	}
-	s.leaveRoom(c, "房主解散了房间")
+	s.leaveRoom(c, "the host dissolved the room")
 }
 
 // leaveRoom 让一个人退出房间；如果他是房主，整个房间解散。
@@ -724,7 +731,7 @@ func (s *Server) handleChat(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if c.Room == nil {
-		c.SendMessage(proto.Build(proto.TypeError, "你不在房间里，没法聊天"))
+		c.SendMessage(proto.Build(proto.TypeError, "You are not in a room, cannot chat"))
 		return
 	}
 
@@ -769,7 +776,7 @@ func boolWord(b bool) string {
 
 func publicWord(b bool) string {
 	if b {
-		return "公开"
+		return "Public"
 	}
-	return "不公开"
+	return "Private"
 }

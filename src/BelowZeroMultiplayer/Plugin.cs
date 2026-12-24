@@ -101,6 +101,7 @@ namespace BelowZeroMultiplayer
         /// （Nitrox 用 4 个周期：他们 30Hz，所以是 133ms）
         /// </summary>
         private const double InterpDelay = 2.0 * SendIntervalMs / 1000.0;
+        private const double EntInterpDelay = 0.12;   // 载具：UDP 到达间隔 max ~89ms > 66ms 缓冲 → 会用 120ms
 
         /// <summary>缓冲里最多留多久的数据（秒）。留久了没用，只占内存。</summary>
         private const double SnapshotLifetime = 2.0;
@@ -499,6 +500,45 @@ namespace BelowZeroMultiplayer
         public static void NotifyLocalConstructing()
         {
             LocalBuildPulse = Time.unscaledTime;
+        }
+
+        private static float _lastVehicleBusyWarn = -999f;
+
+        /// <summary>一个物体的 uid（UniqueIdentifier.Id）；没有就返回 ""。</summary>
+        public static string UidOf(Transform t)
+        {
+            if (t == null) return "";
+            UniqueIdentifier ui = t.GetComponent<UniqueIdentifier>();
+            if (ui == null) ui = t.GetComponentInParent<UniqueIdentifier>();
+            return ui != null ? ui.Id : "";
+        }
+
+        /// <summary>
+        /// 这辆载具（uid）是不是“别人正在开”：对方正以 33ms 的频率在发它的 ENT。
+        /// 按 uid 判断 → 两个人各开一辆不同的载具互不影响；同一辆只能一个人开。
+        /// </summary>
+        public static bool IsDrivenByOther(string uid)
+        {
+            Plugin inst = _instance;
+            if (inst == null || string.IsNullOrEmpty(uid)) return false;
+            EntTrack tr;
+            if (!inst._entTracks.TryGetValue(uid, out tr)) return false;
+            int my = inst._net != null ? inst._net.PlayerId : 0;
+            if (tr.Owner == 0 || tr.Owner == my) return false;
+            return Clock.Elapsed.TotalSeconds - tr.LastRecv < 0.5;
+        }
+
+        /// <summary>想驾驶 uid 这辆载具前先问这里：别人在开同一辆 → false + 提示。</summary>
+        public static bool AllowVehiclePiloting(string uid)
+        {
+            if (!IsDrivenByOther(uid)) return true;
+            if (Time.unscaledTime - _lastVehicleBusyWarn > 1f)
+            {
+                _lastVehicleBusyWarn = Time.unscaledTime;
+                ErrorMessage.AddMessage("Someone else is piloting this vehicle — wait for them to get out");
+                Log.LogInfo("BZM: 对方正在驾驶 uid=" + uid + " → 禁止本地抢驾驶座");
+            }
+            return false;
         }
 
         private void OnBuilding(NetMessage msg)
@@ -960,6 +1000,7 @@ namespace BelowZeroMultiplayer
 
             // 切场景后旧的载具对象都没了：缓存的 Segment 列表作废，重新扫
             _truckSegCache = new SeaTruckSegment[0];
+            _hoverbikeCache = new Hoverbike[0];
             _entCacheTimer = 0f;
             _entTracks.Clear();
             // 切场景后 10 秒内看到的基地当作“读档自带的”（只记录不发）；
@@ -1077,7 +1118,14 @@ namespace BelowZeroMultiplayer
                         OnBuilding(msg);
                         break;
                     case "WELCOME":
-                        break;   // Net 已经处理过了（分配 playerId）
+                        // Net 已经处理过了（分配 playerId）。
+                        // 如果是重连（之前还在房间里）→ 服务器已经把咱们当新人了 →
+                        // 清掉本地残留的房间状态，不然 Ctrl+R 打开的是早就没了的旧房间。
+                        if (_ui != null && _ui.InRoom)
+                        {
+                            _ui.OnReconnected();
+                        }
+                        break;
                     default:
                         // 有新人进来 → 清掉上次发的缓存，下一次会把全部参数重发一遍
                         // （不然新来的人只能收到之后变化的参数，看不到当前状态）
@@ -1238,6 +1286,13 @@ namespace BelowZeroMultiplayer
             if (changed != null)
             {
                 _net.Send("ANIM", changed.ToArray());
+
+                // piloting_seatruck 决定“对面能不能开这辆海蛟号”——必须可靠送达。
+                // （ANIM 走不可靠，丢了要等 2 秒全量重发，届时两人可能同时挤上驾驶座）
+                if (changed.Contains("piloting_seatruck=1") || changed.Contains("piloting_seatruck=0"))
+                {
+                    _net.SendReliable("ANIM", "piloting_seatruck=" + (a.GetBool("piloting_seatruck") ? "1" : "0"));
+                }
             }
 
             // 手持道具（TechType）变了 → 发 HAND（让对面把模型换成正确的）
@@ -1262,6 +1317,7 @@ namespace BelowZeroMultiplayer
         private readonly HashSet<string> _entMissing = new HashSet<string>();
         private float _entCacheTimer;
         private SeaTruckSegment[] _truckSegCache = new SeaTruckSegment[0];
+        private Hoverbike[] _hoverbikeCache = new Hoverbike[0];
         private readonly HashSet<string> _localPilotedUids = new HashSet<string>();
 
         // 诊断：ENT 到达间隔（看网络抖动）和“缓冲欠载”次数（renderTime 超过最新样本）
@@ -1283,6 +1339,7 @@ namespace BelowZeroMultiplayer
             public Transform T;
             public readonly List<EntSample> Samples = new List<EntSample>();
             public double LastRecv;
+            public int Owner;   // 最近一次发这条 ENT 的玩家 id（“他在开这辆”）
         }
 
         private readonly Dictionary<string, EntTrack> _entTracks = new Dictionary<string, EntTrack>();
@@ -1316,6 +1373,7 @@ namespace BelowZeroMultiplayer
             {
                 _entCacheTimer = 2f;
                 _truckSegCache = UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+                _hoverbikeCache = UnityEngine.Object.FindObjectsOfType<Hoverbike>();
             }
 
             // 海蛟号：找「正在被驾驶」的那一节，再顺着连接把整列（车头 + 模块）都发出去
@@ -1340,6 +1398,20 @@ namespace BelowZeroMultiplayer
             if (exo != null)
             {
                 SendEnt(exo.transform);
+            }
+
+            // 雪狐号（Hoverbike）：坐在上面就发
+            if (p.inHovercraft && _hoverbikeCache != null)
+            {
+                for (int i = 0; i < _hoverbikeCache.Length; i++)
+                {
+                    Hoverbike hb = _hoverbikeCache[i];
+                    if (hb != null && hb.GetPilotingCraft())
+                    {
+                        SendEnt(hb.transform);
+                        break;
+                    }
+                }
             }
         }
 
@@ -1552,6 +1624,7 @@ namespace BelowZeroMultiplayer
                 _entTracks[uid] = tr;
             }
             tr.T = ui.transform;
+            tr.Owner = id;
             if (tr.LastRecv > 0)
             {
                 double di = msg.RecvTime - tr.LastRecv;
@@ -1580,7 +1653,7 @@ namespace BelowZeroMultiplayer
             }
 
             double now = Clock.Elapsed.TotalSeconds;
-            double renderTime = now - InterpDelay;
+            double renderTime = now - EntInterpDelay;
 
             List<string> remove = null;
             foreach (KeyValuePair<string, EntTrack> kv in _entTracks)

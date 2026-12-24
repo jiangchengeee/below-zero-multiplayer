@@ -50,6 +50,29 @@ namespace BelowZeroMultiplayer
         /// <summary>在不在房间里。</summary>
         public bool InRoom { get { return !string.IsNullOrEmpty(_roomId); } }
 
+        /// <summary>
+        /// 断线重连之后：服务器已经把我们当新人（新 playerId、不在任何房间）。
+        /// 清掉本地残留的房间状态，否则 Ctrl+R 会打开一个服务器上早就没了的旧房间页，
+        /// 点“离开房间”服务器也没反应（它本来就不认为你在房间里）→ 卡住。
+        /// </summary>
+        public void OnReconnected()
+        {
+            _downloading = false;
+            _uploading = false;
+            _downBuf = null;
+            _roomId = null;
+            _roomName = null;
+            _roomCount = 0;
+            _roomMax = 0;
+            _roomHostId = -1;
+            _members.Clear();
+            _pending.Clear();
+            _chatLines.Clear();
+            _downloadedRoom = null;
+            RefreshRoomPage();
+            Plugin.Log.LogInfo("BZM: 断线重连 → 清掉本地旧房间状态");
+        }
+
         // ================= 造界面 =================
 
         private void BuildRoomPage()
@@ -99,19 +122,19 @@ namespace BelowZeroMultiplayer
 
             _pendingRoot = pendingRoot.transform;
 
-            MakeButton(_roomPage.transform, "离开房间", new Vector2(-380f, -270f), new Vector2(160f, 44f),
+            MakeButton(_roomPage.transform, "Leave room", new Vector2(-380f, -270f), new Vector2(160f, 44f),
                 () => { if (Sender != null) Sender("ROOM_LEAVE", new string[0]); });
 
-            MakeButton(_roomPage.transform, "解散房间", new Vector2(-200f, -270f), new Vector2(160f, 44f),
+            MakeButton(_roomPage.transform, "Dissolve room", new Vector2(-200f, -270f), new Vector2(160f, 44f),
                 () => { if (Sender != null) Sender("ROOM_DISSOLVE", new string[0]); }, BtnKind.Danger);
 
             // 只有"加入别人房间"的人才有这份临时存档，才需要这个按钮
-            _saveLocalBtn = MakeButton(_roomPage.transform, "保存到本地", new Vector2(-20f, -270f),
+            _saveLocalBtn = MakeButton(_roomPage.transform, "Save locally", new Vector2(-20f, -270f),
                 new Vector2(170f, 44f), DoSaveLocal);
             _saveLocalBtn.gameObject.SetActive(false);
 
             // ---- 右边：聊天 ----
-            Text chatTitle = MakeText(_roomPage.transform, "聊天", 22, TextAnchor.MiddleLeft,
+            Text chatTitle = MakeText(_roomPage.transform, "Chat", 22, TextAnchor.MiddleLeft,
                 new Vector2(250f, 200f), new Vector2(400f, 40f));
             chatTitle.color = UiStyle.Accent;
 
@@ -120,10 +143,10 @@ namespace BelowZeroMultiplayer
             _chatText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _chatText.verticalOverflow = VerticalWrapMode.Truncate;
 
-            _chatInput = MakeInput(_roomPage.transform, "说点什么…",
+            _chatInput = MakeInput(_roomPage.transform, "Say something…",
                 new Vector2(200f, -20f), new Vector2(300f, 44f));
 
-            MakeButton(_roomPage.transform, "发送", new Vector2(420f, -20f), new Vector2(90f, 44f),
+            MakeButton(_roomPage.transform, "Send", new Vector2(420f, -20f), new Vector2(90f, 44f),
                 SendChat, BtnKind.Primary);
         }
 
@@ -171,7 +194,7 @@ namespace BelowZeroMultiplayer
                     _roomId = msg.Arg(0);
                     _roomName = "";
                     _roomHostId = MyId;   // 自己就是房主
-                    _hint.text = "房间已创建 · 房间 ID：「" + _roomId + "」—— 把这个 ID 告诉朋友";
+                    _hint.text = "Room created · Room ID: “" + _roomId + "” — share this ID with your friend";
                     RequestRoomInfo();
                     SetOpen(false);   // 先关弹窗（不然进游戏后玩家动不了）
 
@@ -191,14 +214,14 @@ namespace BelowZeroMultiplayer
                     _roomHostId = msg.IntArg(2);
                     _roomCount = msg.IntArg(4);
                     _roomMax = msg.IntArg(5);
-                    _hint.text = "已加入房间: " + _roomId;
+                    _hint.text = "Joined room: " + _roomId;
                     // 先把成员表清掉，等 ROOM_INFO 回来填
                     _members.Clear();
                     RequestRoomInfo();
                     break;
 
                 case "ROOM_PENDING":
-                    _hint.text = "申请已发出，等房主批准…";
+                    _hint.text = "Request sent, waiting for the host to approve…";
                     break;
 
                 case "ROOM_INFO_LINE":
@@ -235,7 +258,7 @@ namespace BelowZeroMultiplayer
                         _pending.Remove(pid);
                         if (isNew && pid != MyId && !_infoRefreshing)
                         {
-                            Toast(name + " 加入了房间");
+                            Toast(name + " joined the room");
                         }
                         RefreshRoomPage();
                     }
@@ -251,7 +274,7 @@ namespace BelowZeroMultiplayer
                         _pending[pid] = name;
                         if (!_infoRefreshing)
                         {
-                            Toast(name + " 申请加入房间");
+                            Toast(name + " requested to join");
                         }
                         RefreshRoomPage();
                     }
@@ -266,7 +289,7 @@ namespace BelowZeroMultiplayer
                     {
                         _members.Remove(pid);
                     }
-                    Toast(name + " 离开房间");
+                    Toast(name + " left the room");
                     RefreshRoomPage();
                     break;
                 }
@@ -280,7 +303,7 @@ namespace BelowZeroMultiplayer
                     _pending.Clear();
                     _chatLines.Clear();
                     RefreshRoomPage();
-                    Toast("房间已关闭: " + msg.Arg(0));
+                    Toast("Room closed: " + msg.Arg(0));
                     break;
 
                 case "SAVE_READY":
@@ -394,9 +417,9 @@ namespace BelowZeroMultiplayer
 
             if (!InRoom)
             {
-                _roomInfoText.text = "（不在房间里）";
+                _roomInfoText.text = "(not in a room)";
                 if (_roomIdText != null) { _roomIdText.text = ""; }
-                _title.text = "房间";
+                _title.text = "Room";
                 _roomMembersText.text = "";
                 _pendingLabel.text = "";
                 RebuildPending();
@@ -404,17 +427,17 @@ namespace BelowZeroMultiplayer
             }
 
             string name = string.IsNullOrEmpty(_roomName) ? _roomId : _roomName;
-            _roomInfoText.text = string.Format("{0}   ·   {1}/{2} 人", name, _roomCount, _roomMax);
+            _roomInfoText.text = string.Format("{0}   ·   {1}/{2} players", name, _roomCount, _roomMax);
             if (_roomIdText != null)
             {
-                _roomIdText.text = "房间 ID：" + _roomId;
+                _roomIdText.text = "Room ID: " + _roomId;
             }
             if (_saveLocalBtn != null)
             {
                 // 只有"从别人那儿下载来的"存档才需要另存
                 _saveLocalBtn.gameObject.SetActive(_downloadedRoom == _roomId);
             }
-            _title.text = "房间 · " + _roomId;
+            _title.text = "Room · " + _roomId;
 
             // 成员列表
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
@@ -423,11 +446,11 @@ namespace BelowZeroMultiplayer
                 sb.Append(kv.Value);
                 if (kv.Key == _roomHostId)
                 {
-                    sb.Append("  [房主]");
+                    sb.Append("  [Host]");
                 }
                 if (kv.Key == MyId)
                 {
-                    sb.Append("  (我)");
+                    sb.Append("  (you)");
                 }
                 sb.Append('\n');
             }
@@ -440,7 +463,7 @@ namespace BelowZeroMultiplayer
             }
             else
             {
-                _pendingLabel.text = "有人申请加入：" + _pending.Count + " 个";
+                _pendingLabel.text = "Join requests: " + _pending.Count;
             }
             RebuildPending();
         }
@@ -478,13 +501,13 @@ namespace BelowZeroMultiplayer
                 le.preferredWidth = 200f;
                 le.preferredHeight = 36f;
 
-                Button ok = MakeButton(row.transform, "批准", Vector2.zero, new Vector2(80f, 36f),
+                Button ok = MakeButton(row.transform, "Approve", Vector2.zero, new Vector2(80f, 36f),
                     () => Approve(pid), BtnKind.Primary);
                 LayoutElement le2 = ok.gameObject.AddComponent<LayoutElement>();
                 le2.preferredWidth = 80f;
                 le2.preferredHeight = 36f;
 
-                Button no = MakeButton(row.transform, "拒绝", Vector2.zero, new Vector2(80f, 36f),
+                Button no = MakeButton(row.transform, "Reject", Vector2.zero, new Vector2(80f, 36f),
                     () => Reject(pid));
                 LayoutElement le3 = no.gameObject.AddComponent<LayoutElement>();
                 le3.preferredWidth = 80f;
@@ -519,12 +542,12 @@ namespace BelowZeroMultiplayer
             string slot = SaveFiles.SaveCopy(_roomId);
             if (slot == null)
             {
-                _hint.text = "保存失败（临时存档读不出来）";
+                _hint.text = "Save failed (can't read temp save)";
                 return;
             }
 
-            _hint.text = "已另存到本地存档：「" + slot + "」—— 主菜单里能看到它";
-            Toast("已保存为本地存档：" + slot);
+            _hint.text = "Saved to local save: “" + slot + "” — you can see it in the main menu";
+            Toast("Saved as local save: " + slot);
             Plugin.Log.LogInfo("BZM: 临时存档另存为 " + slot);
         }
 
