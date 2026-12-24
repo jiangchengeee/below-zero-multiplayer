@@ -280,6 +280,18 @@ namespace BelowZeroMultiplayer
             _serverPort = Config.Bind("网络", "ServerPort", 7888, "联机服务器端口").Value;
             _transport = Config.Bind("网络", "Transport", "tcp",
                 "传输方式：tcp = 原来的一条 TCP 长连接；kcp = UDP（KCP 可靠通道 + 裸 UDP 不可靠通道，服务器要开 -net both）").Value;
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BZM_E2E_ROLE")))
+            {
+                string testHost = Environment.GetEnvironmentVariable("BZM_E2E_SERVER_HOST");
+                string testPort = Environment.GetEnvironmentVariable("BZM_E2E_SERVER_PORT");
+                int parsedPort;
+                if (!string.IsNullOrEmpty(testHost)) _serverHost = testHost;
+                if (!string.IsNullOrEmpty(testPort)
+                    && int.TryParse(testPort, NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out parsedPort))
+                    _serverPort = parsedPort;
+                _transport = "tcp";
+            }
             Log.LogInfo("BZM: 服务器地址 = " + _serverHost + ":" + _serverPort + " 传输=" + _transport);
             Log.LogInfo("BZM: 游戏语言 = " + Loc.CurrentLanguage);
 
@@ -302,6 +314,7 @@ namespace BelowZeroMultiplayer
 
             CreateUI();
             StartNetworking();
+            _containerTestDriver = ContainerTestDriver.Create(this, _ui, _containerReplication);
 
             // 场景切换的"心跳"：看插件在切场景之后还活着没有
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
@@ -1195,6 +1208,7 @@ namespace BelowZeroMultiplayer
             HandleHotkey();
             PumpNetwork();
             _containerReplication.Update();
+            if (_containerTestDriver != null) _containerTestDriver.Tick();
             SendAnimState();
             SendVehicleState();
             SendVehicleHealth();
@@ -1755,6 +1769,8 @@ namespace BelowZeroMultiplayer
                     case "CONT_MOVE":
                     case "CONT_TAKE":
                     case "CONT_SYNC":
+                    case "CONT_SYNC_BEGIN":
+                    case "CONT_SYNC_END":
                     case "CONT_EQUIP":
                     case "CONT_UNEQUIP":
                         _containerReplication.HandleNetworkMessage(msg);

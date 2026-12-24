@@ -10,6 +10,7 @@ namespace BelowZeroMultiplayer
     public partial class Plugin
     {
         private ContainerReplication _containerReplication;
+        private ContainerTestDriver _containerTestDriver;
 
         internal bool CanReplicateContainers
         {
@@ -35,6 +36,30 @@ namespace BelowZeroMultiplayer
                     && _net.PlayerId != 0
                     && _ui != null
                     && _ui.InRoom;
+            }
+        }
+
+        internal int NetworkPlayerId
+        {
+            get { return _net != null ? _net.PlayerId : 0; }
+        }
+
+        internal bool IsWorldReadyForTest
+        {
+            get
+            {
+                return _inWorldAnnounced
+                    && Player.main != null
+                    && !WaitScreen.IsWaiting;
+            }
+        }
+
+        internal bool IsMainMenuReadyForTest
+        {
+            get
+            {
+                try { return Player.main == null && uGUI_MainMenu.main != null; }
+                catch { return false; }
             }
         }
 

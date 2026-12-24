@@ -19,6 +19,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 同一份 Core 源码既参加插件编译（保持单 DLL 部署），也由独立测试项目引用来跑无 Unity 测试。 -->
+    <Compile Include="../WorldSync.Core/*.cs"
+             Link="WorldSync/Core/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- BepInEx 与 Harmony -->
     <Reference Include="BepInEx">
       <HintPath>$(GameDir)/BepInEx/core/BepInEx.dll</HintPath>

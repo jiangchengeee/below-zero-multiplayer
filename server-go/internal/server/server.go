@@ -569,6 +569,8 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 			s.abortContainerSync(c.Room, state)
 		} else {
 			state.buffered = append(state.buffered, out)
+			log.Printf("[容器] %s/%s 被快照屏障暂存（%d 条）",
+				c.Name, msg.Type, len(state.buffered))
 			return
 		}
 	}
@@ -577,6 +579,7 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 	// notifications. Replaying our own transition is idempotent and lets every
 	// client converge when two players move the same item concurrently.
 	c.Room.Broadcast(out, 0)
+	log.Printf("[容器] %s/%s → 房间 %s", c.Name, msg.Type, c.Room.ID)
 }
 
 func (s *Server) handleContSyncBegin(c *hub.Client, msg proto.Message) {
@@ -595,6 +598,7 @@ func (s *Server) handleContSyncBegin(c *hub.Client, msg proto.Message) {
 	s.containerSyncs[c.Room.ID] = state
 	c.Room.Broadcast(proto.Build(proto.TypeContSyncBegin,
 		strconv.Itoa(c.PlayerID), state.generation), 0)
+	log.Printf("[容器] %s 开始快照 %s（房间 %s）", c.Name, state.generation, c.Room.ID)
 }
 
 func (s *Server) handleContSyncEnd(c *hub.Client, msg proto.Message) {
@@ -613,6 +617,8 @@ func (s *Server) handleContSyncEnd(c *hub.Client, msg proto.Message) {
 	for _, buffered := range state.buffered {
 		c.Room.Broadcast(buffered, 0)
 	}
+	log.Printf("[容器] %s 结束快照 %s，放行 %d 条增量",
+		c.Name, state.generation, len(state.buffered))
 }
 
 func (s *Server) flushContainerSync(r *room.Room, state *containerSyncState) {

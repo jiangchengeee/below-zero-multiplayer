@@ -1,0 +1,321 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using BelowZeroMultiplayer.WorldSync.Core;
+
+namespace BelowZeroMultiplayer.WorldState
+{
+    /// <summary>
+    /// Opt-in end-to-end driver. Environment variables make two normal game
+    /// instances create/join a room and run one container scenario without UI
+    /// clicks. It is never created unless BZM_E2E_ROLE is set.
+    /// </summary>
+    internal sealed class ContainerTestDriver
+    {
+        private enum Phase
+        {
+            Connect,
+            Room,
+            World,
+            Settle,
+            Action,
+            AfterAction,
+            Done
+        }
+
+        private readonly Plugin _plugin;
+        private readonly LobbyUI _ui;
+        private readonly ContainerReplication _containers;
+        private readonly string _role;
+        private readonly string _directory;
+        private readonly string _scenario;
+        private readonly string _action;
+        private readonly string _actionActor;
+        private readonly string _roomName;
+        private readonly string _saveSlot;
+        private readonly double _settleSeconds;
+        private readonly double _afterActionSeconds;
+        private readonly double _timeoutSeconds;
+        private readonly double _startedAt;
+
+        private Phase _phase = Phase.Connect;
+        private double _phaseAt;
+        private bool _createSent;
+        private bool _joinSent;
+        private string _actionResult = "";
+        private string _error = "";
+        private bool _reported;
+
+        private ContainerTestDriver(Plugin plugin, LobbyUI ui,
+            ContainerReplication containers, string role)
+        {
+            _plugin = plugin;
+            _ui = ui;
+            _containers = containers;
+            _role = role.ToLowerInvariant();
+            _directory = Env("BZM_E2E_DIR", "");
+            _scenario = Env("BZM_E2E_SCENARIO", "snapshot").ToLowerInvariant();
+            _action = Env("BZM_E2E_ACTION", "none").ToLowerInvariant();
+            _actionActor = Env("BZM_E2E_ACTOR", "guest").ToLowerInvariant();
+            _roomName = Env("BZM_E2E_ROOM_NAME", "BZM E2E");
+            _saveSlot = Env("BZM_E2E_SLOT", "");
+            _settleSeconds = EnvDouble("BZM_E2E_SETTLE", 4.0);
+            _afterActionSeconds = EnvDouble("BZM_E2E_AFTER_ACTION", 3.0);
+            _timeoutSeconds = EnvDouble("BZM_E2E_TIMEOUT", 900.0);
+            _startedAt = Plugin.Clock.Elapsed.TotalSeconds;
+            _phaseAt = _startedAt;
+        }
+
+        public static ContainerTestDriver Create(Plugin plugin, LobbyUI ui,
+            ContainerReplication containers)
+        {
+            string role = Env("BZM_E2E_ROLE", "");
+            if (string.IsNullOrEmpty(role)) return null;
+            if (string.IsNullOrEmpty(Env("BZM_E2E_DIR", "")))
+            {
+                Plugin.Log.LogWarning("BZM-E2E 已设置 ROLE 但没有 BZM_E2E_DIR，测试驱动不启动");
+                return null;
+            }
+            ContainerTestDriver driver = new ContainerTestDriver(plugin, ui, containers, role);
+            driver.PrepareDirectory();
+            Plugin.Log.LogInfo("BZM-E2E 启动 role=" + driver._role
+                + " scenario=" + driver._scenario + " dir=" + driver._directory);
+            return driver;
+        }
+
+        public void Tick()
+        {
+            if (_phase == Phase.Done)
+            {
+                if (!_reported) Report();
+                return;
+            }
+
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (now - _startedAt > _timeoutSeconds)
+            {
+                Fail("总体超时 " + _timeoutSeconds.ToString("F0", CultureInfo.InvariantCulture)
+                    + " 秒，phase=" + _phase);
+                return;
+            }
+
+            switch (_phase)
+            {
+                case Phase.Connect:
+                    TickConnect();
+                    break;
+                case Phase.Room:
+                    TickRoom();
+                    break;
+                case Phase.World:
+                    TickWorld();
+                    break;
+                case Phase.Settle:
+                    if (now - _phaseAt >= _settleSeconds) Advance(Phase.Action);
+                    break;
+                case Phase.Action:
+                    TickAction();
+                    break;
+                case Phase.AfterAction:
+                    if (now - _phaseAt >= _afterActionSeconds) Advance(Phase.Done);
+                    break;
+            }
+        }
+
+        private void TickConnect()
+        {
+            // Awake 比主菜单早得多。等 uGUI_MainMenu.main 真正创建后再建房，
+            // 否则 ROOM_CREATED 会立即调用 SaveLoader.Load，但此时没有菜单可加载。
+            if (_plugin.NetworkPlayerId == 0 || !_plugin.IsMainMenuReadyForTest) return;
+            Advance(Phase.Room);
+        }
+
+        private void TickRoom()
+        {
+            if (_role == "host")
+            {
+                if (!_createSent)
+                {
+                    _createSent = _ui.CreateRoomForTest(_roomName, _saveSlot);
+                    if (!_createSent) Fail("无法发送 ROOM_CREATE");
+                    return;
+                }
+                if (!_ui.InRoom) return;
+
+                WriteAtomic(Path.Combine(_directory, "room.txt"), _ui.RoomId);
+                Advance(Phase.World);
+                return;
+            }
+
+            if (_role != "guest")
+            {
+                Fail("未知 BZM_E2E_ROLE: " + _role);
+                return;
+            }
+            if (!_joinSent)
+            {
+                string roomId = ReadTextIfExists(Path.Combine(_directory, "room.txt"));
+                if (string.IsNullOrEmpty(roomId)) return;
+                _joinSent = _ui.JoinRoomForTest(roomId.Trim());
+                if (!_joinSent) Fail("无法发送 ROOM_JOIN");
+                return;
+            }
+            if (_ui.InRoom) Advance(Phase.World);
+        }
+
+        private void TickWorld()
+        {
+            if (!_plugin.IsWorldReadyForTest) return;
+            WriteAtomic(Path.Combine(_directory, "ready-" + _role + ".txt"), "1");
+            if (!File.Exists(Path.Combine(_directory, "ready-host.txt"))
+                || !File.Exists(Path.Combine(_directory, "ready-guest.txt"))) return;
+            Advance(Phase.Settle);
+        }
+
+        private void TickAction()
+        {
+            if (_action == "none" || _actionActor != _role)
+            {
+                Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "move")
+            {
+                _actionResult = _containers.MoveFirstAvailableItemForTest();
+                if (string.IsNullOrEmpty(_actionResult))
+                {
+                    Fail("真实世界里没有找到两个可移动物品的共享容器");
+                    return;
+                }
+                Plugin.Log.LogInfo("BZM-E2E 已移动物品: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
+            Fail("未知 BZM_E2E_ACTION: " + _action);
+        }
+
+        private void Advance(Phase phase)
+        {
+            _phase = phase;
+            _phaseAt = Plugin.Clock.Elapsed.TotalSeconds;
+            Plugin.Log.LogInfo("BZM-E2E phase=" + phase);
+        }
+
+        private void Fail(string message)
+        {
+            _error = message;
+            _phase = Phase.Done;
+            _phaseAt = Plugin.Clock.Elapsed.TotalSeconds;
+            Plugin.Log.LogWarning("BZM-E2E " + message);
+        }
+
+        private void Report()
+        {
+            _reported = true;
+            StringBuilder json = new StringBuilder();
+            json.Append("{\n");
+            json.Append("  \"ok\": ").Append(string.IsNullOrEmpty(_error) ? "true" : "false").Append(",\n");
+            json.Append("  \"error\": ").Append(Quote(_error)).Append(",\n");
+            json.Append("  \"role\": ").Append(Quote(_role)).Append(",\n");
+            json.Append("  \"scenario\": ").Append(Quote(_scenario)).Append(",\n");
+            json.Append("  \"room_id\": ").Append(Quote(_ui != null ? _ui.RoomId : "")).Append(",\n");
+            json.Append("  \"player_id\": ").Append(_plugin.NetworkPlayerId).Append(",\n");
+            json.Append("  \"action\": ").Append(Quote(_action)).Append(",\n");
+            json.Append("  \"action_result\": ").Append(Quote(_actionResult)).Append(",\n");
+            json.Append("  \"containers\": [");
+
+            List<SyncContainerSnapshot> containers = _containers.CaptureDebugState();
+            for (int c = 0; c < containers.Count; c++)
+            {
+                if (c > 0) json.Append(',');
+                SyncContainerSnapshot container = containers[c];
+                List<SyncContainerItem> items = new List<SyncContainerItem>(container.Items);
+                items.Sort(delegate(SyncContainerItem a, SyncContainerItem b)
+                {
+                    return string.CompareOrdinal(a.ItemUid, b.ItemUid);
+                });
+                json.Append("\n    {\"uid\":").Append(Quote(container.ContainerUid));
+                json.Append(",\"items\":[");
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (i > 0) json.Append(',');
+                    json.Append("{\"uid\":").Append(Quote(items[i].ItemUid));
+                    json.Append(",\"tech\":").Append(items[i].TechType);
+                    json.Append(",\"slot\":").Append(Quote(items[i].Slot)).Append('}');
+                }
+                json.Append("]}");
+            }
+            json.Append("\n  ]\n}\n");
+            WriteAtomic(Path.Combine(_directory, "result-" + _role + ".json"), json.ToString());
+            Plugin.Log.LogInfo("BZM-E2E 结果已写入 result-" + _role + ".json"
+                + (string.IsNullOrEmpty(_error) ? "" : " error=" + _error));
+        }
+
+        private void PrepareDirectory()
+        {
+            Directory.CreateDirectory(_directory);
+            DeleteIfExists(Path.Combine(_directory, "result-" + _role + ".json"));
+            DeleteIfExists(Path.Combine(_directory, "ready-" + _role + ".txt"));
+        }
+
+        private static void WriteAtomic(string path, string contents)
+        {
+            string temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
+            File.WriteAllText(temp, contents, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(temp, path);
+        }
+
+        private static string ReadTextIfExists(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllText(path) : ""; }
+            catch { return ""; }
+        }
+
+        private static void DeleteIfExists(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); }
+            catch { }
+        }
+
+        private static string Quote(string value)
+        {
+            if (value == null) return "null";
+            StringBuilder escaped = new StringBuilder(value.Length + 2);
+            escaped.Append('"');
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                switch (c)
+                {
+                    case '\\': escaped.Append("\\\\"); break;
+                    case '"': escaped.Append("\\\""); break;
+                    case '\n': escaped.Append("\\n"); break;
+                    case '\r': escaped.Append("\\r"); break;
+                    case '\t': escaped.Append("\\t"); break;
+                    default:
+                        if (c < 32) escaped.Append("\\u").Append(((int)c).ToString("x4"));
+                        else escaped.Append(c);
+                        break;
+                }
+            }
+            escaped.Append('"');
+            return escaped.ToString();
+        }
+
+        private static string Env(string name, string fallback)
+        {
+            string value = Environment.GetEnvironmentVariable(name);
+            return string.IsNullOrEmpty(value) ? fallback : value;
+        }
+
+        private static double EnvDouble(string name, double fallback)
+        {
+            double value;
+            return double.TryParse(Env(name, ""), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value) && value >= 0 ? value : fallback;
+        }
+    }
+}

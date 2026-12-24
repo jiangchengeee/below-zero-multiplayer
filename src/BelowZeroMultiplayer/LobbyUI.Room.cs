@@ -56,6 +56,34 @@ namespace BelowZeroMultiplayer
         /// <summary>房主的 playerId（出生逻辑要往房主那儿传送）。</summary>
         public int RoomHostId { get { return _roomHostId; } }
 
+        public string RoomId { get { return _roomId ?? ""; } }
+
+        /// <summary>自动化测试入口：走与界面按钮完全相同的协议路径。</summary>
+        public bool CreateRoomForTest(string roomName, string saveSlot)
+        {
+            if (Sender == null || !string.IsNullOrEmpty(_roomId)) return false;
+            _saveSlot = saveSlot ?? "";
+            _saveSlotChosen = true;
+            _hint.text = Loc.T("正在创建…", "Creating…");
+            Sender("ROOM_CREATE", new[]
+            {
+                roomName ?? "",
+                "4",
+                "open",
+                "1",
+                _saveSlot,
+                "",
+            });
+            return true;
+        }
+
+        public bool JoinRoomForTest(string roomId)
+        {
+            if (Sender == null || string.IsNullOrEmpty(roomId)) return false;
+            Sender("ROOM_JOIN", new[] { roomId });
+            return true;
+        }
+
         /// <summary>房间成员的名字（队伍状态面板用）。</summary>
         public string GetMemberName(int id)
         {

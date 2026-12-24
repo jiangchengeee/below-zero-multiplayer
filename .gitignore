@@ -21,3 +21,7 @@ obj/
 server-go/bzm-server
 server-go/bzm-fake
 *.test
+
+# Python tests / local tooling
+__pycache__/
+*.pyc
