@@ -50,7 +50,8 @@ namespace BelowZeroMultiplayer
 
             CanvasScaler sc = go.AddComponent<CanvasScaler>();
             sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            sc.referenceResolution = new Vector2(1920f, 1080f);
+            // 之前 1920x1080 参考分辨率：游戏窗口才 960x600 → 整体缩到 0.5 倍，字和圆环都很小很丑
+            sc.referenceResolution = new Vector2(960f, 600f);
             sc.matchWidthOrHeight = 0.5f;
 
             TeamVitalsHud hud = go.AddComponent<TeamVitalsHud>();

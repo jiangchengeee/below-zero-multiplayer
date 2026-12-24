@@ -737,16 +737,40 @@ namespace BelowZeroMultiplayer
                 }
             }
 
-            p.SetPosition(target, rot);
-
-            // 读档可能把“玩家在某个 interior 里”的状态带过来 → 人挪出来了但状态还在 →
-            // 走路像在陆地上、不能动。清掉（currentInterior 的 setter 会 SetPlayerInsideState(false)）
-            try
+            if (useRespawn)
             {
-                if (p.currentInterior != null) p.currentInterior = null;
+                // 用游戏自己的复活流程：SetPosition + EnterInterior(respawnInterior)
+                // → 才会把“在舱内/室内”的状态（陆地状态）设对。
+                // 之前只 SetPosition + 清 currentInterior → 出生在海蛟号里却是游泳状态。
+                try { p.MovePlayerToRespawnPoint(false); } catch (Exception e) { Log.LogWarning("BZM: 复活点出生失败: " + e.Message); }
+                Vector3 after = p.transform.position;
+                if ((after - rpPos).sqrMagnitude < 25f)   // 5m 内 → 成功（走的是房主那个复活点）
+                {
+                    target = after;
+                    try { p.transform.rotation = rot; } catch { }
+                }
+                else
+                {
+                    Log.LogWarning("BZM: 本地复活点和房主的不一样（" + after.ToString("F1") + " vs " + rpPos.ToString("F1") + "）→ 直接用房主的位置");
+                    p.SetPosition(rpPos, rot);
+                    try { if (p.currentInterior != null) p.currentInterior = null; } catch { }
+                    try { p.SetCurrentSub(null); } catch { }
+                    target = rpPos;
+                }
             }
-            catch { }
-            try { p.SetCurrentSub(null); } catch { }
+            else
+            {
+                p.SetPosition(target, rot);
+
+                // 读档可能把“玩家在某个 interior 里”的状态带过来 → 人挪出来了但状态还在 →
+                // 走路像在陆地上、不能动。清掉（currentInterior 的 setter 会 SetPlayerInsideState(false)）
+                try
+                {
+                    if (p.currentInterior != null) p.currentInterior = null;
+                }
+                catch { }
+                try { p.SetCurrentSub(null); } catch { }
+            }
 
             // 一次就够（等 WaitScreen 结束才传）——之前每帧都传 + 每次都把截止时间 +4 秒
             // → 永远停不下来，人就被钉在房主旁边动不了
