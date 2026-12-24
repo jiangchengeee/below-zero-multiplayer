@@ -672,6 +672,13 @@ namespace BelowZeroMultiplayer
 
         private void Update()
         {
+            if (_pendingUploadSlot != null && Player.main != null && !WaitScreen.IsWaiting)
+            {
+                string upSlot = _pendingUploadSlot;
+                _pendingUploadSlot = null;
+                StartUpload(upSlot);
+            }
+
             CheckLanguageChanged();
             TickSave();      // 存档传输：上传/下载的每帧进度
             UpdateToast();

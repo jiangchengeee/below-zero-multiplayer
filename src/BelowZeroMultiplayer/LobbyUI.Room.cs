@@ -34,6 +34,7 @@ namespace BelowZeroMultiplayer
         private GameObject _roomPage;
         private Text _roomInfoText;
         private Text _roomIdText;
+        private string _pendingUploadSlot;
         private Button _saveLocalBtn;
         private Button _dissolveBtn;
         private Text _vitalsToggleText;
@@ -256,8 +257,10 @@ namespace BelowZeroMultiplayer
 
                     if (!string.IsNullOrEmpty(_saveSlot))
                     {
-                        StartUpload(_saveSlot);   // 选了存档 → 先传到服务器
-                        SaveLoader.Load(_saveSlot);   // 直接进存档（不然房主看不到加入申请）
+                        // 先读档，等加载完成后再上传（之前 StartUpload 的 TCP 线程和 SaveLoader.Load
+                        // 同时跑 → 偶尔加载出来的世界没有海蛟号 trucks=0）
+                        _pendingUploadSlot = _saveSlot;
+                        SaveLoader.Load(_saveSlot);
                     }
                     else
                     {
