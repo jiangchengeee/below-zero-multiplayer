@@ -2460,12 +2460,34 @@ namespace BelowZeroMultiplayer
             }
         }
 
-        /// <summary>把电量比例写回载具（海虾号/雪狐号用能量接口，海蛟号用 relay）。</summary>
+        /// <summary>把电量比例写回载具（海蛟号用 relay；海虾号/雪狐号用能量接口）。</summary>
         private void ApplyVehiclePower(UniqueIdentifier ui, float frac)
         {
             try
             {
                 float f = Mathf.Clamp01(frac);
+
+                // 海蛟号要先判：它身上还挂着别的 EnergyInterface（车厢模块的），
+                // 之前先走 EnergyInterface 分支 → 写的是错的对象 → HUD 还是 100。
+                SeaTruckSegment sg = ui.GetComponent<SeaTruckSegment>();
+                if (sg != null)
+                {
+                    PowerRelay rel = (sg.motor != null && sg.motor.relay != null) ? sg.motor.relay : sg.relay;
+                    if (rel != null)
+                    {
+                        float mx = rel.GetMaxPower();
+                        float cur = rel.GetPower();
+                        float d = f * mx - cur;
+                        if (mx > 0.001f && Mathf.Abs(d) > 0.5f)
+                        {
+                            float modified;
+                            rel.ModifyPower(d, out modified);
+                        }
+                        Log.LogInfo("BZM-VEH 写回 海蛟号 f=" + f.ToString("F2") + " cur=" + cur.ToString("F1") + "/" + mx.ToString("F1") + " d=" + d.ToString("F1"));
+                    }
+                    return;
+                }
+
                 Hoverbike hb = ui.GetComponent<Hoverbike>();
                 if (hb != null && hb.energyMixin != null)
                 {
@@ -2474,6 +2496,7 @@ namespace BelowZeroMultiplayer
                     Log.LogInfo("BZM-VEH 写回 雪狐号 " + f.ToString("F2"));
                     return;
                 }
+
                 EnergyInterface ei = ui.GetComponent<EnergyInterface>();
                 if (ei == null) ei = ui.GetComponentInChildren<EnergyInterface>(true);
                 if (ei != null)
@@ -2484,24 +2507,6 @@ namespace BelowZeroMultiplayer
                     if (target > charge) ei.AddEnergy(target - charge);
                     else if (target < charge) ei.ConsumeEnergy(charge - target);
                     Log.LogInfo("BZM-VEH 写回 能量接口 " + f.ToString("F2"));
-                    return;
-                }
-                SeaTruckSegment sg = ui.GetComponent<SeaTruckSegment>();
-                if (sg != null)
-                {
-                    PowerRelay rel = (sg.motor != null && sg.motor.relay != null) ? sg.motor.relay : sg.relay;
-                    if (rel != null)
-                    {
-                        float mx = rel.GetMaxPower();
-                        float cur = rel.GetPower();
-                        float d = f * mx - cur;
-                        if (Mathf.Abs(d) > 0.5f)
-                        {
-                            float modified;
-                            rel.ModifyPower(d, out modified);
-                        }
-                        Log.LogInfo("BZM-VEH 写回 海蛟号 f=" + f.ToString("F2") + " cur=" + cur.ToString("F1") + "/" + mx.ToString("F1") + " d=" + d.ToString("F1"));
-                    }
                 }
             }
             catch (Exception e) { Log.LogWarning("BZM: 写回电量失败: " + e.Message); }
