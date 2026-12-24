@@ -933,7 +933,11 @@ namespace BelowZeroMultiplayer
             // 之前无条件传送：一旦房主那边短暂 (bed=False) 就会把你从海蛟号丢到“房主旁边”.
             if (p.currentInterior != null)
             {
-                Diag("出生传送跳过：已经在 interior 里");
+                // 已经在海蛟号里 → 不传送到“房主旁边”；但光不动也不行：
+                // 读档自带的 interior 状态，房主一开车人就会掉出去。
+                // 用游戏自己的 MovePlayerToRespawnPoint(false) 重新套一次（成功的那些次就是这么干的）。
+                Diag("已经在 interior 里 → 重新套一次 MovePlayerToRespawnPoint");
+                try { p.MovePlayerToRespawnPoint(false); } catch (Exception e) { Log.LogWarning("BZM: 重套复活点失败: " + e.Message); }
                 _spawnNearHost = false;
                 return;
             }
