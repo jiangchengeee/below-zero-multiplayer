@@ -9,6 +9,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"log"
@@ -102,10 +103,43 @@ func (s *Server) HandleConn(conn transport.Conn) {
 			}
 			return
 		}
+		// 存档走 TCP 专用连接（KCP/UDP 在这条线路上只有 ~0.07MB/s，TCP 实测 0.66MB/s）。
+		// 第一条消息是 SAVE_TCP <roomId> → 把 blob 切成 SDATA <idx> <b64> 行发过去，发完关连接。
+		if strings.HasPrefix(string(raw), "SAVE_TCP ") {
+			s.serveSaveTCP(conn, strings.TrimSpace(string(raw)[len("SAVE_TCP "):]))
+			return
+		}
 		s.dispatchMu.Lock()
 		s.dispatch(c, string(raw))
 		s.dispatchMu.Unlock()
 	}
+}
+
+// serveSaveTCP：专门给存档下载的 TCP 连接（不注册成玩家，只发数据然后断开）。
+func (s *Server) serveSaveTCP(conn transport.Conn, roomID string) {
+	s.saveMu.Lock()
+	sv := s.saves[roomID]
+	var blob []byte
+	if sv != nil {
+		blob = sv.blob
+	}
+	s.saveMu.Unlock()
+	if blob == nil {
+		return
+	}
+	log.Printf("[存档] %s 走 TCP 下载 %d 字节（房间 %s）", conn.RemoteAddr(), len(blob), roomID)
+	for i := 0; i*saveChunkSize < len(blob); i++ {
+		from := i * saveChunkSize
+		to := from + saveChunkSize
+		if to > len(blob) {
+			to = len(blob)
+		}
+		msg := proto.Build("SDATA", strconv.Itoa(i), base64.RawURLEncoding.EncodeToString(blob[from:to]))
+		if err := conn.WriteMessage(msg); err != nil {
+			return
+		}
+	}
+	_ = conn.WriteMessage(proto.Build("SDATA_END"))
 }
 
 // cleanup 在连接断开时收尾：退房、解散、注销。

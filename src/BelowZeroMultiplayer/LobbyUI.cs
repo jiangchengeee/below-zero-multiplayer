@@ -50,6 +50,8 @@ namespace BelowZeroMultiplayer
         public Func<string> PlayerNameGetter;
         /// <summary>我的 playerId（判断是不是自己）。</summary>
         public Func<int> MyIdGetter;
+        /// <summary>拿 Net 实例（存档要走 TCP 专用连接时要用 Host/Port）。</summary>
+        public Func<Net> NetGetter;
 
         // ---- 界面 ----
         private GameObject _panel;

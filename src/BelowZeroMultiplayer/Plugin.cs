@@ -327,6 +327,7 @@ namespace BelowZeroMultiplayer
             _ui.ConnectedGetter = () => _net != null && _net.Connected;
             _ui.PlayerNameGetter = () => _playerName;
             _ui.MyIdGetter = () => _net != null ? _net.PlayerId : 0;
+            _ui.NetGetter = () => _net;
         }
 
         /// <summary>

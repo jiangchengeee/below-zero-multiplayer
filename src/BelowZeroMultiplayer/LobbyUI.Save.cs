@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -403,6 +407,7 @@ namespace BelowZeroMultiplayer
             _downBuf = null;
             _downPaths.Clear();
             _downSizes.Clear();
+            _downTcp = false;
 
             _hint.text = Loc.T("正在获取存档…", "Fetching save…");
             Sender("SAVE_REQ", new string[0]);
@@ -425,6 +430,68 @@ namespace BelowZeroMultiplayer
             _downLogAt = Time.unscaledTime + 2f;
             _downLastProgressAt = Time.unscaledTime;
             Plugin.Log.LogInfo("BZM: 存档下载开始 total=" + _downTotal + " chunks=" + _downChunkCount + " chunkSize=" + SaveFiles.ChunkSize);
+            StartTcpDownload();
+        }
+
+        private bool _downTcp;
+
+        /// <summary>
+        /// 存档 blob 改走一条专用 TCP 连接（连服务器的 TCP 7888，首条消息 "SAVE_TCP <roomId>"）。
+        /// 这条线路上 KCP(UDP) 只有 ~0.07MB/s，TCP 能 0.66MB/s（ssh 实测）。
+        /// 元数据（SAVE_INFO / SAVE_FILE）仍走原来的 KCP 通道。
+        /// </summary>
+        private void StartTcpDownload()
+        {
+            if (_downTcp) return;
+            _downTcp = true;
+            string rid = _roomId;
+            Thread th = new Thread(() => TcpDownloadLoop(rid));
+            th.IsBackground = true;
+            th.Name = "BZM-SaveTcp";
+            th.Start();
+        }
+
+        private void TcpDownloadLoop(string rid)
+        {
+            try
+            {
+                Net n = NetGetter != null ? NetGetter() : null;
+                if (n == null) return;
+                using (TcpClient tc = new TcpClient())
+                {
+                    tc.Connect(n.Host, n.Port);
+                    NetworkStream ns = tc.GetStream();
+                    byte[] req = Encoding.UTF8.GetBytes("SAVE_TCP " + rid + "\n");
+                    ns.Write(req, 0, req.Length);
+                    using (StreamReader sr = new StreamReader(ns, Encoding.UTF8, false, 65536))
+                    {
+                        string line;
+                        while ((line = sr.ReadLine()) != null)
+                        {
+                            if (line == "SDATA_END") break;
+                            if (!line.StartsWith("SDATA ")) continue;
+                            int sp = line.IndexOf(' ', 6);
+                            if (sp < 0) continue;
+                            int idx;
+                            if (!int.TryParse(line.Substring(6, sp - 6), out idx)) continue;
+                            byte[] part = Convert.FromBase64String(line.Substring(sp + 1));
+                            int off = idx * SaveFiles.ChunkSize;
+                            if (off < 0 || off + part.Length > _downBuf.Length) continue;
+                            Buffer.BlockCopy(part, 0, _downBuf, off, part.Length);
+                            if (!_downHave[idx])
+                            {
+                                _downHave[idx] = true;
+                                _downReceived++;
+                                _downLastProgressAt = UnityEngine.Time.unscaledTime;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM: TCP 下载存档失败: " + e.Message);
+            }
         }
 
         private void OnSaveFileLine(NetMessage msg)
@@ -478,8 +545,16 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
+            if (_downTcp)
+            {
+                if (_downReceived >= _downChunkCount)
+                {
+                    FinishDownload();
+                    return;
+                }
+            }
             // 在途窗口：32 块 × 16KB = 512KB —— KCP 的发送窗口现在是 256 段(~300KB)，再大也塞不下
-            while (_downRequested < _downChunkCount && _downRequested - _downReceived < 32)
+            while (!_downTcp && _downRequested < _downChunkCount && _downRequested - _downReceived < 32)
             {
                 int want = Math.Min(32, _downChunkCount - _downRequested);
                 Sender("SAVE_GET", new[] { _downRequested.ToString(), want.ToString() });
@@ -487,7 +562,7 @@ namespace BelowZeroMultiplayer
             }
 
             // 丢块补救：KCP 队列满了会丢(服务器 SendMessage 不阻塞)，3 秒没进展就把缺的块重发
-            if (_downHave != null && _downRequested >= _downChunkCount
+            if (!_downTcp && _downHave != null && _downRequested >= _downChunkCount
                 && Time.unscaledTime - _downLastProgressAt > 3f)
             {
                 _downLastProgressAt = Time.unscaledTime;
