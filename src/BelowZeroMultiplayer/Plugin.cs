@@ -642,7 +642,34 @@ namespace BelowZeroMultiplayer
             _remoteRespawnAt[id] = Time.unscaledTime;
         }
 
-        /// <summary>在房主（海蛟号里的座位）周围找一个“没有碰撞体”的最近点当出生点。</summary>
+        /// <summary>找一个“复活点正好在这个坐标”的 interior（海蛟号段 / 基地 / 救生舱）。</summary>
+        private static IInteriorSpace FindInteriorForRespawnPoint(Vector3 rpPos)
+        {
+            if (rpPos.sqrMagnitude < 0.001f) return null;
+            try
+            {
+                MonoBehaviour[] all = Resources.FindObjectsOfTypeAll<MonoBehaviour>();
+                for (int i = 0; i < all.Length; i++)
+                {
+                    MonoBehaviour m = all[i];
+                    if (m == null) continue;
+                    if (!m.gameObject.scene.IsValid()) continue;
+                    IInteriorSpace intr = m as IInteriorSpace;
+                    if (intr == null) continue;
+                    try
+                    {
+                        RespawnPoint rp = intr.GetRespawnPoint();
+                        if (rp == null) continue;
+                        if ((rp.GetSpawnPosition() - rpPos).sqrMagnitude < 4f) return intr;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>在房主（海蛟号里的座位）周围找一个“没有碰撞体”的最近点当出生点。</summary>        /// <summary>在房主（海蛟号里的座位）周围找一个“没有碰撞体”的最近点当出生点。</summary>
         private static bool FindSafeSpawnPointNear(Vector3 center, float yaw, out Vector3 result)
         {
             result = center;
@@ -751,10 +778,23 @@ namespace BelowZeroMultiplayer
                 }
                 else
                 {
-                    Log.LogWarning("BZM: 本地复活点和房主的不一样（" + after.ToString("F1") + " vs " + rpPos.ToString("F1") + "）→ 直接用房主的位置");
+                    Log.LogWarning("BZM: 本地复活点和房主的不一样（" + after.ToString("F1") + " vs " + rpPos.ToString("F1") + "）→ 直接用房主的位置 + 找那里的 interior");
                     p.SetPosition(rpPos, rot);
-                    try { if (p.currentInterior != null) p.currentInterior = null; } catch { }
-                    try { p.SetCurrentSub(null); } catch { }
+
+                    // 房主复活点在海蛟号卧铺/基地里 → 必须找到那个 interior 并 EnterInterior，
+                    // 否则人虽然在舱内，游戏仍按“游泳/户外”算（氧气温度不对，车一动就掉出去）
+                    IInteriorSpace intr = FindInteriorForRespawnPoint(rpPos);
+                    if (intr != null)
+                    {
+                        try { p.EnterInterior(intr); } catch (Exception e) { Log.LogWarning("BZM: EnterInterior 失败: " + e.Message); }
+                        Log.LogInfo("BZM: 房主复活点 → 找到对应 interior: " + ((MonoBehaviour)intr).name);
+                    }
+                    else
+                    {
+                        Log.LogWarning("BZM: 房主复活点附近找不到任何 interior");
+                        try { if (p.currentInterior != null) p.currentInterior = null; } catch { }
+                        try { p.SetCurrentSub(null); } catch { }
+                    }
                     target = rpPos;
                 }
             }
