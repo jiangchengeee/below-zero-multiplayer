@@ -946,6 +946,7 @@ namespace BelowZeroMultiplayer
             if (_instance._worldLeaseReplication != null)
                 _instance._worldLeaseReplication.ResetSession();
             _instance._worldRestoreReady = true;
+            _instance._worldRestoreLoadedAt = Time.unscaledTime;
             _instance._inWorldAnnounced = false;
             if (_instance._containerReplication != null)
                 _instance._containerReplication.ReportEntityCells();

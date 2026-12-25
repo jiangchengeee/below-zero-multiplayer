@@ -207,3 +207,8 @@ ANIM 节流也 0.033s。
 背景：服务器 World 的完整状态由 base save + materialized Delta 组成；任意 Unity 客户端只按空间兴趣加载部分 cell，原版 `SaveGameAsync` 不能保证包含未加载区域的服务器变化。开发真实原生存档编译器会引入独立的二进制兼容、内存和双权威风险，而用户已明确决定砍掉该功能。
 决定：产品只提供服务器持久 World；客户端下载基础存档仅作为临时运行副本，用来加载同一 World 并应用恢复 Delta。不实现普通存档导出、另存为本地世界、复制/分叉成本地单人世界或 `.bzmworld` 客户端导出；旧临时房间页的“保存到本地”按钮、自动复制到 `saved_*` 的 watcher 和 `SaveFiles.SaveCopy` 也一并删除。服务器运维备份仍限于持久化基础设施，不作为面向玩家的本地单机世界功能。
 后果：路线图、协议和 UI 不再为本地单机导出保留入口或工程项。本地普通存档仍可作为创建新 World 的初始 base save，但它不携带原 World 的后续 Delta；P1 收尾只保留物理分散空间恢复与验收。
+
+**D-44 全量 baseline 是恢复完成后的收敛工具，不是启动问候消息**
+背景：持久 World 的 base save 不包含后续 Delta；新协调者在容器/能量 prefab 重建尚未完成时捕获全量快照，会以旧状态覆盖权威 journal（P-93）。
+决定：把 snapshot 发布许可从“连接可发消息”收紧为“持久恢复完成 + pending 重建为空 + 稳定 3 秒”。等待期间的 publish 请求不丢弃，由 Core Tick 在许可恢复后发送。空间验收同时保留协议级显式 `ENTITY_LOADED` 隔离测试，真实 Unity 则记录实际 active fanout，不把全 active 误当成裁剪失败。
+后果：reopen、handoff 和新成员进入不会再用半恢复 baseline 覆盖服务器状态；真实 Unity 测试更慢，但能区分适配器恢复、容量限制、延迟时间和测试机原生崩溃。

@@ -23,6 +23,7 @@ namespace BelowZeroMultiplayer.WorldState
             Room,
             World,
             Settle,
+            Spatial,
             Action,
             AfterAction,
             Done
@@ -57,6 +58,21 @@ namespace BelowZeroMultiplayer.WorldState
         private string _actionResult = "";
         private string _error = "";
         private bool _reported;
+        private readonly List<SpatialTarget> _spatialTargets = new List<SpatialTarget>();
+        private readonly List<string> _spatialChecks = new List<string>();
+        private int _spatialStage;
+        private double _spatialStageAt;
+        private int _spatialVisitIndex;
+        private int _spatialMutationBaseline;
+        private int _spatialIsolationMessages = -1;
+        private bool _spatialCrossRegionChecked;
+
+        private sealed class SpatialTarget
+        {
+            public int Index;
+            public string Role, Uid;
+            public UnityEngine.Vector3 Position;
+        }
 
         private WorldStateTestDriver(Plugin plugin, LobbyUI ui,
             ContainerReplication containers, EnergyReplication energy,
@@ -137,7 +153,12 @@ namespace BelowZeroMultiplayer.WorldState
                     TickWorld();
                     break;
                 case Phase.Settle:
-                    if (now - _phaseAt >= _settleSeconds) Advance(Phase.Action);
+                    if (now - _phaseAt >= _settleSeconds)
+                        Advance(_scenario == "persistent-spatial"
+                            ? Phase.Spatial : Phase.Action);
+                    break;
+                case Phase.Spatial:
+                    TickSpatial(now);
                     break;
                 case Phase.Action:
                     TickAction();
@@ -240,7 +261,7 @@ namespace BelowZeroMultiplayer.WorldState
         private void OnWorldReady()
         {
             WriteAtomic(Path.Combine(_directory, "ready-" + _role + ".txt"), "1");
-            if (_scenario == "persistent-p1")
+            if (_scenario == "persistent-p1" || _scenario == "persistent-spatial")
             {
                 // Four-player stress compares one common materialized point.
                 // Do not let early loaders finish settle/action reports while
@@ -301,6 +322,303 @@ namespace BelowZeroMultiplayer.WorldState
                     || !File.Exists(Path.Combine(_directory, "ready-guest.txt"))) return;
                 Advance(Phase.Settle);
             }
+        }
+
+        private static readonly string[] SpatialRoles =
+        {
+            "host", "guest", "member2", "member3",
+        };
+
+        private int SpatialRoleIndex
+        {
+            get
+            {
+                for (int i = 0; i < SpatialRoles.Length; i++)
+                    if (SpatialRoles[i] == _role) return i;
+                return -1;
+            }
+        }
+
+        private string SpatialPlanPath
+        {
+            get { return Path.Combine(_directory, "spatial-plan.tsv"); }
+        }
+
+        private string SpatialActionPath(string role)
+        {
+            return Path.Combine(_directory, "spatial-action-" + role + ".txt");
+        }
+
+        private void TickSpatial(double now)
+        {
+            if (_spatialStage == 0)
+            {
+                _plugin.DisableWorldSnapshotsForTest();
+                if (_role == "reopen")
+                {
+                    if (!File.Exists(SpatialPlanPath)) return;
+                    if (!ReadSpatialPlan()) return;
+                    _spatialVisitIndex = 0;
+                    if (!TeleportToSpatialTarget(_spatialVisitIndex)) return;
+                    _spatialStage = 20;
+                    _spatialStageAt = now;
+                    return;
+                }
+                if (_role == "host" && !File.Exists(SpatialPlanPath))
+                {
+                    if (!BuildAndWriteSpatialPlan()) return;
+                }
+                if (!File.Exists(SpatialPlanPath)) return;
+                if (!ReadSpatialPlan()) return;
+                if (!TeleportToSpatialTarget(SpatialRoleIndex)) return;
+                _spatialStage = 1;
+                _spatialStageAt = now;
+                return;
+            }
+
+            if (_spatialStage == 1)
+            {
+                if (now - _spatialStageAt < 15.0) return;
+                float snapshotAt = _containers.LastSnapshotActivityForTest;
+                if (snapshotAt >= 0f && now - snapshotAt < 10.0)
+                    return;
+                _spatialMutationBaseline = _containers.ReceivedMutationCountForTest;
+                _actionResult = _containers.MoveNearestAvailableItemForTest(35f);
+                if (string.IsNullOrEmpty(_actionResult))
+                {
+                    Fail("目标区域 35m 内没有两个可移动物品的共享容器");
+                    return;
+                }
+                Plugin.Log.LogInfo("BZM-E2E 分散区域移动: " + _actionResult);
+                _spatialStage = 2;
+                _spatialStageAt = now;
+                return;
+            }
+
+            if (_spatialStage == 2)
+            {
+                if (now - _spatialStageAt < 10.0) return;
+                _spatialIsolationMessages =
+                    _containers.ReceivedMutationCountForTest - _spatialMutationBaseline;
+                WriteAtomic(SpatialActionPath(_role), _actionResult);
+                _spatialStage = 3;
+                return;
+            }
+
+            if (_spatialStage == 3)
+            {
+                for (int i = 0; i < SpatialRoles.Length; i++)
+                    if (!File.Exists(SpatialActionPath(SpatialRoles[i]))) return;
+                int next = (SpatialRoleIndex + 1) % SpatialRoles.Length;
+                if (!TeleportToSpatialTarget(next)) return;
+                _spatialVisitIndex = next;
+                _spatialStage = 4;
+                _spatialStageAt = now;
+                return;
+            }
+
+            if (_spatialStage == 4)
+            {
+                if (now - _spatialStageAt < 15.0) return;
+                string nextRole = SpatialRoles[_spatialVisitIndex];
+                _spatialCrossRegionChecked = VerifyActionInCurrentContainers(nextRole);
+                if (!_spatialCrossRegionChecked)
+                {
+                    Fail("进入 " + nextRole + " 区域后未恢复对方 mutation");
+                    return;
+                }
+                _spatialChecks.Add("entered " + nextRole
+                    + " region and received materialized item");
+                Advance(Phase.AfterAction);
+                return;
+            }
+
+            if (_spatialStage == 20)
+            {
+                if (now - _spatialStageAt < 15.0) return;
+                string targetRole = SpatialRoles[_spatialVisitIndex];
+                bool ok = VerifyActionInCurrentContainers(targetRole);
+                if (!ok)
+                {
+                    Fail("重启后进入 " + targetRole + " 区域未恢复 mutation");
+                    return;
+                }
+                _spatialChecks.Add("reopen restored " + targetRole + " region");
+                _spatialVisitIndex++;
+                if (_spatialVisitIndex >= SpatialRoles.Length)
+                {
+                    _spatialCrossRegionChecked = true;
+                    Advance(Phase.AfterAction);
+                    return;
+                }
+                if (!TeleportToSpatialTarget(_spatialVisitIndex)) return;
+                _spatialStageAt = now;
+            }
+        }
+
+        private bool BuildAndWriteSpatialPlan()
+        {
+            List<WorldEntityPosition> positions = _containers.CaptureEntityPositionsForTest();
+            List<WorldEntityPosition> candidates = new List<WorldEntityPosition>();
+            for (int i = 0; i < positions.Count; i++)
+            {
+                WorldEntityPosition candidate = positions[i];
+                if (candidate == null || string.IsNullOrEmpty(candidate.Uid)
+                    || !IsFinite(candidate.Position)) continue;
+                bool hasNeighbor = false;
+                for (int j = 0; j < positions.Count; j++)
+                {
+                    WorldEntityPosition other = positions[j];
+                    if (other == null || other == candidate) continue;
+                    if ((other.Position - candidate.Position).sqrMagnitude <= 35f * 35f)
+                    {
+                        hasNeighbor = true;
+                        break;
+                    }
+                }
+                if (hasNeighbor) candidates.Add(candidate);
+            }
+            if (candidates.Count < 4)
+            {
+                Fail("成熟存档不足四个可操作容器聚簇，candidates=" + candidates.Count);
+                return false;
+            }
+
+            UnityEngine.Vector3 center = UnityEngine.Vector3.zero;
+            for (int i = 0; i < candidates.Count; i++) center += candidates[i].Position;
+            center /= candidates.Count;
+            List<WorldEntityPosition> selected = new List<WorldEntityPosition>();
+            WorldEntityPosition first = candidates[0];
+            float bestFromCenter = -1f;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                float distance = (candidates[i].Position - center).sqrMagnitude;
+                if (distance > bestFromCenter)
+                {
+                    bestFromCenter = distance;
+                    first = candidates[i];
+                }
+            }
+            selected.Add(first);
+            while (selected.Count < 4)
+            {
+                WorldEntityPosition choice = null;
+                float bestMinimum = -1f;
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    WorldEntityPosition candidate = candidates[i];
+                    if (selected.Contains(candidate)) continue;
+                    float minimum = float.MaxValue;
+                    for (int s = 0; s < selected.Count; s++)
+                    {
+                        float distance = UnityEngine.Vector3.Distance(
+                            candidate.Position, selected[s].Position);
+                        if (distance < minimum) minimum = distance;
+                    }
+                    if (minimum > bestMinimum)
+                    {
+                        bestMinimum = minimum;
+                        choice = candidate;
+                    }
+                }
+                if (choice == null || bestMinimum < 40f)
+                {
+                    Fail("成熟存档不足四个相距 40m 以上的容器聚簇，best="
+                        + bestMinimum.ToString("F1", CultureInfo.InvariantCulture));
+                    return false;
+                }
+                selected.Add(choice);
+            }
+
+            StringBuilder plan = new StringBuilder();
+            plan.Append("1\n");
+            for (int i = 0; i < selected.Count; i++)
+            {
+                WorldEntityPosition target = selected[i];
+                plan.Append(i).Append('\t').Append(SpatialRoles[i]).Append('\t')
+                    .Append(target.Uid).Append('\t')
+                    .Append(target.Position.x.ToString("R", CultureInfo.InvariantCulture)).Append('\t')
+                    .Append(target.Position.y.ToString("R", CultureInfo.InvariantCulture)).Append('\t')
+                    .Append(target.Position.z.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+            }
+            WriteAtomic(SpatialPlanPath, plan.ToString());
+            Plugin.Log.LogInfo("BZM-E2E 已生成四区域计划: " + SpatialPlanPath);
+            return true;
+        }
+
+        private bool ReadSpatialPlan()
+        {
+            if (_spatialTargets.Count == 4) return true;
+            try
+            {
+                string[] lines = File.ReadAllLines(SpatialPlanPath);
+                if (lines.Length < 5 || lines[0] != "1") return false;
+                for (int i = 1; i < 5; i++)
+                {
+                    string[] parts = lines[i].Split('\t');
+                    if (parts.Length != 6) return false;
+                    float x, y, z;
+                    if (!float.TryParse(parts[3], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out x)
+                        || !float.TryParse(parts[4], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out y)
+                        || !float.TryParse(parts[5], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out z)) return false;
+                    _spatialTargets.Add(new SpatialTarget
+                    {
+                        Index = int.Parse(parts[0], CultureInfo.InvariantCulture),
+                        Role = parts[1], Uid = parts[2],
+                        Position = new UnityEngine.Vector3(x, y, z),
+                    });
+                }
+                _spatialTargets.Sort(delegate(SpatialTarget a, SpatialTarget b)
+                {
+                    return a.Index.CompareTo(b.Index);
+                });
+                return _spatialTargets.Count == 4;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM-E2E 读取区域计划失败: " + e.Message);
+                return false;
+            }
+        }
+
+        private bool TeleportToSpatialTarget(int index)
+        {
+            if (index < 0 || index >= _spatialTargets.Count)
+            {
+                Fail("无效的分散区域索引 " + index);
+                return false;
+            }
+            SpatialTarget target = _spatialTargets[index];
+            bool ok = _plugin.TeleportLocalPlayerForTest(
+                target.Position + new UnityEngine.Vector3(0f, 2f, 0f));
+            if (!ok) Fail("游戏尚未允许传送到分散区域");
+            return ok;
+        }
+
+        private bool VerifyActionInCurrentContainers(string role)
+        {
+            string raw = ReadTextIfExists(SpatialActionPath(role)).Trim();
+            string[] action = raw.Split(',');
+            if (action.Length < 3) return false;
+            string itemUid = action[0], destinationUid = action[2];
+            List<SyncContainerSnapshot> loaded = _containers.CaptureDebugState();
+            for (int i = 0; i < loaded.Count; i++)
+            {
+                if (loaded[i].ContainerUid != destinationUid) continue;
+                for (int j = 0; j < loaded[i].Items.Count; j++)
+                    if (loaded[i].Items[j].ItemUid == itemUid) return true;
+            }
+            return false;
+        }
+
+        private static bool IsFinite(UnityEngine.Vector3 value)
+        {
+            return !float.IsNaN(value.x) && !float.IsInfinity(value.x)
+                && !float.IsNaN(value.y) && !float.IsInfinity(value.y)
+                && !float.IsNaN(value.z) && !float.IsInfinity(value.z);
         }
 
         private void TickAction()
@@ -402,7 +720,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-newgame"
                     || _scenario == "persistent-handoff"
                     || _scenario == "persistent-conflict"
-                    || _scenario == "persistent-p1";
+                    || _scenario == "persistent-p1"
+                    || _scenario == "persistent-spatial";
             }
         }
 
@@ -429,6 +748,31 @@ namespace BelowZeroMultiplayer.WorldState
             json.Append("  \"player_id\": ").Append(_plugin.NetworkPlayerId).Append(",\n");
             json.Append("  \"action\": ").Append(Quote(_action)).Append(",\n");
             json.Append("  \"action_result\": ").Append(Quote(_actionResult)).Append(",\n");
+            json.Append("  \"container_mutation_messages\": ")
+                .Append(_containers.ReceivedMutationCountForTest).Append(",\n");
+            json.Append("  \"spatial_isolation_messages\": ")
+                .Append(_spatialIsolationMessages).Append(",\n");
+            json.Append("  \"spatial_cross_region_checked\": ")
+                .Append(_spatialCrossRegionChecked ? "true" : "false").Append(",\n");
+            json.Append("  \"spatial_targets\": [");
+            for (int i = 0; i < _spatialTargets.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                SpatialTarget target = _spatialTargets[i];
+                json.Append("\n    {\"index\":").Append(target.Index)
+                    .Append(",\"role\":").Append(Quote(target.Role))
+                    .Append(",\"uid\":").Append(Quote(target.Uid))
+                    .Append(",\"position\":");
+                AppendVector(json, target.Position);
+                json.Append('}');
+            }
+            json.Append("\n  ],\n  \"spatial_checks\": [");
+            for (int i = 0; i < _spatialChecks.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                json.Append(Quote(_spatialChecks[i]));
+            }
+            json.Append("],\n");
             json.Append("  \"lease_denials\": ").Append(_plugin.LeaseDenialCountForTest).Append(",\n");
             json.Append("  \"identity\": ")
                 .Append(Quote(_plugin.NetworkPlayerIdentity)).Append(",\n");

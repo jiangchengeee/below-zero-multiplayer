@@ -19,6 +19,12 @@ namespace BelowZeroMultiplayer.WorldState
             new Dictionary<Type, List<ReflectedValue>>();
         private readonly Dictionary<string, DesiredState> _desired =
             new Dictionary<string, DesiredState>(StringComparer.Ordinal);
+        private readonly Dictionary<string, float> _suppressComputedEcho =
+            new Dictionary<string, float>(StringComparer.Ordinal);
+        private readonly Dictionary<Pickupable, float> _computedEchoObjects =
+            new Dictionary<Pickupable, float>();
+        private readonly Dictionary<string, DetachedItem> _detachedItems =
+            new Dictionary<string, DetachedItem>(StringComparer.Ordinal);
         private readonly HashSet<string> _spawning =
             new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _warnedItemUid =
@@ -34,12 +40,62 @@ namespace BelowZeroMultiplayer.WorldState
 
         public bool IsApplying { get { return _applying > 0; } }
 
+        internal bool HasPendingRestoreWork
+        {
+            get { return _spawning.Count > 0 || _detachedItems.Count > 0; }
+        }
+
+        internal bool ShouldSuppressComputedEcho(
+            string containerUid, string itemUid, Pickupable item, bool added)
+        {
+            if (IsApplying) return true;
+            float objectExpiresAt;
+            if (item != null
+                && _computedEchoObjects.TryGetValue(item, out objectExpiresAt)
+                && UnityEngine.Time.unscaledTime <= objectExpiresAt) return true;
+            string key = (added ? "add|" : "remove|")
+                + (containerUid ?? "") + "|" + (itemUid ?? "");
+            float expiresAt;
+            if (!_suppressComputedEcho.TryGetValue(key, out expiresAt)) return false;
+            if (UnityEngine.Time.unscaledTime <= expiresAt) return true;
+            _suppressComputedEcho.Remove(key);
+            return false;
+        }
+
         public void ResetSession()
         {
             _desired.Clear();
+            _suppressComputedEcho.Clear();
+            _computedEchoObjects.Clear();
+            _detachedItems.Clear();
             _spawning.Clear();
             _warnedItemUid.Clear();
             _reconstructed.Clear();
+        }
+
+        internal void FlushDetachedOrphans()
+        {
+            if (_detachedItems.Count == 0) return;
+            List<string> expired = null;
+            float now = UnityEngine.Time.unscaledTime;
+            foreach (KeyValuePair<string, DetachedItem> pair in _detachedItems)
+            {
+                if (pair.Value.ExpiresAt > now) continue;
+                if (expired == null) expired = new List<string>();
+                expired.Add(pair.Key);
+            }
+            if (expired == null) return;
+            for (int i = 0; i < expired.Count; i++)
+            {
+                DetachedItem item = _detachedItems[expired[i]];
+                _detachedItems.Remove(expired[i]);
+                if (item.Pickupable == null) continue;
+                _computedEchoObjects[item.Pickupable] = now + 5f;
+                RunApplying(delegate
+                {
+                    UnityEngine.Object.Destroy(item.Pickupable.gameObject);
+                });
+            }
         }
 
         public List<SyncContainerSnapshot> CaptureLoadedContainers()
@@ -127,6 +183,15 @@ namespace BelowZeroMultiplayer.WorldState
                 state.Items[item.ItemUid] = item.Clone();
             }
             _desired[containerUid] = state;
+            // This short key guard covers synchronous/next-frame reconciliation.
+            // Async prefab reconstruction has a separate object-identity guard,
+            // so ordinary player actions are not blocked for several seconds.
+            float expiresAt = UnityEngine.Time.unscaledTime + 0.75f;
+            foreach (string itemUid in state.Items.Keys)
+            {
+                _suppressComputedEcho["add|" + containerUid + "|" + itemUid] = expiresAt;
+                _suppressComputedEcho["remove|" + containerUid + "|" + itemUid] = expiresAt;
+            }
 
             ContainerTarget target = ResolveContainer(containerUid);
             if (target == null)
@@ -169,6 +234,98 @@ namespace BelowZeroMultiplayer.WorldState
                 }
             }
             return "";
+        }
+
+        internal string MoveNearestAvailableItem(float radius)
+        {
+            UnityEngine.Vector3 playerPosition;
+            if (!_plugin.TryGetLocalPlayerPositionForTest(out playerPosition))
+                return "";
+            float radiusSquared = radius * radius;
+            List<ContainerTarget> targets = FindLoadedSharedTargets();
+            targets.Sort(delegate(ContainerTarget a, ContainerTarget b)
+            {
+                int count = CountItems(a).CompareTo(CountItems(b));
+                if (count != 0) return count;
+                if (a.Owner == null) return 1;
+                if (b.Owner == null) return -1;
+                float da = (a.Owner.position - playerPosition).sqrMagnitude;
+                float db = (b.Owner.position - playerPosition).sqrMagnitude;
+                int distance = da.CompareTo(db);
+                return distance != 0 ? distance : string.CompareOrdinal(a.Uid, b.Uid);
+            });
+            for (int sourceIndex = 0; sourceIndex < targets.Count; sourceIndex++)
+            {
+                ContainerTarget source = targets[sourceIndex];
+                if (source.Owner == null || source.Items == null
+                    || !source.Owner.gameObject.activeInHierarchy
+                    || (source.Owner.position - playerPosition).sqrMagnitude
+                        > radiusSquared) continue;
+                foreach (InventoryItem inventoryItem in source.Items)
+                {
+                    if (inventoryItem == null || inventoryItem.item == null) continue;
+                    Pickupable pickupable = inventoryItem.item;
+                    string itemUid = ItemUid(pickupable);
+                    if (string.IsNullOrEmpty(itemUid)) continue;
+                    int techType = (int)pickupable.GetTechType();
+                    for (int destinationIndex = 0; destinationIndex < targets.Count;
+                        destinationIndex++)
+                    {
+                        ContainerTarget destination = targets[destinationIndex];
+                        if (destination.Owner == null || destination.Items == null
+                            || destination.Uid == source.Uid
+                            || !destination.Owner.gameObject.activeInHierarchy
+                            || (destination.Owner.position - playerPosition).sqrMagnitude
+                                > radiusSquared
+                            || !destination.Items.HasRoomFor(pickupable)) continue;
+                        // Prefer the larger nearby storage as the destination.
+                        // The server reducer accepts any item list, but Unity's
+                        // real container capacity still constrains what a
+                        // restored client can display.
+                        for (int otherIndex = destinationIndex + 1;
+                            otherIndex < targets.Count; otherIndex++)
+                        {
+                            ContainerTarget other = targets[otherIndex];
+                            if (other.Owner == null || other.Items == null
+                                || other.Uid == source.Uid
+                                || !other.Owner.gameObject.activeInHierarchy
+                                || (other.Owner.position - playerPosition).sqrMagnitude
+                                    > radiusSquared
+                                || !other.Items.HasRoomFor(pickupable)) continue;
+                            if (CountItems(other) > CountItems(destination)
+                                && (other.Owner.position - playerPosition).sqrMagnitude
+                                    <= radiusSquared)
+                                destination = other;
+                        }
+                        // This test action is followed by explicit source/take
+                        // and destination/move messages. Unity can still emit
+                        // a delayed remove for the moved object after its own
+                        // echo is applied; suppress that computed callback.
+                        _computedEchoObjects[pickupable] =
+                            UnityEngine.Time.unscaledTime + 15f;
+                        RunApplying(delegate
+                        {
+                            source.Items.RemoveItem(pickupable, false);
+                            destination.Items.UnsafeAdd(new InventoryItem(pickupable));
+                        });
+                        return itemUid + "," + source.Uid + "," + destination.Uid
+                            + "," + techType.ToString(CultureInfo.InvariantCulture)
+                            + "," + destination.Owner.position.x.ToString("R", CultureInfo.InvariantCulture)
+                            + "," + destination.Owner.position.y.ToString("R", CultureInfo.InvariantCulture)
+                            + "," + destination.Owner.position.z.ToString("R", CultureInfo.InvariantCulture);
+                    }
+                }
+            }
+            return "";
+        }
+
+        private static int CountItems(ContainerTarget target)
+        {
+            if (target == null || target.Items == null) return 0;
+            int count = 0;
+            foreach (InventoryItem item in target.Items)
+                if (item != null && item.item != null) count++;
+            return count;
         }
 
         private List<SyncContainerItem> ReadItems(ContainerTarget target)
@@ -241,17 +398,17 @@ namespace BelowZeroMultiplayer.WorldState
                         if (_reconstructed.Contains(existing)
                             && !_reconstructed.Contains(pickupable))
                         {
-                            container.RemoveItem(existing, true);
+                            DetachWithoutDestroy(container, existing);
                             DiscardReconstructed(existing);
                             kept[uid] = pickupable;
                             continue;
                         }
-                        container.RemoveItem(pickupable, true);
+                        DetachWithoutDestroy(container, pickupable);
                         DiscardReconstructed(pickupable);
                     }
                     else
                     {
-                        container.RemoveItem(pickupable, true);
+                        DetachWithoutDestroy(container, pickupable);
                     }
                 }
             });
@@ -305,6 +462,9 @@ namespace BelowZeroMultiplayer.WorldState
         {
             if (container.Contains(pickupable)) return;
             string uid = ItemUid(pickupable);
+            if (!string.IsNullOrEmpty(uid)) _detachedItems.Remove(uid);
+            _computedEchoObjects[pickupable] =
+                UnityEngine.Time.unscaledTime + 15f;
             Pickupable sameUid = FindInItemsContainer(container, uid);
             if (sameUid != null)
             {
@@ -314,7 +474,7 @@ namespace BelowZeroMultiplayer.WorldState
                 if (sameUid == pickupable) return;
                 if (_reconstructed.Contains(sameUid) && !_reconstructed.Contains(pickupable))
                 {
-                    RunApplying(delegate { container.RemoveItem(sameUid, true); });
+                    RunApplying(delegate { DetachWithoutDestroy(container, sameUid); });
                     DiscardReconstructed(sameUid);
                 }
                 else
@@ -410,6 +570,8 @@ namespace BelowZeroMultiplayer.WorldState
                     yield break;
                 }
                 _reconstructed.Add(pickupable);
+                _computedEchoObjects[pickupable] =
+                    UnityEngine.Time.unscaledTime + 15f;
 
                 UniqueIdentifier ui = go.GetComponent<UniqueIdentifier>();
                 if (ui == null) ui = go.GetComponentInChildren<UniqueIdentifier>(true);
@@ -600,8 +762,26 @@ namespace BelowZeroMultiplayer.WorldState
         private void DiscardReconstructed(Pickupable pickupable)
         {
             if (pickupable == null || !_reconstructed.Remove(pickupable)) return;
+            _computedEchoObjects[pickupable] =
+                UnityEngine.Time.unscaledTime + 5f;
             if (pickupable.gameObject != null)
                 UnityEngine.Object.Destroy(pickupable.gameObject);
+        }
+
+        private void DetachWithoutDestroy(
+            ItemsContainer container, Pickupable pickupable)
+        {
+            if (container == null || pickupable == null) return;
+            string uid = ItemUid(pickupable);
+            container.RemoveItem(pickupable, false);
+            if (!string.IsNullOrEmpty(uid))
+            {
+                _detachedItems[uid] = new DetachedItem
+                {
+                    Pickupable = pickupable,
+                    ExpiresAt = UnityEngine.Time.unscaledTime + 2f,
+                };
+            }
         }
 
         private static Pickupable FindInItemsContainer(ItemsContainer container, string itemUid)
@@ -651,6 +831,12 @@ namespace BelowZeroMultiplayer.WorldState
                 new Dictionary<string, SyncContainerItem>(StringComparer.Ordinal);
 
             public DesiredState(long version) { Version = version; }
+        }
+
+        private sealed class DetachedItem
+        {
+            public Pickupable Pickupable;
+            public float ExpiresAt;
         }
 
         private sealed class ContainerTarget

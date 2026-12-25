@@ -69,6 +69,13 @@ namespace BelowZeroMultiplayer
             return true;
         }
 
+        internal bool TeleportLocalPlayerForTest(Vector3 position)
+        {
+            if (Player.main == null) return false;
+            Player.main.SetPosition(position, Player.main.transform.rotation);
+            return true;
+        }
+
         internal bool IsPersistentWorldSession
         {
             get { return _ui != null && _ui.IsInWorldSession; }
@@ -177,10 +184,25 @@ namespace BelowZeroMultiplayer
         {
             get
             {
+                if (_disableWorldSnapshotsForTest) return false;
+                if (IsPersistentWorldSession
+                    && (!_worldRestoreReady
+                        || UnityEngine.Time.unscaledTime - _worldRestoreLoadedAt < 3f
+                        || (_containerReplication != null
+                            && _containerReplication.HasPendingRestoreWork)))
+                    return false;
                 return CanSendWorldState
                     && ((_ui.InRoom && _ui.RoomHostId != 0 && _ui.RoomHostId == _net.PlayerId)
                         || _ui.IsWorldCoordinator(_net.PlayerId));
             }
+        }
+
+        private bool _disableWorldSnapshotsForTest;
+        private float _worldRestoreLoadedAt;
+
+        internal void DisableWorldSnapshotsForTest()
+        {
+            _disableWorldSnapshotsForTest = true;
         }
 
         internal void SendWorldState(string type, params string[] args)

@@ -70,6 +70,13 @@ ls -lt docs/acceptance/p1-stress-*.json
 ```
 脚本真实运行 host/guest/member2/member3，覆盖 member3 同 identity 重连、host 协调者交接、Go SIGKILL、reopen；停止后自动恢复插件。真实数据必须提交到 `docs/acceptance/`。
 
+四玩家物理分散区域真实验收（约10–12分钟，串行加载避免 Mono 原生崩溃）：
+```bash
+python3 tools/run_p1_spatial_e2e.py --timeout 900 --settle 5
+python3 server/world_spatial_e2e.py
+```
+脚本传送到四组成熟存档容器区，逐项验证 checkpoint、跨区恢复、Go 重启和 reopen 四区；结果写 `docs/acceptance/p1-spatial-*.json`。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

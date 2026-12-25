@@ -1,0 +1,273 @@
+{
+  "test": "p1-four-unity-physical-regions",
+  "scenario": "persistent-spatial",
+  "ok": false,
+  "metrics": {
+    "samples": 739,
+    "duration_seconds": 384.604,
+    "rss_mb_avg": 16.09,
+    "rss_mb_max": 54.08,
+    "cpu_percent_avg": 2.29,
+    "cpu_percent_max": 23.0,
+    "revision_max": 437,
+    "checkpoint_max": 437,
+    "world_bytes_max": 10284508,
+    "journal_bytes_max": 428614,
+    "checkpoint_bytes_max": 425294
+  },
+  "reports": {
+    "host": {
+      "ok": true,
+      "error": "",
+      "role": "host",
+      "world_id": "world_b3e59cf58e161f38",
+      "player_id": 1,
+      "action_result": "9ab9e808-be5d-4c26-84d8-c1444c2c0b77,9c717963-435f-43cc-9bc7-9a0330b19f54,f9e51a67-7da1-4f6a-b5bd-edf0784d3522,343.2834,-233.91568,-1016.80182",
+      "container_mutation_messages": 11,
+      "spatial_isolation_messages": 9,
+      "spatial_cross_region_checked": true,
+      "spatial_targets": [
+        {
+          "index": 0,
+          "role": "host",
+          "uid": "9c717963-435f-43cc-9bc7-9a0330b19f54",
+          "position": [
+            346.751556,
+            -235.379456,
+            -1018.19934
+          ]
+        },
+        {
+          "index": 1,
+          "role": "guest",
+          "uid": "6b0e43cd-f316-43bd-8ac9-642140f5e106",
+          "position": [
+            -176.310638,
+            -5.98273754,
+            -488.8942
+          ]
+        },
+        {
+          "index": 2,
+          "role": "member2",
+          "uid": "aef84ab5-2765-4cf7-a611-5c45c5470cfc",
+          "position": [
+            -73.26478,
+            -9.061193,
+            -560.3533
+          ]
+        },
+        {
+          "index": 3,
+          "role": "member3",
+          "uid": "343bb3f3-0dee-402c-ab96-48bd255d8974",
+          "position": [
+            -113.914894,
+            -21.5852013,
+            -531.911
+          ]
+        }
+      ],
+      "spatial_checks": [
+        "entered guest region and received materialized item"
+      ],
+      "player_position": [
+        -176.310638,
+        -2.74802136,
+        -488.8942
+      ],
+      "lease_denials": 0
+    },
+    "guest": {
+      "ok": true,
+      "error": "",
+      "role": "guest",
+      "world_id": "world_b3e59cf58e161f38",
+      "player_id": 2,
+      "action_result": "8360d4c4-7f41-44fa-b029-209c6186184e,ca239aa7-b2f5-4497-8d93-f19383653b52,37684bdf-58b1-4362-afdb-62593c50977a,-171.967133,-5.859505,-486.44043",
+      "container_mutation_messages": 11,
+      "spatial_isolation_messages": 9,
+      "spatial_cross_region_checked": true,
+      "spatial_targets": [
+        {
+          "index": 0,
+          "role": "host",
+          "uid": "9c717963-435f-43cc-9bc7-9a0330b19f54",
+          "position": [
+            346.751556,
+            -235.379456,
+            -1018.19934
+          ]
+        },
+        {
+          "index": 1,
+          "role": "guest",
+          "uid": "6b0e43cd-f316-43bd-8ac9-642140f5e106",
+          "position": [
+            -176.310638,
+            -5.98273754,
+            -488.8942
+          ]
+        },
+        {
+          "index": 2,
+          "role": "member2",
+          "uid": "aef84ab5-2765-4cf7-a611-5c45c5470cfc",
+          "position": [
+            -73.26478,
+            -9.061193,
+            -560.3533
+          ]
+        },
+        {
+          "index": 3,
+          "role": "member3",
+          "uid": "343bb3f3-0dee-402c-ab96-48bd255d8974",
+          "position": [
+            -113.914894,
+            -21.5852013,
+            -531.911
+          ]
+        }
+      ],
+      "spatial_checks": [
+        "entered member2 region and received materialized item"
+      ],
+      "player_position": [
+        -73.9279861,
+        -9.027131,
+        -559.7072
+      ],
+      "lease_denials": 0
+    },
+    "member2": {
+      "ok": true,
+      "error": "",
+      "role": "member2",
+      "world_id": "world_b3e59cf58e161f38",
+      "player_id": 3,
+      "action_result": "a06a3ac2-7a74-4552-ae1f-e3babea34684,aef84ab5-2765-4cf7-a611-5c45c5470cfc,c469d2dd-42aa-48e2-9bea-5b24ef0ce6a5,-75.91235,-8.972011,-563.0715",
+      "container_mutation_messages": 9,
+      "spatial_isolation_messages": 9,
+      "spatial_cross_region_checked": true,
+      "spatial_targets": [
+        {
+          "index": 0,
+          "role": "host",
+          "uid": "9c717963-435f-43cc-9bc7-9a0330b19f54",
+          "position": [
+            346.751556,
+            -235.379456,
+            -1018.19934
+          ]
+        },
+        {
+          "index": 1,
+          "role": "guest",
+          "uid": "6b0e43cd-f316-43bd-8ac9-642140f5e106",
+          "position": [
+            -176.310638,
+            -5.98273754,
+            -488.8942
+          ]
+        },
+        {
+          "index": 2,
+          "role": "member2",
+          "uid": "aef84ab5-2765-4cf7-a611-5c45c5470cfc",
+          "position": [
+            -73.26478,
+            -9.061193,
+            -560.3533
+          ]
+        },
+        {
+          "index": 3,
+          "role": "member3",
+          "uid": "343bb3f3-0dee-402c-ab96-48bd255d8974",
+          "position": [
+            -113.914894,
+            -21.5852013,
+            -531.911
+          ]
+        }
+      ],
+      "spatial_checks": [
+        "entered member3 region and received materialized item"
+      ],
+      "player_position": [
+        -113.962112,
+        -19.4052029,
+        -531.841
+      ],
+      "lease_denials": 0
+    },
+    "member3": {
+      "ok": false,
+      "error": "进入 host 区域后未恢复对方 mutation",
+      "role": "member3",
+      "world_id": "world_b3e59cf58e161f38",
+      "player_id": 4,
+      "action_result": "3e08cf10-4355-4790-ab32-93bba2fb5772,343bb3f3-0dee-402c-ab96-48bd255d8974,38eeb475-d16b-4e78-a8ce-a40c39ae4ef8,-114.814217,-20.1579285,-536.0558",
+      "container_mutation_messages": 9,
+      "spatial_isolation_messages": 9,
+      "spatial_cross_region_checked": false,
+      "spatial_targets": [
+        {
+          "index": 0,
+          "role": "host",
+          "uid": "9c717963-435f-43cc-9bc7-9a0330b19f54",
+          "position": [
+            346.751556,
+            -235.379456,
+            -1018.19934
+          ]
+        },
+        {
+          "index": 1,
+          "role": "guest",
+          "uid": "6b0e43cd-f316-43bd-8ac9-642140f5e106",
+          "position": [
+            -176.310638,
+            -5.98273754,
+            -488.8942
+          ]
+        },
+        {
+          "index": 2,
+          "role": "member2",
+          "uid": "aef84ab5-2765-4cf7-a611-5c45c5470cfc",
+          "position": [
+            -73.26478,
+            -9.061193,
+            -560.3533
+          ]
+        },
+        {
+          "index": 3,
+          "role": "member3",
+          "uid": "343bb3f3-0dee-402c-ab96-48bd255d8974",
+          "position": [
+            -113.914894,
+            -21.5852013,
+            -531.911
+          ]
+        }
+      ],
+      "spatial_checks": [],
+      "player_position": [
+        347.396362,
+        -233.799454,
+        -1017.36853
+      ],
+      "lease_denials": 0
+    }
+  },
+  "errors": [
+    "member3 driver 失败: 进入 host 区域后未恢复对方 mutation",
+    "member3 没有验证跨区域 materialized 恢复"
+  ],
+  "duration_seconds": 387.13,
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "work_dir": "/var/folders/9g/8c2c_wk52jx7ck9db9rwz3xw0000gn/T/bzm-p1-spatial-kwxc9guq"
+}

@@ -206,3 +206,7 @@
 | D-41 | worlddelta 文件系统边界；ENOSPC/EIO/EACCES 注入不污染 handler | ✅ |
 | D-42 | creator/admin/readonly/blocked 持久角色；只读统一拒绝；踢出阻止重入 | ✅ |
 | D-43 | 砍掉联机 World 到本地单机存档的导出/分叉；服务器 World 唯一权威 | ✅ |
+| R-46 | 恢复完成 + pending 清空 + 稳定3秒后才允许全量 baseline | ✅ |
+| P-93 | restore 未稳先发全量快照覆盖服务器 Delta → 收紧 publish 许可 | ✅ 已修 |
+| P-94 | RemoveItem bool 语义制造 computed TAKE/双发 → orphan + 显式测试 mutation | ✅ 已修 |
+| D-44 | baseline 只作恢复后收敛；协议测隔离、Unity 记真实 active fanout | ✅ |

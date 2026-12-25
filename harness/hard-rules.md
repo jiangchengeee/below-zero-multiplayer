@@ -165,3 +165,6 @@ fire/creature/baseruntime/vehicle/worlditem 走 `ENTITY_FIELDS/REMOVE`；死亡�
 host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；否则先完成者报告与后到者基线不是同一时间点（P-90）。
 容器和 base cell 精确比较；电池必须比较 owner/index/battery UID/TechType 拓扑，charge 允许自然充放电 drift 并写入记录。
 每次 P1 验收必须真实覆盖同 identity 重连、协调者交接、Go `SIGKILL`、reopen，并保存 RSS/CPU/revision/磁盘/lease/state failure 数据到 `docs/acceptance/`。
+
+**R-46 持久 World 恢复后不得立即发布全量 baseline。**
+协调者只有在本进程 `worldRestoreReady`、容器 pending 重建清空、稳定至少 3 秒后才能发 `CONT_SYNC/ENERGY_SYNC`；恢复 Delta 未稳定前捕获的是 base-save 旧状态，会覆盖服务器 materialized authority（P-93）。

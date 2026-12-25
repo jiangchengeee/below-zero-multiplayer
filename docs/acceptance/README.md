@@ -190,3 +190,62 @@ python3 server/world_members_e2e.py
 - 只有创建者可以解除限制；解除后恢复普通成员资格，原只读/管理员角色不会
   自动恢复；
 - 重启后创建者/管理员/只读角色仍持久存在，管理员仍可进入并合法修改世界。
+
+## P1 四 Unity 物理分散区域
+
+入口：
+
+```bash
+python3 tools/run_p1_spatial_e2e.py --timeout 900 --settle 5
+python3 server/world_spatial_e2e.py
+```
+
+最终真实数据：
+
+- [p1-spatial-passed-20261225T094638Z.json](p1-spatial-passed-20261225T094638Z.json)
+- [p1-spatial-protocol-20261225T094703Z.json](p1-spatial-protocol-20261225T094703Z.json)
+
+真实 Unity 场景把四个客户端分别传送到成熟存档中的四组实际容器区域。四端
+各自移动一件真实物品，服务端 checkpoint 逐项确认 4 个目标容器都包含对应
+物品；四个客户端随后进入下一角色区域，四组跨区 materialized 验证全部通过。
+退出四端并重启 Go 后，一个新 Unity 依次进入 host/guest/member2/member3
+四个区域，四次恢复全部通过。
+
+| 指标 | 真实值 |
+|---|---:|
+| 总耗时 | 728.13 s |
+| server 采样 | 1,155 samples / 603.338 s |
+| Go RSS 平均 / 峰值 | 15.03 / 52.67 MiB |
+| Go CPU 平均 / 峰值 | 1.75% / 10.3% |
+| revision / checkpoint | 684 / 684 |
+| world-root 峰值 | 10,423,049 B |
+| journal / checkpoint 峰值 | 488,797 / 441,090 B |
+| state write failure / panic | 0 / 0 |
+
+另一条纯协议空间路由测试让四端各自只上报本区域 `ENTITY_LOADED` 容器集合。
+四端均得到 `own_moves=1, foreign_moves=0`，验证显式激活集合确实阻止无关
+区域 live mutation。真实 Unity 中所有对象可能仍在 active set 内，因此四
+Unity 测试记录实际 fanout，不强行把“全部 active”误判成路由失败。
+
+P1 完成部署：
+
+- 云端备份：`/opt/bzm/backups/20261225-094722-p1-complete`，含旧 binary、
+  systemd unit 和完整 world-root tar；
+- 云端 Linux binary：`93c12f7d69b8a4e095b21c94f46832254af64b5bb423fe4c5ba106a4fba47b43`；
+- systemd active，TCP 与 UDP/KCP 同时监听 7888；
+- 公网真实 TCP 冒烟：创建 World、上传 base、加入、只读 lease `read_only`
+  拒绝、协调者冻结均通过；
+- 公网真实 Unity 双客户端 KCP 存档快照通过；
+- 本机插件 DLL：`9255399ca767f5c9f296dea2ddd2ae09e3aee45b02b47b5822e3c0ea74b619b5`。
+
+开发过程保留 18 份 `p1-spatial-failed-*.json` 迭代记录，暴露并修复了：
+
+- 多个 Unity 同时加载时 Mono 原生崩溃 → guest、member2、member3 串行 ready；
+- 测试搬运用错 `RemoveItem` 布尔语义、显式/自动 mutation 双发 → 测试动作
+  在 `RunApplying` 中只改 Unity，统一显式排队 TAKE/MOVE；
+- Unity 延迟 remove 把已移动对象从目标容器回删 → 重建对象/desired-state
+  身份保护；
+- 协调者在异步 restore 未稳定时发布全量容器快照并覆盖 rev → 持久 Session
+  必须 restore ready、pending 重建清空且稳定 3 秒后才能发布 baseline；
+- 测试选中的小容器容量已满但服务端 reducer 不模拟容量 → 空间动作从少物品
+  容器移向同区域更大容器，并在 checkpoint 与服务端 materialized 层验证。

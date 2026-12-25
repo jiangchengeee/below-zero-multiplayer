@@ -15,6 +15,8 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly WorldLeaseReplication _leases;
         private readonly PluginWorldSyncLog _log;
         private float _spatialReportTimer;
+        private int _receivedMutationCount;
+        private float _lastSnapshotActivity;
 
         public ContainerReplication(Plugin plugin, WorldLeaseReplication leases)
         {
@@ -37,6 +39,8 @@ namespace BelowZeroMultiplayer.WorldState
 
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(container);
+            if (_world.ShouldSuppressComputedEcho(
+                    containerUid, itemUid, item.item, true)) return;
             if (_world.RequireIds(itemUid, containerUid, item.item, "add"))
             {
                 ReportContainerPosition(containerUid);
@@ -53,6 +57,8 @@ namespace BelowZeroMultiplayer.WorldState
 
             string itemUid = UnityContainerWorld.ItemUid(item.item);
             string containerUid = UnityContainerWorld.ContainerUid(container);
+            if (_world.ShouldSuppressComputedEcho(
+                    containerUid, itemUid, item.item, false)) return;
             if (_world.RequireIds(itemUid, containerUid, item.item, "remove"))
             {
                 ReportContainerPosition(containerUid);
@@ -122,11 +128,13 @@ namespace BelowZeroMultiplayer.WorldState
         {
             _core.ResetSession();
             _world.ResetSession();
+            _lastSnapshotActivity = -1f;
         }
 
         public void Update()
         {
             _core.Tick();
+            _world.FlushDetachedOrphans();
             _spatialReportTimer += UnityEngine.Time.unscaledDeltaTime;
             if (_spatialReportTimer < 5f) return;
             _spatialReportTimer = 0f;
@@ -138,8 +146,12 @@ namespace BelowZeroMultiplayer.WorldState
 
         public bool HandleNetworkMessage(NetMessage msg)
         {
+            if (msg.Type == "CONT_SYNC_BEGIN" || msg.Type == "CONT_SYNC"
+                || msg.Type == "CONT_SYNC_END")
+                _lastSnapshotActivity = UnityEngine.Time.unscaledTime;
             if (IsDelta(msg.Type))
             {
+                _receivedMutationCount++;
                 _log.Info("收到 " + msg.Type + " sender=" + msg.Arg(0)
                     + " item=" + msg.Arg(1) + " container=" + msg.Arg(2));
             }
@@ -164,6 +176,37 @@ namespace BelowZeroMultiplayer.WorldState
         internal string MoveFirstAvailableItemForTest()
         {
             return _world.MoveFirstAvailableItem();
+        }
+
+        internal string MoveNearestAvailableItemForTest(float radius)
+        {
+            string moved = _world.MoveNearestAvailableItem(radius);
+            string[] parts = moved.Split(',');
+            if (parts.Length < 4) return moved;
+            string itemUid = parts[0], sourceUid = parts[1], destinationUid = parts[2];
+            int techType;
+            if (!int.TryParse(parts[3], out techType)) return "";
+            _leases.QueueMutation("container:" + sourceUid, release =>
+                _core.NotifyTake(itemUid, sourceUid, release));
+            _leases.QueueMutation("container:" + destinationUid, release =>
+                _core.NotifyMove(itemUid, destinationUid, techType, release));
+            return itemUid + "," + sourceUid + "," + destinationUid
+                + "," + parts[4] + "," + parts[5] + "," + parts[6];
+        }
+
+        internal int ReceivedMutationCountForTest
+        {
+            get { return _receivedMutationCount; }
+        }
+
+        internal float LastSnapshotActivityForTest
+        {
+            get { return _lastSnapshotActivity; }
+        }
+
+        internal bool HasPendingRestoreWork
+        {
+            get { return _world.HasPendingRestoreWork; }
         }
 
         private void LogBeforeSend(string type, string[] args)

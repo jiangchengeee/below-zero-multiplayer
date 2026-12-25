@@ -559,3 +559,23 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 机器人统一申请/释放 `container:<uid>`；容器写失败日志补 actor。验收同时比较重启后的真实容器，不能只看“代理前后端行数”（commit `47b6bb2`）。
 - **依据**: `tools/run_p1_bot_stress.py:BotRuntime._mutate`；`server-go/internal/server/server.go` 容器失败日志。
 - **验证**: 同版本短跑和 180 秒正式长跑均确认 6,144 次 mutation，4 个 World 重启后 16 个物品各只存在一个副本。
+
+**P-93 reopen 协调者在 prefab 重建未完成时发布全量容器快照，用 base-save 旧状态覆盖服务器 Delta** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 持久 World 恢复 / 无全量快照边界
+- **症状**: 四端动作已写入 checkpoint；服务重启后单个新 Unity 进入 host 区域仍看不到迁移物品，最终 checkpoint 又回到旧物品列表。
+- **原因**: `WORLD_RESTORE_END` 只表示恢复消息已应用；容器 prefab 重建和延迟 remove 仍可能继续多帧。`TryAnnounceInWorld` 恢复后 0.25 秒请求全量 baseline，协调者捕获的是尚未稳定的本地状态。
+- **修法**: 持久 Session 只有 restore ready、`_spawning/_detachedItems` 清空并稳定 3 秒后 `CanAuthorWorldState` 才允许发布 snapshot；Core 的定时 publish 请求保留到条件满足。
+- **依据**: `Plugin.Storage.cs:CanAuthorWorldState`；`Plugin.cs:MarkWorldRestoreComplete`；`UnityContainerWorld.HasPendingRestoreWork`。
+- **验证**: `p1-spatial-passed-20261225T094638Z.json` 0 error；四端 checkpoint 正确，reopen 四次区域恢复全部通过。
+
+**P-94 Unity `RemoveItem(bool)` 同时影响通知/销毁，测试搬运直接调用会制造 computed TAKE 和本地对象丢失** — ✅ 测试/适配器修正
+
+- 日期: 2026-12-25
+- 模块: 容器镜像 / 测试驱动
+- **症状**: 四端本地搬运后 server MOVE 正确，但随后出现同 actor 对目标容器的 `CONT_TAKE`，或协调者全量快照缺少刚移动物品。
+- **原因**: `RemoveItem(true)` 与 `RemoveItem(false)` 在通知和 GameObject 销毁上的组合不等于“真实玩家移动”；测试驱动依赖该回调，自动事件与显式 mutation 还可能双发。
+- **修法**: 测试搬运在 `RunApplying` 内只迁移对象并显式排队 source TAKE / destination MOVE；远端 reconcile 先把对象摘除为 orphan，若目标 desired 接手则复用，否则延迟销毁；已重建/同步对象按实例和短 desired 窗口抑制 computed echo。
+- **依据**: `UnityContainerWorld.MoveNearestAvailableItem/DetachWithoutDestroy/InstallInItemsContainer`；`ContainerReplication.MoveNearestAvailableItemForTest`。
+- **验证**: 四 Unity checkpoint 四个目标容器均正确；协议级空间测试四端 `own=1/foreign=0`；reopen 四区全通过。

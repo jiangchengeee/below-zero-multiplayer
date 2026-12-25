@@ -1,0 +1,20 @@
+{
+  "test": "p1-four-unity-physical-regions",
+  "scenario": "persistent-spatial",
+  "ok": false,
+  "metrics": {
+    "samples": 1263,
+    "duration_seconds": 661.861,
+    "rss_mb_avg": 14.76,
+    "rss_mb_max": 44.56,
+    "cpu_percent_avg": 1.76,
+    "cpu_percent_max": 10.7,
+    "revision_max": 707,
+    "checkpoint_max": 707,
+    "world_bytes_max": 10649988,
+    "journal_bytes_max": 717174,
+    "checkpoint_bytes_max": 446271
+  },
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "work_dir": "/var/folders/9g/8c2c_wk52jx7ck9db9rwz3xw0000gn/T/bzm-p1-spatial-hbudzrdn"
+}
