@@ -165,6 +165,12 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 if (msg.Args.Length < 5) return true;
                 if (msg.IntArg(0) == _plugin.NetworkPlayerId) return true;
+                if (_plugin.IsWorldGameplayReady
+                    && IsImmediateMachineTransition(msg))
+                {
+                    ApplyIncoming(msg.Arg(1), msg.Arg(2), true, msg.Args, 3);
+                    return true;
+                }
                 DeferLive(msg);
                 return true;
             }
@@ -202,6 +208,15 @@ namespace BelowZeroMultiplayer.WorldState
                 return;
             }
             _deferredLive.Enqueue(msg);
+        }
+
+        private static bool IsImmediateMachineTransition(NetMessage msg)
+        {
+            if (msg.Arg(1) != "basemachine") return false;
+            for (int i = 3; i < msg.Args.Length; i += 2)
+                if (msg.Args[i] == "recipe" || msg.Args[i] == "in_progress")
+                    return true;
+            return false;
         }
 
         private void ApplyDeferredLive(NetMessage msg)

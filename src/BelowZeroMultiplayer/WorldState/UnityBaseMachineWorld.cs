@@ -213,10 +213,16 @@ namespace BelowZeroMultiplayer.WorldState
                     CultureInfo.InvariantCulture, out crafted);
             float remaining = Mathf.Max(0f, duration * (1f - Mathf.Clamp01(progress)));
             logic.craftingTechType = (TechType)recipe;
+            logic.linkedIndex = -1;
             logic.numCrafted = Mathf.Max(0, crafted);
-            logic.timeCraftingBegin = Time.time;
-            logic.timeCraftingEnd = Time.time + remaining;
-            if (CraftLastTime != null) CraftLastTime.SetValue(logic, (double)Time.time);
+            float worldTime = DayNightCycle.main != null
+                ? DayNightCycle.main.timePassedAsFloat : Time.time;
+            logic.timeCraftingBegin = worldTime;
+            logic.timeCraftingEnd = worldTime + remaining;
+            if (CraftLastTime != null)
+                CraftLastTime.SetValue(logic,
+                    DayNightCycle.main != null
+                        ? DayNightCycle.main.timePassed : (double)Time.time);
             if (NotifyProgress != null)
                 NotifyProgress.Invoke(logic, new object[] { Mathf.Clamp01(progress) });
             return true;
