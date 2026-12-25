@@ -64,7 +64,7 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         }
     }
 
-    [HarmonyPatch(typeof(FiltrationMachine), "Update")]
+    [HarmonyPatch(typeof(FiltrationMachine), "UpdateFiltering")]
     internal static class FiltrationMachineSimulationPatch
     {
         [HarmonyPrefix]

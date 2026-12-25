@@ -42,7 +42,7 @@ def parse_args() -> argparse.Namespace:
             "snapshot", "move", "battery", "runtime",
             "persistent-world", "persistent-newgame", "persistent-handoff",
             "persistent-conflict", "persistent-playerstate", "persistent-ai",
-            "persistent-seatruck", "persistent-machines",
+            "persistent-seatruck", "persistent-machines", "persistent-attack",
         ],
         default="snapshot",
     )
@@ -71,6 +71,8 @@ def parse_args() -> argparse.Namespace:
     # Internal launch flag only; the public two-client orchestrator always
     # launches guest. Dedicated single-host tools can construct their own args.
     args.single_client = False
+    if args.scenario == "persistent-attack":
+        args.after_action = max(args.after_action, 12.0)
     return args
 
 
@@ -163,7 +165,7 @@ def launch_game(
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
         "persistent-conflict", "persistent-playerstate", "persistent-ai",
-        "persistent-seatruck", "persistent-machines",
+        "persistent-seatruck", "persistent-machines", "persistent-attack",
     }
     if args.scenario == "persistent-newgame":
         action = "runtime" if role == "host" else "none"
@@ -184,6 +186,9 @@ def launch_game(
         else:
             action = "machinecraft" if role == "guest" else "none"
             action_actor = "guest"
+    elif args.scenario == "persistent-attack":
+        action = "attack"
+        action_actor = "both"
     else:
         action = (
             "move" if args.scenario in {"persistent-world", "persistent-handoff"}
@@ -693,7 +698,7 @@ def main() -> int:
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
         "persistent-conflict", "persistent-playerstate", "persistent-ai",
-        "persistent-seatruck", "persistent-machines",
+        "persistent-seatruck", "persistent-machines", "persistent-attack",
     }
     game_dir = Path(args.game_dir).expanduser()
     if plugin_processes_running() and not args.allow_running:

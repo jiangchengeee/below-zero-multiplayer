@@ -158,6 +158,11 @@ namespace BelowZeroMultiplayer.WorldState
         }
 
 #if BZM_E2E
+        internal bool IsLocalOwnerForTest(string entity)
+        {
+            return HasFreshLocalOwner(entity);
+        }
+
         public List<SimulationOwnershipSnapshot> CaptureDebug()
         {
             List<SimulationOwnershipSnapshot> result =

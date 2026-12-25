@@ -92,7 +92,7 @@ def source_guard_audit() -> dict[str, Any]:
     csproj = PLUGIN_PROJECT.read_text(encoding="utf-8")
     if (
         'Condition="\'$(BzmE2E)\' != \'true\'"' not in csproj
-        or "WorldState/Testing/WorldStateTestDriver.cs" not in csproj
+        or "WorldState/Testing/**/*.cs" not in csproj
         or "BZM_E2E" not in csproj
     ):
         violations.append({

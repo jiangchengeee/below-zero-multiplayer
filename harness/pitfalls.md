@@ -727,3 +727,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `BzmE2E` 独立构建属性；E2E 输出到 `bin/E2E` 并由所有 Unity 启动器统一调用。driver 文件生产不编译，其他测试覆盖/操作/计数/日志块用 `#if BZM_E2E`；Core override 同符号编译，普通插件链接源码时不含该分支。新增双 flavour 自动二进制/源码审计。
 - **依据**: `BelowZeroMultiplayer.csproj`；`tools/plugin_build.py`；`tools/audit_release_surface.py`；`WorldStateTestDriver.cs`；`Plugin.cs`/`Plugin.Storage.cs`。
 - **验证**: 两轮严格 Release 0/0；生产 DLL 557,056 B，11 类禁止测试 token 命中 0，E2E DLL 589,824 B 测试入口完整；数据见 `docs/acceptance/1.0-release-surface-20261225T140602Z.json`。
+
+**P-111 `FiltrationMachine.Update` 目标不存在，单个错误 Harmony attribute 让整个 PatchAll 失败且插件继续联网** — ✅ 已修，GAM-01 真实场景待完成
+
+- 日期: 2026-12-25
+- 模块: Harmony 注册 / 基地机器与生物模拟门控
+- **症状/风险**: 真实攻击 E2E 启动日志出现 `AccessTools.DeclaredMethod: Could not find method for type FiltrationMachine and name Update` 与 `BZM: Harmony 挂载失败`；游戏随后仍正常建房，测试若不查启动日志会误以为行为门控生效。程序集实际方法为 `UpdateFiltering`。
+- **修法**: 目标改为 `FiltrationMachine.UpdateFiltering`；GAM-01 E2E 必须确认 `BZM: Harmony Trigger 钩子已挂` 且无 `Patching exception`。
+- **依据**: `BaseMachineSimulationPatches.cs:FiltrationMachineSimulationPatch`；真实 `bepinex-host.log`。
+- **验证**: 修订后真实 host 日志确认挂载成功；攻击场景因 guest 加载慢在 ready 前主动中止，最终 GAM-01 伤害/声音数据尚未完成。

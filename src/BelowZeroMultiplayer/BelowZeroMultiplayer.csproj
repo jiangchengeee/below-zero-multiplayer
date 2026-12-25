@@ -21,7 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(BzmE2E)' != 'true'">
-    <Compile Remove="WorldState/Testing/WorldStateTestDriver.cs" />
+    <Compile Remove="WorldState/Testing/**/*.cs" />
   </ItemGroup>
 
   <ItemGroup>

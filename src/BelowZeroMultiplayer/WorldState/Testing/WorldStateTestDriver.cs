@@ -68,6 +68,11 @@ namespace BelowZeroMultiplayer.WorldState
         private int _spatialMutationBaseline;
         private int _spatialIsolationMessages = -1;
         private bool _spatialCrossRegionChecked;
+        private string _attackUid = "";
+        private string _attackOwnerRole = "";
+        private string _attackPrepare = "";
+        private string _attackBefore = "";
+        private double _attackWaitingSince;
 
         private sealed class SpatialTarget
         {
@@ -638,9 +643,16 @@ namespace BelowZeroMultiplayer.WorldState
                 if (Plugin.Clock.Elapsed.TotalSeconds < _conflictActionAt)
                     return;
             }
-            if (_action == "none" || _actionActor != _role)
+            if (_action == "none"
+                || (_actionActor != _role
+                    && !(_action == "attack" && _actionActor == "both")))
             {
                 Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "attack")
+            {
+                TickCreatureAttack();
                 return;
             }
             if (_action == "leasehold")
@@ -744,6 +756,50 @@ namespace BelowZeroMultiplayer.WorldState
             Fail("未知 BZM_E2E_ACTION: " + _action);
         }
 
+        private void TickCreatureAttack()
+        {
+            string planPath = Path.Combine(_directory, "attack-plan.txt");
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (!File.Exists(planPath))
+            {
+                if (_attackWaitingSince == 0.0) _attackWaitingSince = now;
+                bool host = _role == "host";
+                if (!host && now - _attackWaitingSince < 2.0) return;
+                string candidate = _plugin.PickCreatureAttackCandidateForTest();
+                if (string.IsNullOrEmpty(candidate))
+                {
+                    if (host) return;
+                    Fail("没有找到本客户端拥有的攻击性大型生物");
+                    return;
+                }
+                WriteAtomic(planPath, _role + "|" + candidate + "\n");
+                Plugin.Log.LogInfo("BZM-E2E 攻击测试计划 " + _role + ": " + candidate);
+                return;
+            }
+            string[] plan = ReadTextIfExists(planPath).Trim().Split('|');
+            if (plan.Length < 7)
+            {
+                Fail("攻击测试计划格式错误: " + ReadTextIfExists(planPath));
+                return;
+            }
+            _attackOwnerRole = plan[0];
+            _attackUid = plan[1];
+            bool force = _role == _attackOwnerRole;
+            _attackPrepare = _plugin.PrepareCreatureAttackForTest(
+                _attackUid, plan[4], plan[5], plan[6], force);
+            if (string.IsNullOrEmpty(_attackPrepare))
+            {
+                Fail("无法准备真实攻击链 owner=" + _attackOwnerRole);
+                return;
+            }
+            _attackBefore = _plugin.CaptureCreatureAttackForTest(_attackUid);
+            _actionResult = "owner=" + _attackOwnerRole + ";uid=" + _attackUid
+                + ";name=" + plan[2] + ";size=" + plan[3]
+                + ";prepare=" + _attackPrepare;
+            Plugin.Log.LogInfo("BZM-E2E 攻击测试开始 " + _actionResult);
+            Advance(Phase.AfterAction);
+        }
+
         private void Advance(Phase phase)
         {
             _phase = phase;
@@ -764,7 +820,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-playerstate"
                     || _scenario == "persistent-ai"
                     || _scenario == "persistent-seatruck"
-                    || _scenario == "persistent-machines";
+                    || _scenario == "persistent-machines"
+                    || _scenario == "persistent-attack";
             }
         }
 
@@ -797,6 +854,20 @@ namespace BelowZeroMultiplayer.WorldState
                 .Append(_spatialIsolationMessages).Append(",\n");
             json.Append("  \"spatial_cross_region_checked\": ")
                 .Append(_spatialCrossRegionChecked ? "true" : "false").Append(",\n");
+            if (_action == "attack")
+            {
+                json.Append("  \"attack_owner_role\": ")
+                    .Append(Quote(_attackOwnerRole)).Append(",\n");
+                json.Append("  \"attack_uid\": ")
+                    .Append(Quote(_attackUid)).Append(",\n");
+                json.Append("  \"attack_prepare\": ")
+                    .Append(Quote(_attackPrepare)).Append(",\n");
+                json.Append("  \"attack_before\": ")
+                    .Append(Quote(_attackBefore)).Append(",\n");
+                json.Append("  \"attack_after\": ")
+                    .Append(Quote(_plugin.CaptureCreatureAttackForTest(_attackUid)))
+                    .Append(",\n");
+            }
             json.Append("  \"spatial_targets\": [");
             for (int i = 0; i < _spatialTargets.Count; i++)
             {

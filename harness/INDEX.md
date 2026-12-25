@@ -252,3 +252,4 @@
 | R-58 | 测试驱动/覆盖编译期隔离；生产 Release 与 E2E flavour 分离 | ✅ |
 | P-110 | Release DLL 携带 driver、环境覆盖、文件日志和 ForTest 钩子 | ✅ 已修 |
 | D-58 | 生产/E2E 两套产物；E2E 才定义 BZM_E2E，生产不含测试能力 | ✅ |
+| P-111 | FiltrationMachine 错误 Harmony 目标让整个 PatchAll 失败；E2E 必须查挂载日志 | ✅ 已修 |

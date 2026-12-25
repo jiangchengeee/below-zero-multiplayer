@@ -372,6 +372,28 @@ namespace BelowZeroMultiplayer
             return _playerStateReplication != null
                 ? _playerStateReplication.DebugSetOxygen(fraction) : "";
         }
+
+        internal string PickCreatureAttackCandidateForTest()
+        {
+            return CreatureAttackTestHarness.PickOwnedCandidate(this);
+        }
+
+        internal string PrepareCreatureAttackForTest(
+            string uid, string x, string y, string z, bool force)
+        {
+            return CreatureAttackTestHarness.Prepare(uid, x, y, z, force);
+        }
+
+        internal string CaptureCreatureAttackForTest(string uid)
+        {
+            return CreatureAttackTestHarness.Capture(this, uid);
+        }
+
+        internal bool IsLocalSimulationOwnerForTest(string entity)
+        {
+            return _simulationOwnership != null
+                && _simulationOwnership.IsLocalOwnerForTest(entity);
+        }
 #endif
 
         internal static void OnWorldCoordinatorChanged(string worldId, int coordinatorPid)
