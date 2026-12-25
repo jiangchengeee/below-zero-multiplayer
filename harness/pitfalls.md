@@ -402,7 +402,7 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - 日期: 2026-12-24
 - 模块: 真实多客户端测试 / persistent identity
 - **症状/风险**: 两个本地 Unity 都读取同一 SteamID；协议 E2E 用不同开发 identity 时可以 handoff，但真实双开若直接杀 host，manager 会看到 from==to，不满足不同成员交接条件。
-- **修法**: 仅当 `BZM_E2E_ROLE` 存在时允许 `BZM_E2E_IDENTITY` 覆盖；host 注入 `steam:...342`，guest/reopen 注入 `steam:...343`。生产正常玩家仍只用真实 SteamID，不开放客户端任意身份。
+- **修法**: 仅当 `BZM_E2E_ROLE` 存在时允许 `BZM_E2E_IDENTITY` 覆盖；host 注入 `steam:...342`，guest/reopen 注入 `steam:...343`。这是测试隔离，不是生产防伪；无名玩家的生产身份由 D-35 的本机匿名 ID 提供。
 - **依据**: `Plugin.Awake` E2E identity override；`tools/run_container_e2e.py launch_game`。
 - **验证**: 服务端日志 `player=1 -> player=2, epoch=2`，guest 接管后真实发布 33/6 并完成搬运。
 
@@ -433,3 +433,32 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 新增 `Server.Shutdown()`：持 `dispatchMu` 设 `stopping`，拒绝新可靠/raw dispatch；遍历 active world，先 `SuspendIfActive`，再 finish checkpoint+manifest；main 监听 SIGINT/SIGTERM 后调用再退出。
 - **依据**: `server-go/internal/server/server_lifecycle.go`、`cmd/bzm-server/main.go`；`TestGracefulShutdownFreezesAndCheckpointsActiveWorld`。
 - **验证**: Go race/vet、Linux cross-build；停机后记录 OFFLINE、latest==checkpoint，迟到的 WORLD_SET 被忽略。
+
+**P-79 非 Steam 客户端把“等 SteamID”当成永久等待，`_playerIdentity` 可以一直为空** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 客户端身份选择 / 非 Steam 启动
+- **症状**: 本地版或未初始化 Steamworks 的客户端没有 SteamID，旧 `Update` 每帧重试，永远不发 `HELLO`；若先空身份连接，服务器回退身份又可能让玩家不能稳定管理自己的 World。
+- **原因**: Steam 初始化较晚被当成暂时状态，没有明确的兜底截止点，也没有独立的本机匿名身份；身份生命周期散落在 `Plugin.Awake/Update`。
+- **修法**: `PlayerIdentityResolver` 给 Steam 一个 2 秒启动优先窗口；超时后由 `LocalIdentityStore` 从 `BepInEx/config/bzm-identity.json` 读取或首次生成 128-bit 匿名 ID，选定后才调用 `StartNetworking()`。一旦选定，进程内不改号（commit `c81a825`）。
+- **依据**: `src/WorldSync.Core/PlayerIdentityResolver.cs`、`LocalIdentityStore.cs`；`Plugin.ConfigureIdentityResolution/TryResolveIdentity`。
+- **验证**: Core 测试 `SteamWinsDuringGraceButLateSteamCannotReplaceChosenAnonymousIdentity`、`SteamBeforeDeadlineAvoidsCreatingAnonymousFile`；插件 Release 构建通过。
+
+**P-80 空身份先 `HELLO` 会先占到一个回退号，晚到的真实身份再改号会孤立 World 归属** — ✅ 协议约束
+
+- 日期: 2026-12-25
+- 模块: 握手 / World creator-member-coordinator
+- **症状/风险**: 旧流程先无身份连接，服务器以远端地址+名字生成 `dev:`；若玩家在补报前创建/打开 World，随后 `IDENTITY` 即便只改连接字段，磁盘 manifest 仍记旧号，创建者权限和协调者交接会分裂。
+- **原因**: “连接身份可更新”和“World 持久身份不可变”没有同一个锁定点；只把生成逻辑挪到客户端仍不足以防止协议乱序。
+- **修法**: 新客户端联网前确定身份；服务器在规范 `HELLO` 到来时立即置 `PersistentIDLocked`，旧客户端回退号一旦被 `persistentIdentity()` 用于世界操作也锁定，之后 `IDENTITY` 一律忽略。身份格式同时要求规范小写/无前导零，避免同值别名（commit `c81a825`）。
+- **依据**: `server-go/internal/hub/hub.go:PersistentIDLocked`；`server.go:handleHello/handleIdentity/persistentIdentity`；`server/world_restart_e2e.py` 故意发送换号包后检查 manifest creator。
+- **验证**: `TestHelloAnonymousIdentityIsCanonicalAndCannotChange`、`TestLegacyIdentityReportCanReplaceFallbackOnlyBeforeUse`；真实 Go 进程重启 E2E 使用两个 `anon:` 玩家完成交接/reopen，revision 14。
+
+**P-81 每次启动随机或损坏后静默覆盖，会让匿名玩家失去 World 创建者权限** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 本机匿名档案
+- **症状/风险**: 只在内存生成 ID 时重启变新玩家；若损坏的 JSON 被直接覆盖，也无法审计或恢复原身份。
+- **修法**: 匿名值由 CSPRNG 生成 16 字节并固定为 `anon:<32 hex>`，JSON v1 保存在 `BepInEx/config`；首次创建用同目录临时文件 + fsync + atomic move/replace，后续只读同一值。损坏文件先复制为 `.corrupt-<UTC时间>-<随机>` 再替换；无法备份则不覆盖原文件，仅本次使用临时身份并明确日志。`BZM_PROFILE` 只允许安全字符，其余稳定哈希为安全文件名（commit `c81a825`）。
+- **依据**: `src/WorldSync.Core/LocalIdentityStore.cs`、`PlayerIdentity.cs:IdentityProfile`；`Plugin.TryResolveIdentity` 记录 Created/Loaded/RecoveredFromCorruption/EphemeralOnError。
+- **验证**: Core 8 项身份测试覆盖首次生成、重载、删除重建、跨 profile/路径穿越、损坏备份、改名不变号、CSPRNG 注入与写失败降级。

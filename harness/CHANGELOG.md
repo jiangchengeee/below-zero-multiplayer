@@ -68,3 +68,8 @@
   - 新增 Server.Shutdown + SIGTERM/SIGINT；阻断 dispatch→冻结 ACTIVE→checkpoint→manifest
   - 新增 P-78、R-39、D-34；Go race/vet + Linux cross-build
   - 已部署最终版 `6d56d1f1…9192c`；systemd restart 实测“开始优雅停机 / 已安全停止”
+- 2026-12-25 · commit `c81a825`：本机持久匿名身份
+  - 非 Steam 玩家首次生成 CSPRNG 128-bit `anon:`，JSON 原子保存、重启复用、损坏先备份；`BZM_PROFILE` 隔离多开
+  - `PlayerIdentityResolver` 在联网前完成 Steam 2 秒优先/匿名兜底选择；服务端 HELLO 或首次 World 使用后锁号
+  - 新增 P-79..P-81、R-40、D-35；Core 27 项、Go race/vet、真实进程匿名交接/reopen revision 14 全通过
+  - 云端发布 `2b091fac…b29e0`，备份 stamp `20261225-033621-identity`；公网匿名 HELLO 回显一致，本机 DLL `8603db9d…5cdc`

@@ -160,3 +160,8 @@ ANIM 节流也 0.033s。
 背景：systemd `stop` 和滚动发布都会发 SIGTERM；Go 默认致命退出绕过 handler cleanup（P-78）。
 决定：main 捕获 SIGTERM/SIGINT，`Server.Shutdown` 在 dispatch 锁内冻结所有 active persistence session并 checkpoint，再结束进程。协议关闭通知仍由正常在线 WORLD_CLOSE 处理；强制停机不等待所有客户端确认。
 后果：正常运维停机后 manifest 立即 OFFLINE/checkpoint，下一次启动无需先 reclaim；逻辑单测和 cross-build 覆盖，部署后还要做一次 systemctl stop/start 日志验收。
+
+**D-35 非 Steam 玩家使用本机持久匿名 ID；当前只做稳定识别，不做身份认证**
+背景：这个 mod 面向 Steam 和本地启动的 BZ 玩家；游戏没有统一账号/名字体系，第一阶段目标只是正常联机、稳定保存 creator/member/coordinator 关系，不把上市游戏级认证、反作弊或抗攻击带入工程。
+决定：身份优先级固定为 `仅在 BZM_E2E_ROLE 下的显式覆盖 → 可用 SteamID64 → 本机匿名 ID`。SteamID 保持 `steam:<canonical decimal>`；无名玩家首次由 CSPRNG 生成 `anon:<128-bit lowercase hex>`，存 `BepInEx/config/bzm-identity.json`，显示名独立为 `Explorer-<末四位大写>`。可选 `BZM_PROFILE` 为同机多实例选择隔离档案；不安全 profile 名用 SHA-256 稳定派生安全文件名。身份在联网前选定，选定后不切换；服务器和 World 状态机把 Steam/anon 都当普通持久 identity，只校验格式与状态一致性，信任客户端上报，不实现票据、登录、签名、反作弊或抗攻击。
+后果：非 Steam 玩家能像 Steam 玩家一样创建、加入、删除 World 并参与协调者交接，重启保留权限；删除身份文件等于换新玩家。任何人伪造 identity 都可能冒用归属，这是本阶段明确接受的非目标；以后若要做认证必须新增独立决策和挑战协议，不能在现有 `HELLO` 上偷偷堆半套安全逻辑。真实无 Steam 环境的实机启动仍应作为发布验收项。

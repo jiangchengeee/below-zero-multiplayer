@@ -128,10 +128,16 @@ World 下载槽用 `bzm_p<pid>_*`；清理只删除本进程可确定废弃或�
 进入世界并稳定 2 秒后必须触发一次游戏原生保存（当前 `SaveLoader.SaveCurrentGame → IngameMenu.SaveGameAsync`），再按新增槽稳定扫描上传；不要要求玩家手点保存（P-73）。
 
 **R-37 真实多客户端 E2E 必须使用不同测试 identity，但只在 E2E 开关下覆盖。**
-`BZM_E2E_IDENTITY` 只能伴随 `BZM_E2E_ROLE` 生效，生产仍使用 SteamID；否则同机双开永远测不到 coordinator handoff（P-75）。
+`BZM_E2E_IDENTITY` 只能伴随 `BZM_E2E_ROLE` 生效；生产客户端使用 SteamID 或本机持久匿名 ID（D-35），否则同机双开永远测不到 coordinator handoff（P-75）。
 
 **R-38 冲突屏障必须等服务器 GRANTED，不等客户端把请求塞进发送队列。**
 真实租约持有数只在 `LEASE_GRANTED` 回包后增加；测试要等持有数到目标值再放行竞争者（P-77）。发送队列/后台进程延迟不算“已经持锁”。
 
 **R-39 服务端发布/停止必须走优雅停机，不允许默认 SIGTERM 直接杀。**
 收到信号先设 stopping、阻断新 dispatch，再冻结 ACTIVE World、checkpoint、同步 manifest 和清租约（P-78）。
+
+**R-40 持久身份必须在联网前选定，一经用于 World 就绝不切换。**
+Steam 玩家优先用 SteamID；无名玩家用 CSPRNG 生成 `anon:<32 lowercase hex>` 并保存在本机，不能每次启动随机。
+`HELLO` 必须带最终身份；服务端收到规范身份或回退身份首次参与 World 后锁号，不能再接受 `IDENTITY` 改归属（P-79/P-80）。
+匿名文件损坏先备份 `.corrupt-*`，写入必须原子且失败时可退化本次临时身份；多开用 `BZM_PROFILE` 隔离（P-81）。
+本阶段不做 Steam 票据、登录、签名、反作弊或恶意攻击防护：服务端信任客户端上报，只校验格式、长度、状态机与持久一致性（D-35）。
