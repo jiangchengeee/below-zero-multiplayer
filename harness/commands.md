@@ -50,7 +50,7 @@ cp src/BelowZeroMultiplayer/bin/Release/BelowZeroMultiplayer.dll \
    "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero/BepInEx/plugins/"
 ```
 
-当前已复制 P0 durable 版 DLL，SHA-256 `cf6443ba611aee4b6e4c13e3a6306207acc9b463827b11ef7be0026ad7664c66`。
+当前已复制 P1 压测修复版 DLL，SHA-256 `e6d43ae5d2c00c2fe10a90573bce7f807846e9409bd586e4579f2a06a7e616fe`。
 默认匿名档案是 `BepInEx/config/bzm-identity.json`；同一台机器无 Steam 多开时使用
 `BZM_PROFILE=player2 ./run_bepinex.sh ...`，对应 `bzm-identity-player2.json`。
 

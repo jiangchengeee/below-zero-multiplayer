@@ -96,3 +96,4 @@
   - 修复四端才触发的 `Base.masks=null`；统一四端 ready barrier；电池按拓扑比较并记录正常充电 drift
   - 最终 `p1-stress-final-20261225T054330Z.json`：0 error；RSS avg17.02/peak52.83MiB，CPU avg1.59/peak8%，rev405/cp397，world10.10MiB，journal0.66MiB，checkpoint0.40MiB
   - 保留 iter1..3 真实失败数据；新增 P-89/P-90、R-45、D-40
+  - 本机 DLL 更新为 `e6d43ae5…16fe`（包含四端 Base.masks 修复与 P1 barrier）
