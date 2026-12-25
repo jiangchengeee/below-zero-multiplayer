@@ -24,9 +24,10 @@ const (
 )
 
 var (
-	ErrBusy    = errors.New("entity is simulated by another player")
-	ErrNoOwner = errors.New("player does not own this simulation")
-	ErrInvalid = errors.New("invalid simulation request")
+	ErrBusy       = errors.New("entity is simulated by another player")
+	ErrNoOwner    = errors.New("player does not own this simulation")
+	ErrInvalid    = errors.New("invalid simulation request")
+	ErrKindChange = errors.New("exclusive simulation cannot be downgraded")
 )
 
 type Lease struct {
@@ -42,12 +43,14 @@ type Registry struct {
 	mu     sync.Mutex
 	now    func() time.Time
 	leases map[string]Lease
+	epochs map[string]uint64
 }
 
 func New() *Registry {
 	return &Registry{
 		now:    time.Now,
 		leases: make(map[string]Lease),
+		epochs: make(map[string]uint64),
 	}
 }
 
@@ -69,10 +72,10 @@ func (r *Registry) Acquire(
 	if exists && current.Holder != holder {
 		return Lease{}, ErrBusy
 	}
-	epoch := uint64(1)
-	if exists {
-		epoch = current.Epoch + 1
+	if exists && current.Kind == Exclusive && kind == Transient {
+		return Lease{}, ErrKindChange
 	}
+	epoch := r.nextEpochLocked(entity)
 	lease := Lease{
 		Entity: entity, Holder: holder, PlayerID: playerID,
 		Kind: kind, Epoch: epoch, ExpiresAt: now.Add(ttl),
@@ -98,10 +101,7 @@ func (r *Registry) AcquireExclusive(
 	if exists && !current.ExpiresAt.After(now) {
 		exists = false
 	}
-	epoch := uint64(1)
-	if exists {
-		epoch = current.Epoch + 1
-	}
+	epoch := r.nextEpochLocked(entity)
 	lease := Lease{
 		Entity: entity, Holder: holder, PlayerID: playerID,
 		Kind: Exclusive, Epoch: epoch, ExpiresAt: now.Add(ttl),
@@ -111,33 +111,35 @@ func (r *Registry) AcquireExclusive(
 }
 
 func (r *Registry) Renew(
-	entity, holder string, ttl time.Duration,
+	entity, holder string, playerID int, ttl time.Duration,
 ) (Lease, error) {
-	if entity == "" || holder == "" || ttl < MinTTL || ttl > MaxTTL {
+	if entity == "" || holder == "" || playerID <= 0 ||
+		ttl < MinTTL || ttl > MaxTTL {
 		return Lease{}, ErrInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()
 	current, exists := r.leases[entity]
-	if !exists || !current.ExpiresAt.After(now) || current.Holder != holder {
+	if !exists || !current.ExpiresAt.After(now) ||
+		current.Holder != holder || current.PlayerID != playerID {
 		if exists && !current.ExpiresAt.After(now) {
 			delete(r.leases, entity)
 		}
 		return Lease{}, ErrNoOwner
 	}
-	current.Epoch++
+	current.Epoch = r.nextEpochLocked(entity)
 	current.ExpiresAt = now.Add(ttl)
 	r.leases[entity] = current
 	return current, nil
 }
 
-func (r *Registry) Authorize(entity, holder string) error {
+func (r *Registry) Authorize(entity, holder string, playerID int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pruneLocked(r.now())
 	current, exists := r.leases[entity]
-	if !exists || current.Holder != holder {
+	if !exists || current.Holder != holder || current.PlayerID != playerID {
 		return ErrNoOwner
 	}
 	return nil
@@ -151,25 +153,28 @@ func (r *Registry) Get(entity string) (Lease, bool) {
 	return lease, ok
 }
 
-func (r *Registry) Release(entity, holder string) bool {
+func (r *Registry) Release(entity, holder string, playerID int) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pruneLocked(r.now())
 	current, ok := r.leases[entity]
-	if !ok || current.Holder != holder {
+	if !ok || current.Holder != holder || current.PlayerID != playerID {
 		return false
 	}
 	delete(r.leases, entity)
 	return true
 }
 
-func (r *Registry) ReleaseHolder(worldPrefix, holder string) []string {
+func (r *Registry) ReleaseHolder(
+	worldPrefix, holder string, playerID int,
+) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pruneLocked(r.now())
-	released := make([]string, 0)
+	var released []string
 	for entity, current := range r.leases {
-		if !stringsHasPrefix(entity, worldPrefix) || current.Holder != holder {
+		if !stringsHasPrefix(entity, worldPrefix) ||
+			current.Holder != holder || current.PlayerID != playerID {
 			continue
 		}
 		delete(r.leases, entity)
@@ -224,6 +229,11 @@ func (r *Registry) pruneLocked(now time.Time) {
 			delete(r.leases, entity)
 		}
 	}
+}
+
+func (r *Registry) nextEpochLocked(entity string) uint64 {
+	r.epochs[entity]++
+	return r.epochs[entity]
 }
 
 // Kept local to avoid bringing strings into the dependency surface of the

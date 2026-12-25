@@ -49,8 +49,11 @@ func (s *Server) handleSimAcquire(c *hub.Client, msg proto.Message) {
 	}
 	if err != nil {
 		code := "invalid_request"
-		if errors.Is(err, worldsim.ErrBusy) {
+		switch {
+		case errors.Is(err, worldsim.ErrBusy):
 			code = "busy"
+		case errors.Is(err, worldsim.ErrKindChange):
+			code = "kind_change"
 		}
 		s.simDeny(c, requestID, entity, code)
 		return
@@ -79,7 +82,7 @@ func (s *Server) handleSimRenew(c *hub.Client, msg proto.Message) {
 		return
 	}
 	lease, err := s.worldSimulations.Renew(
-		scopedLeaseEntity(c.Room.ID, entity), string(actor),
+		scopedLeaseEntity(c.Room.ID, entity), string(actor), c.PlayerID,
 		time.Duration(ttlMillis)*time.Millisecond)
 	if err != nil {
 		s.simDeny(c, requestID, entity, "not_owner")
@@ -101,7 +104,7 @@ func (s *Server) handleSimRelease(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if s.worldSimulations.Release(
-		scopedLeaseEntity(c.Room.ID, msg.Arg(0)), string(actor)) {
+		scopedLeaseEntity(c.Room.ID, msg.Arg(0)), string(actor), c.PlayerID) {
 		s.broadcastSimChanged(c.Room.ID, msg.Arg(0), 0, "", "", 0)
 	}
 }
@@ -130,7 +133,7 @@ func (s *Server) canWriteSimulation(
 		return false
 	}
 	key := scopedLeaseEntity(c.Room.ID, entity)
-	if s.worldSimulations.Authorize(key, string(actor)) == nil {
+	if s.worldSimulations.Authorize(key, string(actor), c.PlayerID) == nil {
 		return true
 	}
 	// Compatibility for old clients: the coordinator can still publish AI
@@ -141,12 +144,15 @@ func (s *Server) canWriteSimulation(
 	return false
 }
 
-func (s *Server) releaseSimulationHolder(worldID string, actor identity.ID) {
+func (s *Server) releaseSimulationHolder(
+	worldID string, actor identity.ID, playerID int,
+) {
 	if s.worldSimulations == nil || worldID == "" || !actor.Valid() {
 		return
 	}
 	prefix := worldID + "\x00"
-	for _, key := range s.worldSimulations.ReleaseHolder(prefix, string(actor)) {
+	for _, key := range s.worldSimulations.ReleaseHolder(
+		prefix, string(actor), playerID) {
 		s.broadcastSimChanged(worldID, strings.TrimPrefix(key, prefix),
 			0, "", "", 0)
 	}

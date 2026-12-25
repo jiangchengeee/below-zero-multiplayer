@@ -263,3 +263,8 @@ ANIM 节流也 0.033s。
 背景：各类写入开始时面对不同失败原因；历史 `leaseActor`/`simulationActor` 的 bool 返回值把它们压成同一种错误，难以诊断，也容易让新入口漏掉只读检查。
 决定：先由 `sessionActor` 验证当前 World Session、成员关系和只读状态并返回稳定 code；进入 domain 后再由资源 lease 或 simulation ownership 授权。写 operation 失败不修改状态、不广播、不推进 revision。Release 后清理仍允许，不因只读阻止释放自己的临时权限。
 后果：B2、机器、拓扑、私人状态、baseline 和 base delta 的拒绝路径一致；新增写入入口必须先经过 session 判定，再经过对应 domain 授权。
+
+**D-55 Simulation Ownership 是连接级租约，不只是 identity 标记**
+背景：持久身份用于 World 归属，但同一 identity 可能在重连窗口出现新旧两个连接。若 simulation 只比较 identity，旧连接能继续续租、写结果，甚至 disconnect cleanup 释放新 owner。
+决定：Lease 同时保存 Holder identity 和当前 PlayerID；authorize/renew/release/ReleaseHolder 必须两者都匹配。每实体 epoch 在 Registry 生命周期内采用高水位，acquire、exclusive、renew 都递增，release/expiry 不清零。World 关闭仍由 ReleaseScope 一次性清除所有当前 lease。
+后果：重连接管后旧连接立即失去模拟权；stale epoch/旧连接清理不会伤害新 owner；协议字段无需额外携带 epoch，服务端仍以当前 registry 记录为唯一授权源。

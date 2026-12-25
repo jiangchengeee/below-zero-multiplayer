@@ -2286,7 +2286,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 	worldBacked := s.worldRuntime.isManaged(r.ID)
 	if worldBacked {
 		if actor, err := identity.Parse(c.PersistentID); err == nil {
-			s.releaseSimulationHolder(r.ID, actor)
+			s.releaseSimulationHolder(r.ID, actor, c.PlayerID)
 			s.worldLeases.ReleaseHolder(actor)
 		}
 		if s.worldPersistence != nil {

@@ -120,6 +120,12 @@ cd .. && python3 server/protocol_schema_e2e.py
 真实脚本必须覆盖 too-few、unknown、uneven fields 和 513 KiB oversized frame；schema 单测会遍历所有入站类型。
 同一个真实脚本还验证 room/save 稳定 code；错误码新增时同步 `docs/19-错误码与恢复提示.md` 和客户端 `Loc.ServerError`/`WorldErrorText`。
 
+Simulation ownership 不变量：
+```bash
+cd server-go && go test -race -json ./internal/worldsim
+```
+必须包含 TTL 边界、同 identity 新旧 playerID、exclusive 不可降级、scope、重复 release、3,000 步随机参考模型和 12 goroutine race；最新结果以 `docs/acceptance/1.0-worldsim-invariants-*.json` 为准。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

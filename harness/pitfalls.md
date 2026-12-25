@@ -664,3 +664,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `sessionActor` 返回完整 session 的 identity 和稳定拒绝 code；只读在 B2/machine claim 返回 `read_only`，被踢/未入 World 返回 `not_in_session`；private/baseline/base delta 在无会话时发 `WORLD_ERROR ... not_in_session`，实体写统一走 requireLease。
 - **依据**: `world_leases.go:sessionActor`；`world_simulation.go`；`player_state.go`；`durable_entity.go`。
 - **验证**: 真实进程 `world_members_e2e.py` 通过：只读 topology/private/lease/sim 全拒绝；被踢后 sim claim=`not_in_session`；重启后角色持久且 admin 写正常。
+
+**P-104 worldsim 只按 identity 授权/释放，旧连接可操作新连接 owner；Renew 后的 epoch 未进入高水位** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: Simulation Ownership registry
+- **症状/风险**: 同 identity 重连后旧连接用同一 holder 仍能 authorize/renew/release；旧连接清理也可能释放新连接 owner。释放后 epoch 从 1 重来，随机模型还发现 Renew 只改当前值、下一次 acquire 会回退到较低 epoch。
+- **修法**: `Authorize`、`Renew`、`Release`、`ReleaseHolder` 都要求当前 playerID；同一 identity 新 playerID acquire 会递增 epoch，旧连接返回 `ErrNoOwner`。Registry 保存每实体 epoch 高水位，acquire/exclusive/renew 全部经 `nextEpochLocked`。
+- **依据**: `server-go/internal/worldsim/registry.go`；`world_leases.go:sessionActor`；`world_simulation.go`。
+- **验证**: 10 个 `-race` 测试通过，包含 3,000 步随机操作与参考模型逐步比较、12 goroutine 并发；数据见 `docs/acceptance/1.0-worldsim-invariants-20261225T134048Z.json`。

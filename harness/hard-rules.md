@@ -189,3 +189,6 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 
 **R-53 新写入口先判断完整会话身份，再判断资源/simulation 权限。**
 不得把“不在 World”“已被踢/非成员”“只读”“有会话但无 lease”折叠成同一 `invalid_request`。B2、拓扑、机器、私人状态和 baseline 必须分别返回 `not_in_session`、`not_member/blocked`、`read_only` 或资源/模拟权 deny（P-103）。
+
+**R-54 simulation ownership 必须绑定 `identity + playerID`，epoch 使用进程内高水位。**
+同 identity 新连接接管后，旧连接不得 renew、authorize、release 或通过 holder cleanup 释放新 owner。每次成功 acquire/exclusive/renew 都推进高水位；释放/过期不得让旧 epoch 重用（P-104）。

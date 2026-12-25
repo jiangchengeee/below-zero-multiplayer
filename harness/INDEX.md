@@ -236,3 +236,6 @@
 | R-53 | 新写入口分层返回 not_in_session/not_member/read_only/domain deny | ✅ |
 | P-103 | simulation 只读折叠为 invalid_request；无会话写入静默 | ✅ 已修 |
 | D-54 | session→domain lease/sim 的分层授权；cleanup release 不受只读阻断 | ✅ |
+| R-54 | simulation 绑定 identity+playerID；epoch 单调高水位 | ✅ |
+| P-104 | holder-only 授权/释放泄漏旧连接；Renew 未推进 epoch 高水位 | ✅ 已修 |
+| D-55 | Simulation 是连接级租约；重连接管使旧连接立即失效 | ✅ |

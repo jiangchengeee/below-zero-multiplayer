@@ -67,6 +67,22 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 - 被踢成员 stale 无会话状态不会写入或广播；
 - 服务重启后 creator/admin/readonly 角色保持，普通管理员写入仍可提交 revision 1。
 
+### Simulation Ownership 不变量
+
+记录：[1.0-worldsim-invariants-20261225T134048Z.json](1.0-worldsim-invariants-20261225T134048Z.json)
+
+`go test -race -json ./internal/worldsim`：10 个测试全部通过，耗时约 1.27 秒，包含：
+
+- acquire/renew/release、busy 和 exclusive 抢占；
+- 精确 TTL 到期边界与 epoch 高水位不重用；
+- 同 identity 新 playerID 接管后，旧连接的 authorize/renew/release 全部失败；
+- exclusive claim 不能被 transient 请求降级，返回 `kind_change`；
+- World scope 隔离、排序 list、重复 release/prune 幂等；
+- 3,000 步随机操作逐步对照参考模型；
+- 12 goroutine × 500 次并发操作在 race detector 下通过。
+
+随机模型实际发现并修复了 Renew 未推进 epoch 高水位的漏洞；连接级 owner 修复也关闭了旧连接释放新 owner 的路径。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

@@ -198,3 +198,27 @@ func TestCreatureBLiteSemanticsAreOwnerAuthoritativeAndPersisted(t *testing.T) {
 		t.Fatalf("persisted B-lite semantics = %#v", entity)
 	}
 }
+
+func TestSimulationExclusiveCannotBeDowngradedByTransientRequest(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	entity := "basemachine:basemachine:filtration:base:path"
+	f.server.handleSimAcquire(f.member, proto.Message{
+		Type: proto.TypeSimAcquire,
+		Args: []string{"sim-exclusive", entity, "exclusive", "12000"},
+	})
+	granted := assertSessionMessage(t, f.member, "")
+	if granted.Type != proto.TypeSimGranted {
+		t.Fatalf("exclusive grant = %#v", granted)
+	}
+	assertSessionMessage(t, f.member, "") // own SIM_CHANGED
+	assertSessionMessage(t, f.host, "")   // preempted old owner
+
+	f.server.handleSimAcquire(f.member, proto.Message{
+		Type: proto.TypeSimAcquire,
+		Args: []string{"sim-downgrade", entity, "transient", "12000"},
+	})
+	assertSessionMessage(t, f.member,
+		"SIM_DENIED sim-downgrade "+entity+" kind_change")
+}
