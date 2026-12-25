@@ -197,3 +197,8 @@ ANIM 节流也 0.033s。
 背景：journal/checkpoint 的磁盘失败语义集中在 Append、fsync、原子 rename 和回退；若在 server handler 或测试里逐个加故障分支，会复制同一套状态规则并污染生产路径。
 决定：`worlddelta.Store` 持有小型 `fileSystem/deltaFile` 适配器；生产固定使用 `osFileSystem`，包内测试可注入 ENOSPC/EIO/EACCES。提交语义仍是“journal fsync 成功才算 committed”；checkpoint 写/rename 失败只作为独立 checkpoint error，不撤销已提交 mutation。
 后果：磁盘故障可确定复现，新增测试无需改 server；文件操作仍只存在于 `worlddelta` 持久化边界。协议机器人只验证状态机与规模，磁盘注入位于更靠近真实写入点的包内测试。
+
+**D-42 World 管理权限保存为 creator/admin/readonly/blocked，只读在业务写入入口统一拒绝**
+背景：合作世界允许成员自由修改，但需要创建者能委派管理、限制破坏性玩家，并在不改变匿名身份边界的前提下阻止被踢玩家立刻从公开世界 ID 回来。
+决定：creator 由 creator identity 隐式确定；admins/readonly/blocked 作为 manifest 的三种互斥持久集合。创建者可管理全部非 creator 成员；管理员只能切换普通/只读和踢出普通/只读，不能制造管理员 peer、修改创建者或其他管理员。只读在 lease acquire/renew、容器 mutation、实体 baseline 和私人状态写入前统一检查；活动协调者不能降为只读或被踢。协调者 handoff 跳过只读。踢出移除成员/角色、记入 blocked 并立即释放 lease；只有创建者可解封，解封默认恢复普通成员，不自动恢复旧管理/只读角色。
+后果：权限只有一个持久权威源 `world.Record`，UI 只在服务端成功更新后刷新；只读仍能查看、移动、恢复和分析世界，但不能取得权威 lease 或成为协调者。匿名身份仍不是认证（D-35），换 identity 可绕过 blocked，这是当前安全边界明确接受的限制。

@@ -102,3 +102,8 @@
   - 真实注入 153 丢行 / 4190 重复 / 549 对乱序 / 59340 延迟 / 76 断线；峰值 6399 revision、Go RSS 16.52MiB、CPU 12.5%，0 write failure/panic
   - `worlddelta` 增加文件系统边界及 journal ENOSPC/EIO、checkpoint ENOSPC/rename 故障测试；handler 写失败不广播
   - 修复测试代理控制行越序和无界持有、机器人 lease key 前缀；新增 P-91/P-92、D-41
+- 2026-12-25 · commit `3c63364`：World 成员角色、只读与踢出
+  - manifest 持久 creator/admin/readonly/blocked；管理员只能管理普通/只读成员，owner 才能任免管理员/解封
+  - 只读统一拒绝 lease/容器/实体 baseline/私人状态；活动协调者不可降级/踢出，handoff 跳过只读
+  - World UI 新增成员页、在线状态、角色操作和解封；踢出立即撤 lease 并阻止重新加入
+  - 真实进程 E2E + Go race/vet + Core30 + Release build 通过；新增 D-42

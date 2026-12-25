@@ -80,6 +80,12 @@ cd server && python3 -m unittest -v test_fault_proxy.py
 ```
 每个 World 仍最多 4 个成员；故障代理只在客户端加入/恢复完成后 arm，不得放宽成员上限或把测试代理代码放进生产插件。
 
+World 角色、只读和踢出进程 E2E：
+```bash
+python3 server/world_members_e2e.py
+```
+脚本真实走创建/加入、管理员授权、只读 lease/mutation 拒绝、踢出后重入拒绝、解封、停服重启角色保留和管理员合法修改；结果写入 `docs/acceptance/p1-members-*.json`。
+
 ## 启动两个实例（窗口模式 960x600）
 ```bash
 cd "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero"

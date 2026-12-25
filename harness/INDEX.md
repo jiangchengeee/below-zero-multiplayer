@@ -204,3 +204,4 @@
 | P-91 | 行级代理控制行越过延迟 mutation / 乱序无限持有 → 顺序 flush + 有界等待 | ✅ 已修 |
 | P-92 | 机器人 lease key 缺 `container:` 前缀造成并发假拒绝 | ✅ 已修 |
 | D-41 | worlddelta 文件系统边界；ENOSPC/EIO/EACCES 注入不污染 handler | ✅ |
+| D-42 | creator/admin/readonly/blocked 持久角色；只读统一拒绝；踢出阻止重入 | ✅ |
