@@ -117,6 +117,22 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         denied = reader.wait_for({"CONT_MOVE", "LEASE_DENIED", "WORLD_ERROR"})
         if denied[:4] != ["LEASE_DENIED", "mutation", "container:box", "read_only"]:
             raise RuntimeError(f"readonly mutation was not denied: {denied}")
+        reader.send(
+            "SIM_ACQUIRE", "reader-sim", "creature:fish-role",
+            "transient", 3000)
+        denied = reader.wait_for({"SIM_GRANTED", "SIM_DENIED"})
+        if denied != ["SIM_DENIED", "reader-sim", "creature:fish-role", "read_only"]:
+            raise RuntimeError(f"readonly simulation claim was not denied: {denied}")
+        reader.send(
+            "ENTITY_FIELDS", "seatrucktopology", "world", "delta", "bad")
+        denied = reader.wait_for({"ENTITY_FIELDS", "LEASE_DENIED", "WORLD_ERROR"})
+        if denied[:4] != [
+                "LEASE_DENIED", "mutation", "seatrucktopology:world", "read_only"]:
+            raise RuntimeError(f"readonly topology write was not denied: {denied}")
+        reader.send("PLAYER_STATE", "MVoKSVZOCWl0ZW0JNDIK")
+        denied = reader.wait_for({"WORLD_ERROR"})
+        if denied != ["WORLD_ERROR", "player", "read_only"]:
+            raise RuntimeError(f"readonly private state was not denied: {denied}")
 
         # Admin cannot create peers or touch the creator, but may kick ordinary
         # and read-only members.
@@ -136,6 +152,14 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         blocked = reader.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
         if blocked[1:] != ["join", "blocked"]:
             raise RuntimeError(f"blocked member rejoined: {blocked}")
+        reader.send(
+            "SIM_ACQUIRE", "blocked-sim", "creature:fish-role",
+            "transient", 3000)
+        denied = reader.wait_for({"SIM_GRANTED", "SIM_DENIED"})
+        if denied != [
+                "SIM_DENIED", "blocked-sim", "creature:fish-role",
+                "not_in_session"]:
+            raise RuntimeError(f"blocked member simulation claim was not denied: {denied}")
 
         creator.send("WORLD_MEMBER_UNBLOCK", world_id, IDENTITIES["reader"])
         unblocked = creator.wait_for(

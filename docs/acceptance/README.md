@@ -56,6 +56,17 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 
 客户端 `Loc.ServerError` 按 code 输出中英文，`WorldErrorText` 补齐 base/entity/topology/machine/storage 状态码；完整目录见 [错误码与恢复提示](../19-错误码与恢复提示.md)。
 
+### 新写入口的只读、踢出与未入会话拒绝
+
+真实进程记录：[p1-members-20261225T133824Z.json](p1-members-20261225T133824Z.json)
+
+- 只读成员尝试 simulation claim：`SIM_DENIED ... read_only`；
+- 只读成员绕过 lease 写 SeaTruck topology：`LEASE_DENIED mutation ... read_only`；
+- 只读成员写私人状态：`WORLD_ERROR player read_only`；
+- 被踢成员再次发送 simulation claim：`SIM_DENIED ... not_in_session`；
+- 被踢成员 stale 无会话状态不会写入或广播；
+- 服务重启后 creator/admin/readonly 角色保持，普通管理员写入仍可提交 revision 1。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

@@ -233,3 +233,6 @@
 | R-52 | ERROR/拒绝消息只发稳定 code + 数据 detail，客户端本地化 | ✅ |
 | P-102 | 自由英文 ERROR 与字符串翻译脆弱，World code 映射不全 | ✅ 已修 |
 | D-53 | 错误码是稳定协议契约，不是英文文案 | ✅ |
+| R-53 | 新写入口分层返回 not_in_session/not_member/read_only/domain deny | ✅ |
+| P-103 | simulation 只读折叠为 invalid_request；无会话写入静默 | ✅ 已修 |
+| D-54 | session→domain lease/sim 的分层授权；cleanup release 不受只读阻断 | ✅ |

@@ -186,3 +186,6 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 
 **R-52 服务端错误只发稳定 code 和纯数据 detail，客户端按 code 本地化。**
 `ERROR`、`PROTOCOL_REJECTED`、`WORLD_ERROR`、lease/sim deny 禁止发送自由英文句子。新增 code 必须同步服务端命名、客户端映射和错误码目录（P-102）。
+
+**R-53 新写入口先判断完整会话身份，再判断资源/simulation 权限。**
+不得把“不在 World”“已被踢/非成员”“只读”“有会话但无 lease”折叠成同一 `invalid_request`。B2、拓扑、机器、私人状态和 baseline 必须分别返回 `not_in_session`、`not_member/blocked`、`read_only` 或资源/模拟权 deny（P-103）。

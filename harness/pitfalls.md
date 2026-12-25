@@ -655,3 +655,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 服务端 `ERROR <code> [detail...]`；房间错误经 `roomErrorCode`，存档和协议使用 `proto/errors.go` 常量；客户端 `Loc.ServerError` 按 code 本地化，`WorldErrorText` 补齐 entity/base/topology/machine/storage code。
 - **依据**: `server-go/internal/proto/errors.go`；`Loc.ServerError`；`docs/19-错误码与恢复提示.md`。
 - **验证**: 真实 Go 进程输出 `room_max_players_range`、`room_not_found missing-room`、`room_not_joined`、`save_too_large`；见 `docs/acceptance/1.0-error-codes-20261225T133632Z.json`，Release 构建 0 警告。
+
+**P-103 simulation handler 把只读和未入会话都折叠成 `invalid_request`，基线/私人状态在无会话时静默返回** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 新写入口授权 / 只读与踢出
+- **症状/风险**: `simulationActor` 只返回 bool，只读成员尝试 claim 得到 `invalid_request` 而非 `read_only`；被踢后 `c.Room=nil` 的 baseline/私人状态直接无响应，客户端无法判断是丢包还是拒绝。
+- **修法**: `sessionActor` 返回完整 session 的 identity 和稳定拒绝 code；只读在 B2/machine claim 返回 `read_only`，被踢/未入 World 返回 `not_in_session`；private/baseline/base delta 在无会话时发 `WORLD_ERROR ... not_in_session`，实体写统一走 requireLease。
+- **依据**: `world_leases.go:sessionActor`；`world_simulation.go`；`player_state.go`；`durable_entity.go`。
+- **验证**: 真实进程 `world_members_e2e.py` 通过：只读 topology/private/lease/sim 全拒绝；被踢后 sim claim=`not_in_session`；重启后角色持久且 admin 写正常。

@@ -163,15 +163,12 @@ func (p *worldPersistence) applyPlayerState(
 }
 
 func (s *Server) handlePlayerState(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) != 1 {
+	if len(msg.Args) != 1 {
 		return
 	}
-	actor, ok := s.leaseActor(c)
-	if !ok {
-		return
-	}
-	if s.isReadOnlyActor(c, actor) {
-		s.worldError(c, "player", "read_only")
+	actor, denyCode := s.sessionActor(c)
+	if denyCode != "" {
+		s.worldError(c, "player", denyCode)
 		return
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(msg.Arg(0))

@@ -18,18 +18,14 @@ func simulationEntity(value string) bool {
 		strings.HasPrefix(value, "basemachine:")
 }
 
-func (s *Server) simulationActor(c *hub.Client) (identity.ID, bool) {
-	actor, ok := s.leaseActor(c)
-	if !ok || s.isReadOnlyActor(c, actor) {
-		return "", false
-	}
-	return actor, true
-}
-
 func (s *Server) handleSimAcquire(c *hub.Client, msg proto.Message) {
-	actor, ok := s.simulationActor(c)
 	requestID, entity := msg.Arg(0), msg.Arg(1)
-	if !ok || len(msg.Args) != 4 || requestID == "" || len(requestID) > 64 ||
+	actor, denyCode := s.sessionActor(c)
+	if denyCode != "" {
+		s.simDeny(c, requestID, entity, denyCode)
+		return
+	}
+	if len(msg.Args) != 4 || requestID == "" || len(requestID) > 64 ||
 		!simulationEntity(entity) || len(entity) > 512 {
 		s.simDeny(c, requestID, entity, "invalid_request")
 		return
@@ -67,9 +63,13 @@ func (s *Server) handleSimAcquire(c *hub.Client, msg proto.Message) {
 }
 
 func (s *Server) handleSimRenew(c *hub.Client, msg proto.Message) {
-	actor, ok := s.simulationActor(c)
 	requestID, entity := msg.Arg(0), msg.Arg(1)
-	if !ok || len(msg.Args) != 3 || !simulationEntity(entity) {
+	actor, denyCode := s.sessionActor(c)
+	if denyCode != "" {
+		s.simDeny(c, requestID, entity, denyCode)
+		return
+	}
+	if len(msg.Args) != 3 || !simulationEntity(entity) {
 		s.simDeny(c, requestID, entity, "invalid_request")
 		return
 	}

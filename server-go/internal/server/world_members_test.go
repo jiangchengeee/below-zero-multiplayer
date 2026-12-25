@@ -30,6 +30,99 @@ func TestReadOnlyMemberCannotAcquireLeaseOrMutate(t *testing.T) {
 		"LEASE_DENIED mutation container:box read_only")
 }
 
+func TestReadOnlyMemberCannotClaimOrWriteP2Domains(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.server.handleWorldMemberRole(f.host, proto.Message{Args: []string{
+		f.record.ID, string(f.guest), string(world.RoleReadOnly),
+	}})
+	assertSessionMessage(t, f.host, "")
+	assertSessionMessage(t, f.member, "")
+
+	for _, call := range []struct {
+		msg    proto.Message
+		expect string
+	}{
+		{
+			msg: proto.Message{Type: proto.TypeSimAcquire, Args: []string{
+				"sim-ro", "creature:fish-1", "transient", "3000",
+			}},
+			expect: "SIM_DENIED sim-ro creature:fish-1 read_only",
+		},
+		{
+			msg: proto.Message{Type: proto.TypeSimRenew, Args: []string{
+				"sim-renew-ro", "basemachine:basemachine:filtration:base:path", "3000",
+			}},
+			expect: "SIM_DENIED sim-renew-ro basemachine:basemachine:filtration:base:path read_only",
+		},
+		{
+			msg: proto.Message{Type: proto.TypeEntityFields, Args: []string{
+				"seatrucktopology", "world", "delta", "bad",
+			}},
+			expect: "LEASE_DENIED mutation seatrucktopology:world read_only",
+		},
+		{
+			msg: proto.Message{Type: proto.TypeEntityBaseline, Args: []string{
+				"MQpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdlCUEJLQltYWluOkEK",
+			}},
+			expect: "WORLD_ERROR entity read_only",
+		},
+		{
+			msg: proto.Message{Type: proto.TypePlayerState, Args: []string{
+				"MVoKSVZOCWl0ZW0JNDIK",
+			}},
+			expect: "WORLD_ERROR player read_only",
+		},
+	} {
+		switch call.msg.Type {
+		case proto.TypeSimAcquire:
+			f.server.handleSimAcquire(f.member, call.msg)
+		case proto.TypeSimRenew:
+			f.server.handleSimRenew(f.member, call.msg)
+		case proto.TypeEntityFields:
+			f.server.handleEntityFields(f.member, call.msg)
+		case proto.TypeEntityBaseline:
+			f.server.handleEntityBaseline(f.member, call.msg)
+		case proto.TypePlayerState:
+			f.server.handlePlayerState(f.member, call.msg)
+		}
+		assertSessionMessage(t, f.member, call.expect)
+	}
+}
+
+func TestKickedMemberGetsNotInSessionForNewWriteDomains(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.server.handleWorldMemberKick(f.host, proto.Message{Args: []string{
+		f.record.ID, string(f.guest),
+	}})
+	assertSessionMessage(t, f.host,
+		"WORLD_MEMBER_UPDATED "+f.record.ID+" "+string(f.guest)+" blocked")
+	assertSessionMessage(t, f.member,
+		"WORLD_MEMBER_UPDATED "+f.record.ID+" "+string(f.guest)+" blocked")
+	assertSessionMessage(t, f.host, "ROOM_LEFT 2 guest")
+
+	f.server.handleSimAcquire(f.member, proto.Message{
+		Args: []string{"sim-kicked", "creature:fish-1", "transient", "3000"},
+	})
+	assertSessionMessage(t, f.member,
+		"SIM_DENIED sim-kicked creature:fish-1 not_in_session")
+
+	f.server.handleEntityFields(f.member, proto.Message{
+		Args: []string{"seatrucktopology", "world", "delta", "bad"},
+	})
+	assertSessionMessage(t, f.member,
+		"WORLD_ERROR entity not_in_session")
+
+	f.server.handlePlayerState(f.member, proto.Message{
+		Args: []string{"MVoKSVZOCWl0ZW0JNDIK"},
+	})
+	assertSessionMessage(t, f.member,
+		"WORLD_ERROR player not_in_session")
+}
+
 func TestKickBlocksRejoinUntilCreatorUnblocks(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)

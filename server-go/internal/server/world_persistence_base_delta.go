@@ -213,17 +213,21 @@ func baseMetadataPosition(meta baseGeometryMeta) worldspatial.Position {
 }
 
 func (s *Server) handleBaseDelta(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) != 18 {
+	if len(msg.Args) != 18 {
+		return
+	}
+	if c.Room == nil {
+		s.worldError(c, "base", "not_in_session")
 		return
 	}
 	key := msg.Arg(0)
+	actor, ok := s.requireLease(c, "base:"+key)
+	if !ok {
+		return
+	}
 	meta, cells, err := parseBaseMeta(msg.Args)
 	if err != nil {
 		s.worldError(c, "base", "invalid_base_delta")
-		return
-	}
-	actor, ok := s.requireLease(c, "base:"+key)
-	if !ok {
 		return
 	}
 	if err := s.worldPersistence.applyBaseDelta(c.Room.ID, actor, meta, cells); err != nil {

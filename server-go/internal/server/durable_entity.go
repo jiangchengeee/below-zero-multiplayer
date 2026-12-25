@@ -540,12 +540,16 @@ func parseDurableCoordinate(raw string) (float64, error) {
 }
 
 func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 4 ||
+	if len(msg.Args) < 4 ||
 		len(msg.Args) > 2+32 || (len(msg.Args)-2)%2 != 0 {
 		return
 	}
 	kind, uid := msg.Arg(0), msg.Arg(1)
 	if !validDurableKind(kind) || !validDurableUID(uid) {
+		return
+	}
+	if c.Room == nil {
+		s.worldError(c, "entity", "not_in_session")
 		return
 	}
 	actor, ok := s.requireLease(c, kind+":"+uid)
@@ -621,11 +625,15 @@ func requiresSimulationAuthority(kind string, fields map[string]string) bool {
 }
 
 func (s *Server) handleEntityRemove(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) != 2 {
+	if len(msg.Args) != 2 {
 		return
 	}
 	kind, uid := msg.Arg(0), msg.Arg(1)
 	if !validDurableKind(kind) || !validDurableUID(uid) {
+		return
+	}
+	if c.Room == nil {
+		s.worldError(c, "entity", "not_in_session")
 		return
 	}
 	actor, ok := s.requireLease(c, kind+":"+uid)
@@ -644,15 +652,12 @@ func (s *Server) handleEntityRemove(c *hub.Client, msg proto.Message) {
 }
 
 func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) != 1 {
+	if len(msg.Args) != 1 {
 		return
 	}
-	actor, ok := s.leaseActor(c)
-	if !ok {
-		return
-	}
-	if s.isReadOnlyActor(c, actor) {
-		s.worldError(c, "entity", "read_only")
+	actor, denyCode := s.sessionActor(c)
+	if denyCode != "" {
+		s.worldError(c, "entity", denyCode)
 		return
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(msg.Arg(0))

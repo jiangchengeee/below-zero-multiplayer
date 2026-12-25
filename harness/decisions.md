@@ -258,3 +258,8 @@ ANIM 节流也 0.033s。
 背景：服务器不知道客户端语言；历史 `ERROR` 自由英文和客户端精确字符串翻译耦合，改一个字就中文失效。用户目标不做账号/安全体系，但仍需要正常联机时能理解失败原因。
 决定：`ERROR` 使用 `<code> [detail...]`；协议先拒绝、房间、存档和通用错误都在 Go 常量命名；`WORLD_ERROR` 继续使用 `operation+code`；客户端按 code 做中英文映射，未知 code 显示通用错误并保留代码。细节只允许 ID/名字等数据，不拼英文句子。
 后果：新增错误需要同时更新服务端目录、客户端地图和 docs/19；测试可直接断言稳定 code，不再依赖文案。
+
+**D-54 session 身份、只读权限、资源 lease 与 simulation owner 分层判定**
+背景：各类写入开始时面对不同失败原因；历史 `leaseActor`/`simulationActor` 的 bool 返回值把它们压成同一种错误，难以诊断，也容易让新入口漏掉只读检查。
+决定：先由 `sessionActor` 验证当前 World Session、成员关系和只读状态并返回稳定 code；进入 domain 后再由资源 lease 或 simulation ownership 授权。写 operation 失败不修改状态、不广播、不推进 revision。Release 后清理仍允许，不因只读阻止释放自己的临时权限。
+后果：B2、机器、拓扑、私人状态、baseline 和 base delta 的拒绝路径一致；新增写入入口必须先经过 session 判定，再经过对应 domain 授权。

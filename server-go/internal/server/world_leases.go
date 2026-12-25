@@ -36,6 +36,28 @@ func (s *Server) leaseActor(c *hub.Client) (identity.ID, bool) {
 	return actor, true
 }
 
+// sessionActor returns a stable denial code instead of collapsing every
+// failure into "invalid request". New 1.0 write paths use this so clients can
+// distinguish read-only, blocked/non-member and not-in-session states.
+func (s *Server) sessionActor(c *hub.Client) (identity.ID, string) {
+	if c == nil || c.PlayerID == 0 || c.Room == nil ||
+		s.worldPersistence == nil || s.worlds == nil ||
+		!s.worldPersistence.isActive(c.Room.ID) {
+		return "", "not_in_session"
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		return "", "identity_required"
+	}
+	if _, err := s.worlds.GetForMember(actor, c.Room.ID); err != nil {
+		return "", worldErrorCode(err)
+	}
+	if s.isReadOnlyActor(c, actor) {
+		return actor, "read_only"
+	}
+	return actor, ""
+}
+
 func (s *Server) isReadOnlyActor(c *hub.Client, actor identity.ID) bool {
 	if s.worlds == nil || c == nil || c.Room == nil {
 		return false
