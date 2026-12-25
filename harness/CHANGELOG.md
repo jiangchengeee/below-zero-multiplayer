@@ -145,3 +145,7 @@
   - 全部 C→S 类型进入 `proto.ValidateClientMessage`，dispatch/Raw 前拒绝未知、参数数量错误、required 空值和超长参数
   - TCP/KCP 可靠帧 512 KiB、单参数 384 KiB、裸 UDP 1200 B；真实 Go 验证畸形帧返回 `protocol_invalid`，超限连接关闭
   - 新增 1.0 协议审计文档、跨入站类型 schema 测试和真实进程脚本；新增 R-51/P-101/D-52
+- 2026-12-25 · commit `2432936`：稳定错误码与客户端本地化（PTC-05）
+  - `ERROR <code> [detail...]` 替代自由英文；协议/房间/存档使用命名常量
+  - `Loc.ServerError` 按 code 输出双语，WorldErrorText 补齐 entity/base/topology/machine/storage code
+  - 真实 Go 进程验证 room/save 稳定 code；新增错误码目录与 R-52/P-102/D-53
