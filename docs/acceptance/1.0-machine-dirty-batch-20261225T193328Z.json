@@ -1,0 +1,20 @@
+{
+  "recorded_at": "2026-12-25T19:33:28Z",
+  "ok": true,
+  "continuous_machine_updates": 100,
+  "broadcasts_emitted": 100,
+  "revision_advance_within_dirty_window": 0,
+  "batched_revision_advance_after_window": 1,
+  "critical_recipe_transition_revision_advance": 1,
+  "persisted_after_batch": {
+    "water_time": "101",
+    "recipe": "42",
+    "in_progress": "1"
+  },
+  "checks": [
+    "continuous machine values still reached clients on each update",
+    "100 updates inside the 2-second dirty window produced zero store revisions",
+    "the subsequent flush persisted only the latest value in one revision",
+    "recipe and in_progress transitions bypassed batching and persisted immediately"
+  ]
+}

@@ -1,7 +1,9 @@
 package server
 
 import (
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 )
@@ -113,5 +115,88 @@ func TestBaseMachineContinuousFieldsCoalesceButRecipeTransitionsDoNot(t *testing
 	if durableFieldCoalesces("basemachine", fabricator,
 		map[string]string{"in_progress": "0"}) {
 		t.Fatal("craft completion must persist immediately")
+	}
+}
+
+func TestBaseMachineDirtyBatchBoundsRevisionsAndFsyncs(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.markRestored(t, f.host)
+	uid := "basemachine:filtration:dirty-batch"
+	entity := "basemachine:" + uid
+	acquireSimulation(t, f, f.host, "sim-dirty-batch", entity)
+	f.acquireLease(t, f.host, "lease-dirty-batch", entity)
+
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"basemachine", uid, "kind", "filtration", "water_time", "0",
+		},
+	})
+	if own := assertSessionMessage(t, f.host, ""); own.Type != proto.TypeEntityFields {
+		t.Fatalf("initial machine write = %#v", own)
+	}
+	revision := func() uint64 {
+		f.server.worldPersistence.mu.Lock()
+		state := f.server.worldPersistence.active[f.record.ID]
+		store := state.store
+		f.server.worldPersistence.mu.Unlock()
+		return store.LatestRevision()
+	}
+	startRevision := revision()
+
+	for value := 1; value <= 100; value++ {
+		f.server.handleEntityFields(f.host, proto.Message{
+			Type: proto.TypeEntityFields,
+			Args: []string{
+				"basemachine", uid,
+				"water_time", strconv.Itoa(value),
+			},
+		})
+		message := assertSessionMessage(t, f.host, "")
+		if message.Type != proto.TypeEntityFields {
+			t.Fatalf("continuous broadcast %d = %#v", value, message)
+		}
+	}
+	if got := revision(); got != startRevision {
+		t.Fatalf("100 continuous updates advanced revision %d -> %d",
+			startRevision, got)
+	}
+
+	time.Sleep(2100 * time.Millisecond)
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"basemachine", uid, "water_time", "101",
+		},
+	})
+	assertSessionMessage(t, f.host, "")
+	if got := revision(); got != startRevision+1 {
+		t.Fatalf("dirty flush revision = %d, want %d",
+			got, startRevision+1)
+	}
+
+	criticalRevision := revision()
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"basemachine", uid,
+			"recipe", "42", "in_progress", "1",
+		},
+	})
+	assertSessionMessage(t, f.host, "")
+	if got := revision(); got != criticalRevision+1 {
+		t.Fatalf("critical machine transition revision = %d, want %d",
+			got, criticalRevision+1)
+	}
+
+	f.server.worldPersistence.mu.Lock()
+	state := f.server.worldPersistence.active[f.record.ID]
+	persisted := state.durableEntities[durableEntityKey("basemachine", uid)]
+	f.server.worldPersistence.mu.Unlock()
+	if persisted.Fields["water_time"] != "101" ||
+		persisted.Fields["recipe"] != "42" ||
+		persisted.Fields["in_progress"] != "1" {
+		t.Fatalf("persisted dirty batch = %#v", persisted)
 	}
 }
