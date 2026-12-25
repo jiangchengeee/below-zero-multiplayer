@@ -161,3 +161,7 @@
   - Go/C# 编解码同时限制原始与 base64 后 32 KiB，修复生成本身不能 re-parse 的快照
   - snapshot/delta fuzz 合计 1,025,102 次执行；非法图服务端矩阵拒绝且 revision=0
   - Core 38 测试、Release 0 警告；新增 R-55/P-105
+- 2026-12-25 · commit `9b64bdd`：持久化 schema 与兼容边界（PTC-09）
+  - World/durable/player_state 新写显式版本 1；未知字段、尾随 JSON、未来版本与非法字段 fail closed
+  - World prepare 改按 `entity.*` wrapper 全量加载，修复新领域重启遗漏；player fingerprint 重算校验
+  - 104 个 Go race 测试、真实 Go 重启 revision 22、Release 0 警告；新增 R-56/P-106/P-107/D-56
