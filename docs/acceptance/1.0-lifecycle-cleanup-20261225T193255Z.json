@@ -1,8 +1,8 @@
 {
   "ok": true,
-  "elapsed_seconds": 0.686,
+  "elapsed_seconds": 1.098,
   "readonly_and_kick": {
-    "world_id": "world_ecb4c66e04b0d8a6",
+    "world_id": "world_67da8356cbe2c650",
     "readonly": {
       "simulation_released": true,
       "topology_released": true,
@@ -15,13 +15,16 @@
     }
   },
   "handoff_close_shutdown": {
-    "world_id": "world_b35d2eff180bdfdd",
+    "world_id": "world_1d73ac240e3808ac",
     "handoff": {
       "coordinator_player_id": 4,
       "departing_simulation_released": true,
       "survivor_simulation_renewed": "2",
       "survivor_topology_renewed": true,
-      "departing_lease_reacquired": true
+      "departing_lease_reacquired": true,
+      "departing_machine_owner_released": true,
+      "survivor_advanced_machine_and_topology": true,
+      "p2_state_restored_after_close": true
     },
     "close": {
       "immediate_reacquire_simulations": 2,
@@ -30,8 +33,9 @@
     "graceful_shutdown": {
       "exit_code": 0,
       "manifest_status": "OFFLINE",
-      "reacquired_after_restart": true
+      "reacquired_after_restart": true,
+      "p2_state_restored_after_stop": true
     }
   },
-  "recorded_at": "2026-12-25T18:47:44.360328+00:00"
+  "recorded_at": "2026-12-25T19:32:55.549834+00:00"
 }

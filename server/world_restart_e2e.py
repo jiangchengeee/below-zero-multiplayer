@@ -92,11 +92,11 @@ class WorldClient:
 
     def acquire_simulation(
         self, entity: str, expect_granted: bool = True,
-        ttl_ms: int = 12000,
+        ttl_ms: int = 12000, kind: str = "transient",
     ) -> list[str]:
         self.simulation_sequence += 1
         request_id = f"sim-{self.name}-{self.simulation_sequence}"
-        self.send("SIM_ACQUIRE", request_id, entity, "transient", ttl_ms)
+        self.send("SIM_ACQUIRE", request_id, entity, kind, ttl_ms)
         response = self.wait_for(
             {"SIM_GRANTED", "SIM_DENIED"},
             predicate=lambda message: message[1] == request_id,

@@ -17,6 +17,7 @@ from world_restart_e2e import (
     SERVER_DIR,
     WorldClient,
     choose_port,
+    collect_restore,
     start_server,
     stop_server,
     upload_base,
@@ -27,6 +28,10 @@ IDENTITIES = {
     "creator": "anon:00000000000000000000000000000021",
     "member": "anon:00000000000000000000000000000022",
 }
+MACHINE_UID = "basemachine:filtration:lifecycle"
+MACHINE_ENTITY = "basemachine:" + MACHINE_UID
+TOPOLOGY_CHAIN = "MgpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdlCUEJLQltYWluOkEK"
+TOPOLOGY_SPLIT = "MgpTCUEJbWFpbgktCS0JbWFpbjpBClMJQglzdG9yYWdlCS0JLQltb2Q6Qgo"
 
 
 def connect(port: int, name: str, role: str) -> WorldClient:
@@ -204,7 +209,28 @@ def handoff_close_and_shutdown_scenario(
         host.acquire_simulation(host_sim)
         guest.acquire_simulation(guest_sim)
         guest.acquire_lease(topology)
+        guest.send(
+            "ENTITY_FIELDS", "seatrucktopology", "world",
+            "delta", TOPOLOGY_CHAIN,
+        )
+        guest.wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda item: item[0] == "WORLD_ERROR"
+            or (item[2] == "seatrucktopology" and item[3] == "world"
+                and item[5] == "1"),
+        )
         host.acquire_lease(host_box)
+        host.acquire_simulation(MACHINE_ENTITY, kind="exclusive")
+        host.acquire_lease(MACHINE_ENTITY)
+        host.send(
+            "ENTITY_FIELDS", "basemachine", MACHINE_UID,
+            "kind", "filtration", "water_time", "500", "salt_time", "100",
+        )
+        host.wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda item: item[0] == "WORLD_ERROR"
+            or (item[2] == "basemachine" and item[3] == MACHINE_UID),
+        )
 
         host.close()
         coordinator = guest.wait_for(
@@ -219,10 +245,38 @@ def handoff_close_and_shutdown_scenario(
         )
         if released[1] != host_sim:
             raise RuntimeError(f"departing simulation release = {released}")
+        guest.wait_for(
+            {"SIM_CHANGED"},
+            predicate=lambda item: item[1] == MACHINE_ENTITY and item[2] == "0",
+        )
         renewed_sim = renew_simulation(guest, guest_sim)
         renew_lease(guest, topology)
         guest.acquire_simulation(host_sim)
         guest.acquire_lease(host_box)
+        guest.acquire_simulation(MACHINE_ENTITY, kind="exclusive")
+        guest.acquire_lease(MACHINE_ENTITY)
+        guest.send(
+            "ENTITY_FIELDS", "basemachine", MACHINE_UID,
+            "water_time", "499",
+        )
+        guest.wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda item: item[0] == "WORLD_ERROR"
+            or (item[2] == "basemachine" and item[3] == MACHINE_UID
+                and "499" in item),
+        )
+        guest.send(
+            "ENTITY_FIELDS", "seatrucktopology", "world",
+            "delta", TOPOLOGY_SPLIT,
+        )
+        guest.wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda item: item[0] == "WORLD_ERROR"
+            or (item[2] == "seatrucktopology" and item[3] == "world"
+                and item[5] == "2"),
+        )
+        guest.release_simulation(MACHINE_ENTITY)
+        guest.release_lease(MACHINE_ENTITY)
 
         guest.send("WORLD_CLOSE", world_id)
         closed = guest.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
@@ -235,9 +289,25 @@ def handoff_close_and_shutdown_scenario(
         opened = reopen.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
         if opened[0] != "WORLD_OPENED":
             raise RuntimeError(f"reopen after close failed: {opened[1:]}")
+        reopen.send("POS", "0", "0", "0", "0", "0")
+        reopen.send("WORLD_RESTORE_REQ", world_id)
+        restored_after_close = collect_restore(reopen, world_id)
+        machine_after_close = restored_after_close.durable_entities.get(
+            "basemachine|" + MACHINE_UID, {})
+        topology_after_close = restored_after_close.durable_entities.get(
+            "seatrucktopology|world", {})
+        if (
+            machine_after_close.get("water_time") != "499"
+            or topology_after_close.get("generation") != "2"
+        ):
+            raise RuntimeError(
+                f"P2 restore after close mismatch: "
+                f"machine={machine_after_close} topology={topology_after_close}")
         reopen.acquire_simulation(guest_sim)
         reopen.acquire_simulation(host_sim)
         reopen.acquire_lease(topology)
+        reopen.acquire_simulation(MACHINE_ENTITY, kind="exclusive")
+        reopen.acquire_lease(MACHINE_ENTITY)
 
         stop_server(server)
         exit_code = server.returncode
@@ -253,9 +323,25 @@ def handoff_close_and_shutdown_scenario(
         opened = after_restart.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
         if opened[0] != "WORLD_OPENED":
             raise RuntimeError(f"reopen after stop failed: {opened[1:]}")
+        after_restart.send("POS", "0", "0", "0", "0", "0")
+        after_restart.send("WORLD_RESTORE_REQ", world_id)
+        restored_after_stop = collect_restore(after_restart, world_id)
+        machine_after_stop = restored_after_stop.durable_entities.get(
+            "basemachine|" + MACHINE_UID, {})
+        topology_after_stop = restored_after_stop.durable_entities.get(
+            "seatrucktopology|world", {})
+        if (
+            machine_after_stop.get("water_time") != "499"
+            or topology_after_stop.get("generation") != "2"
+        ):
+            raise RuntimeError(
+                f"P2 restore after stop mismatch: "
+                f"machine={machine_after_stop} topology={topology_after_stop}")
         after_restart.acquire_simulation(guest_sim)
         after_restart.acquire_simulation(host_sim)
         after_restart.acquire_lease(topology)
+        after_restart.acquire_simulation(MACHINE_ENTITY, kind="exclusive")
+        after_restart.acquire_lease(MACHINE_ENTITY)
         after_restart.send("WORLD_CLOSE", world_id)
         closed = after_restart.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
         if closed[0] != "WORLD_CLOSED":
@@ -268,6 +354,9 @@ def handoff_close_and_shutdown_scenario(
                 "survivor_simulation_renewed": renewed_sim[4],
                 "survivor_topology_renewed": True,
                 "departing_lease_reacquired": True,
+                "departing_machine_owner_released": True,
+                "survivor_advanced_machine_and_topology": True,
+                "p2_state_restored_after_close": True,
             },
             "close": {
                 "immediate_reacquire_simulations": 2,
@@ -277,6 +366,7 @@ def handoff_close_and_shutdown_scenario(
                 "exit_code": exit_code,
                 "manifest_status": manifest.get("status"),
                 "reacquired_after_restart": True,
+                "p2_state_restored_after_stop": True,
             },
         }
     finally:
