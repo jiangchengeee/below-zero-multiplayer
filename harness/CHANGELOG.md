@@ -153,3 +153,7 @@
   - `sessionActor` 区分 not_in_session、not_member/blocked、read_only；simulation claim 不再折叠成 invalid_request
   - B2/机器/拓扑/私人状态/baseline 的只读和被踢拒绝有 Go 表驱动测试与真实成员进程 E2E
   - 重启后角色持久且 admin 正常写入；新增 R-53/P-103/D-54
+- 2026-12-25 · commit `5c00a12`：Simulation Ownership 连接级与 epoch 不变量（PTC-07）
+  - authorize/renew/release/ReleaseHolder 绑定 identity+playerID，旧连接不能操作重连后的新 owner
+  - epoch 改为 registry 高水位，修复 Renew 未推进高水位导致之后 epoch 回退的漏洞
+  - 10 个 race 测试、3,000 步随机参考模型、12 goroutine 并发全部通过；新增 R-54/P-104/D-55
