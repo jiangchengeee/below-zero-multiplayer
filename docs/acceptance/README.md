@@ -15,6 +15,7 @@
 | 写权限生命周期 | [1.0-lifecycle-cleanup-20261225T184744Z.json](1.0-lifecycle-cleanup-20261225T184744Z.json) |
 | 发布面审计 | [1.0-release-surface-20261225T184743Z.json](1.0-release-surface-20261225T184743Z.json) |
 | Windows amd64 服务端交叉构建 | [1.0-windows-server-build-20261225T193121Z.json](1.0-windows-server-build-20261225T193121Z.json) |
+| 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 
 生产与 E2E 严格构建均为 0 警告；生产 DLL 禁止测试入口与环境覆盖，E2E 产物独立输出到 `src/BelowZeroMultiplayer/bin/E2E/`。
 

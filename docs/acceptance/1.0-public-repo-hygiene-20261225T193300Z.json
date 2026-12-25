@@ -1,0 +1,17 @@
+{
+  "recorded_at": "2026-12-25T19:33:00Z",
+  "ok": true,
+  "tracked_sensitive_or_generated_files": 0,
+  "ignored_local_only": [
+    "githubtoken.md",
+    "src/**/bin/",
+    "src/**/obj/",
+    "__pycache__/",
+    ".DS_Store"
+  ],
+  "checks": [
+    "git ls-files found no token, secret, DLL, EXE, PDB, DYLIB, bin/obj cache or runtime save path",
+    ".gitignore covers C# and Go build output, Python cache, macOS metadata and local credential file",
+    "Git worktree status reported local credential and build directories only as ignored"
+  ]
+}

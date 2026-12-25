@@ -25,3 +25,6 @@ server-go/bzm-fake
 # Python tests / local tooling
 __pycache__/
 *.pyc
+
+# Local credentials must never enter Git
+githubtoken.md
