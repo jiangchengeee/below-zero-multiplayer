@@ -424,3 +424,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `WorldLeaseReplication` 暴露 `HeldCount`（只在收到 `LEASE_GRANTED` 后增长）；host 写入冲突屏障前必须等 `HeldCount == expected(33)`。guest 只有在屏障出现后再等 1.5 秒行动。
 - **依据**: `WorldLeaseReplication.HeldCount/OnGranted`；`WorldStateTestDriver.TickAction leasehold`。
 - **验证**: 修正后服务端两次 `deny ... code=busy`，guest report `lease_denials=2`，最终 33/6 收敛且 reopen PASS。
+
+**P-78 systemd stop/发布默认杀进程，会把在线 World 留在 ACTIVE 而跳过关闭 checkpoint** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: Go 进程生命周期
+- **背景**: journal 每条 mutation 都 fsync，所以不会丢已提交数据；但正常发布时直接退出不执行 `worldPersistence.finish`，磁盘 manifest 仍是 ACTIVE，下一次靠 reclaim 修复属于事后补偿。
+- **修法**: 新增 `Server.Shutdown()`：持 `dispatchMu` 设 `stopping`，拒绝新可靠/raw dispatch；遍历 active world，先 `SuspendIfActive`，再 finish checkpoint+manifest；main 监听 SIGINT/SIGTERM 后调用再退出。
+- **依据**: `server-go/internal/server/server_lifecycle.go`、`cmd/bzm-server/main.go`；`TestGracefulShutdownFreezesAndCheckpointsActiveWorld`。
+- **验证**: Go race/vet、Linux cross-build；停机后记录 OFFLINE、latest==checkpoint，迟到的 WORLD_SET 被忽略。

@@ -132,3 +132,6 @@ World 下载槽用 `bzm_p<pid>_*`；清理只删除本进程可确定废弃或�
 
 **R-38 冲突屏障必须等服务器 GRANTED，不等客户端把请求塞进发送队列。**
 真实租约持有数只在 `LEASE_GRANTED` 回包后增加；测试要等持有数到目标值再放行竞争者（P-77）。发送队列/后台进程延迟不算“已经持锁”。
+
+**R-39 服务端发布/停止必须走优雅停机，不允许默认 SIGTERM 直接杀。**
+收到信号先设 stopping、阻断新 dispatch，再冻结 ACTIVE World、checkpoint、同步 manifest 和清租约（P-78）。

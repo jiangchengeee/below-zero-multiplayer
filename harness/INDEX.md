@@ -175,3 +175,6 @@
 | P-77 | 冲突屏障误等“请求排队”而非 GRANTED → guest 未撞锁 | ✅ 已修 |
 | R-38 | 租约冲突屏障必须等服务器 GRANTED/HeldCount | ✅ |
 | D-33 | 双端 Action 屏障验证 busy→resync→重启一致 | ✅ |
+| P-78 | SIGTERM 默认直退绕过 checkpoint/ACTIVE→OFFLINE | ✅ 已修 |
+| R-39 | 服务端发布/停止必须走优雅停机 | ✅ |
+| D-34 | Session 生命周期包含优雅停机：先冻结落盘再退出 | ✅ |

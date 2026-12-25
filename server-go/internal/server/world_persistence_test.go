@@ -242,3 +242,28 @@ func TestLongSessionCheckpointsEveryMutationWindow(t *testing.T) {
 		t.Fatalf("checkpoint files = %#v, %v", entries, err)
 	}
 }
+
+func TestGracefulShutdownFreezesAndCheckpointsActiveWorld(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.server.handleWorldState(f.host, proto.Message{
+		Type: proto.TypeWorldSet,
+		Args: []string{"time", "cycle", "60"},
+	})
+	f.server.Shutdown()
+
+	record, err := f.manager.Get(f.record.ID)
+	if err != nil || record.Status != world.StatusOffline ||
+		record.LatestRevision != 1 || record.CheckpointRevision != 1 {
+		t.Fatalf("shutdown record = %#v, %v", record, err)
+	}
+	if f.server.worldPersistence.isActive(f.record.ID) {
+		t.Fatal("persistence session remained active after shutdown")
+	}
+	// Once stopping, late reliable messages are ignored.
+	f.server.dispatch(f.host, "WORLD_SET time cycle 61")
+	record, _ = f.manager.Get(f.record.ID)
+	if record.LatestRevision != 1 {
+		t.Fatalf("message dispatched during shutdown: revision=%d", record.LatestRevision)
+	}
+}

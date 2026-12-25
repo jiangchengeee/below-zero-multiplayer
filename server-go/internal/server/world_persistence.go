@@ -258,6 +258,16 @@ func (p *worldPersistence) isActive(worldID string) bool {
 	return ok
 }
 
+func (p *worldPersistence) activeIDs() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	result := make([]string, 0, len(p.active))
+	for worldID := range p.active {
+		result = append(result, worldID)
+	}
+	return result
+}
+
 func (p *worldPersistence) applyRuntime(
 	worldID string, actor identity.ID, msg proto.Message,
 ) error {

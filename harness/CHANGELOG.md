@@ -64,3 +64,6 @@
   - 新增 P-77、R-38、D-33
 - 2026-12-25 · 四成员容量边界：
   - Go runtime 单测加入 3/4 号不同 identity，room count=4、同一 host；第 5 个持久成员被拒绝
+- 2026-12-25 · 生产停机可靠性：
+  - 新增 Server.Shutdown + SIGTERM/SIGINT；阻断 dispatch→冻结 ACTIVE→checkpoint→manifest
+  - 新增 P-78、R-39、D-34；Go race/vet + Linux cross-build

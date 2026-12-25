@@ -96,6 +96,7 @@ type Server struct {
 	worldRuntime     *worldRuntime
 	worldPersistence *worldPersistence
 	worldLeases      *worldlease.Registry
+	stopping         bool
 }
 
 func (s *Server) SetWorldManager(manager *worldmanager.Manager) {
@@ -357,6 +358,9 @@ func (s *Server) cleanup(c *hub.Client) {
 // ---------------- 消息分发 ----------------
 
 func (s *Server) dispatch(c *hub.Client, raw string) {
+	if s.stopping {
+		return
+	}
 	msg, err := proto.Parse(raw)
 	if err != nil {
 		log.Printf("[忽略] 连接 %d 发来解析不了的内容: %q", c.ID, raw)
@@ -628,6 +632,9 @@ func (s *Server) HandleRaw(addr net.Addr, data []byte) {
 
 	s.dispatchMu.Lock()
 	defer s.dispatchMu.Unlock()
+	if s.stopping {
+		return
+	}
 
 	c := s.hub.ByRemoteAddr(addr.String())
 	if c == nil || c.PlayerID == 0 || c.Room == nil {

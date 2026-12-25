@@ -155,3 +155,8 @@ ANIM 节流也 0.033s。
 背景：只测服务器 Acquire/Busy 单测不能证明客户端本地已变化的物品会经 materialized restore 回滚；仅写“请求已发”marker 又会因后台 Unity 网络延迟产生伪冲突。
 决定：guest 进入 Action 写 ready；host 申请全部已加载容器 lease，并等 `HeldCount` 达到 33 个服务器 GRANTED 后写 hold；guest 等 barrier 1.5 秒再搬，报告 `lease_denials`。随后停服重启双端恢复比较。
 后果：当前真实运行命中两次 `busy` deny，客户端自动 resync 后 host/guest/reopen 均为 33 containers/6 energy。该测试只验证乐观本地动作能回滚，不把 lease 当业务状态 journal。
+
+**D-34 进程退出是 Session 生命周期的一部分，先落盘再退出**
+背景：systemd `stop` 和滚动发布都会发 SIGTERM；Go 默认致命退出绕过 handler cleanup（P-78）。
+决定：main 捕获 SIGTERM/SIGINT，`Server.Shutdown` 在 dispatch 锁内冻结所有 active persistence session并 checkpoint，再结束进程。协议关闭通知仍由正常在线 WORLD_CLOSE 处理；强制停机不等待所有客户端确认。
+后果：正常运维停机后 manifest 立即 OFFLINE/checkpoint，下一次启动无需先 reclaim；逻辑单测和 cross-build 覆盖，部署后还要做一次 systemctl stop/start 日志验收。

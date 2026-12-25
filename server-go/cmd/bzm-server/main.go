@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/server"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/transport"
@@ -79,5 +81,10 @@ func main() {
 	}
 
 	log.Printf("BZM 服务器已启动（传输方式 %s）", *network)
-	select {} // 两个 accept 循环都在自己的 goroutine 里
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	received := <-signals
+	log.Printf("收到 %s，开始优雅停机", received)
+	srv.Shutdown()
+	log.Printf("BZM 服务器已安全停止")
 }
