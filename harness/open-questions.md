@@ -7,6 +7,7 @@
 
 ## 持久世界剩余边界
 
+- **GAM-01 双 Unity 阻塞在 guest 原生 `WorldOpen`（未解决）**：`20af35e` 修复 `RESPAWN` 线形并加入 `wait-<role>.txt` 后，完整真实运行仍只有 host ready。guest 固定在 `restore=0;announced=0;waiting=1;player=1;active_session=1;in_world_session=1;spawn=0;player_id=2`，主线程栈在 Unity/Mono 原生 tick 且持续约 105% CPU；服务端 0 拒绝/异常。下一步需先定位或隔离第二实例的加载阻塞，再取得两端攻击 JSON；证据见 `docs/acceptance/1.0-creature-attack-failed-guest-worldopen-20261225T151800Z.json`。
 - **租约拒绝路径已真实验证，覆盖面仍有边界**：容器/BASE/GHOST 已走 lease；`persistent-conflict` 实测 33 GRANTED、两次 busy deny 与客户端 resync。纯 charge、全局 runtime map、普通非持久房间不走实体 lease。
 - **Checkpoint cadence 已按 128 action 自动触发**：关闭/交接仍强制 checkpoint；低写入但运行很多分钟的 Session 目前没有纯时间触发器（journal 很小）。若要严格“每 5 分钟”，再加后台定时器并避免测试 server 无停止 goroutine。
 - **电池硬杀尾差**：纯 charge 最多合并 2 秒，正常关闭 flush；`kill -9` 可能损失最后 2 秒电量（D-20）。需要更强保证时把 dirty 状态纳入 checkpoint 或增加后台 flush。

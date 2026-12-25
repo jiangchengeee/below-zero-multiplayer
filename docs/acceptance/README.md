@@ -42,6 +42,17 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 - 合法空值（空手、空搜索、空 room 名称、空 container slot）仍保留；
 - 512 KiB 帧、384 KiB 单参数和 1200 B 裸 UDP 边界写入 [通信协议与边界](../18-通信协议与边界.md)。
 
+### 生物攻击门控：GAM-01 失败迭代（未通过）
+
+失败记录：
+[1.0-creature-attack-failed-guest-worldopen-20261225T151800Z.json](1.0-creature-attack-failed-guest-worldopen-20261225T151800Z.json)
+
+- 统一 schema 将客户端已发布的 4 参数 `RESPAWN x y z hasBed` 错写成 3 参数，真实双 Unity 运行中服务端持续拒绝复活点广播；修复为 4 参数并增加线协议正向测试后，重跑服务端已无协议拒绝。
+- E2E 在等待世界就绪时写 `wait-guest.txt`。本轮诊断固定在 `restore=0;announced=0;waiting=1;player=1;active_session=1;in_world_session=1;spawn=0;player_id=2`，guest 尚未进入物化恢复，更未进入攻击 settle/action。
+- guest 主线程仍持续占用约 105% CPU；进程栈采样位于 Unity/Mono 原生 tick，并非 Python 脚本、Go 服务或 Harmony 崩溃。
+- host 一直正常发布状态，直到自身 880 秒驱动超时生成失败报告；Go 服务端本轮 0 协议拒绝、0 异常。清理器已停止两端 Unity 与服务，并恢复临时插件和存档。
+- 本轮没有 `result-guest.json`，因此没有 owner/follower 伤害结论；GAM-01 保持未开始，不能把 host 报告当成通过证据。
+
 ### 稳定错误码与本地化
 
 记录：[1.0-error-codes-20261225T133632Z.json](1.0-error-codes-20261225T133632Z.json)

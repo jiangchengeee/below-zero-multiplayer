@@ -253,3 +253,5 @@
 | P-110 | Release DLL 携带 driver、环境覆盖、文件日志和 ForTest 钩子 | ✅ 已修 |
 | D-58 | 生产/E2E 两套产物；E2E 才定义 BZM_E2E，生产不含测试能力 | ✅ |
 | P-111 | FiltrationMachine 错误 Harmony 目标让整个 PatchAll 失败；E2E 必须查挂载日志 | ✅ 已修 |
+| P-112 | RESPAWN schema 漏掉客户端已发布的 hasBed 第四参数 | ✅ 已修 |
+| P-113 | 机器 suppression 早于 INWORLD/WaitScreen 结束，覆盖残余原版初始化 | ✅ 代码已修，GAM-01 待验 |

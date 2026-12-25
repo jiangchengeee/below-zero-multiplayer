@@ -736,3 +736,23 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 目标改为 `FiltrationMachine.UpdateFiltering`；GAM-01 E2E 必须确认 `BZM: Harmony Trigger 钩子已挂` 且无 `Patching exception`。
 - **依据**: `BaseMachineSimulationPatches.cs:FiltrationMachineSimulationPatch`；真实 `bepinex-host.log`。
 - **验证**: 修订后真实 host 日志确认挂载成功；攻击场景因 guest 加载慢在 ready 前主动中止，最终 GAM-01 伤害/声音数据尚未完成。
+
+**P-112 统一 schema 按旧注释把 `RESPAWN` 写为 3 参数，但客户端已发布 `hasBed` 第四参数** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 统一入站协议 schema / 复活点转发
+- **症状**: 真实双 Unity 中服务端每秒拒绝 `RESPAWN has 4, want 3`，host 的 `hasBed` 复活点广播无法到达远端；通用 schema 测试只按 shape 自己构造参数，因此没有发现生产线形与表不一致。
+- **原因**: 客户端自 `71555e5` 已发送 `x/y/z/hasBed`，统一 schema 依据更早的三参数注释写成了 `exactArgs(3)`。
+- **修法**: 改为 `exactArgs(4)`，同步 `message.go` 注释和协议表；新增 `TestRespawnSchemaMatchesPublishedHasBedFlag`，正向接受生产四参数并拒绝旧三参数。
+- **依据**: `server-go/internal/proto/schema.go:122`；`server-go/internal/proto/schema_test.go:143`；`src/BelowZeroMultiplayer/Plugin.cs:795`。
+- **验证**: `go test -race ./internal/proto`；修复后真实 Go/双 Unity 重跑服务端不再出现 `RESPAWN` 拒绝，失败报告见 `docs/acceptance/1.0-creature-attack-failed-guest-worldopen-20261225T151800Z.json`。guest 仍卡在原版 `WorldOpen`，该失败不能归因于本协议修复。
+
+**P-113 机器门控只在 restore ready 后才开始抑制，仍会覆盖 restore 后到 `INWORLD/WaitScreen` 结束前的原版初始化** — ✅ 代码已修，真实 GAM-01 待验证
+
+- 日期: 2026-12-25
+- 模块: base machine Harmony / WorldOpen 生命周期
+- **症状/风险**: `IsWorldRestoreReady` 已为真、但客户端尚未发出 `INWORLD` 或仍处于 `WaitScreen` 时，非 owner 的机器原生 `Update` 会被抑制；Unity 在这个窗口仍可能依赖 `UpdateFiltering/Update/CrafterLogic.Update` 完成初始化。
+- **原因**: P-98 只把门控从“会话已建立”推迟到“物化恢复完成”，没有覆盖恢复完成后的剩余加载窗口。
+- **修法**: 新增 `IsWorldGameplayReady = restoreReady && inWorldAnnounced && !WaitScreen.IsWaiting`，机器原生更新只在 gameplay ready 后受 simulation ownership 约束；E2E 就绪判定复用同一事实来源，并写逐项 `wait-<role>.txt` 诊断。
+- **依据**: `src/BelowZeroMultiplayer/Plugin.Storage.cs:92`、`Plugin.Storage.cs:128`、`Plugin.Storage.cs:435`；`WorldStateTestDriver.cs:263`。
+- **验证**: `TreatWarningsAsErrors` 双 flavour 均 0/0，生产/E2E 发布面审计通过。真实双 Unity 最新运行在 guest 原生 `WorldOpen`、`restore=0` 时即阻塞，尚未走到本修复分支；因此只记为代码修复，不宣称 GAM-01 已通过。

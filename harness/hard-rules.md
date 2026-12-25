@@ -182,7 +182,7 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 `HELLO` 必须携带版本，`WELCOME` 必须回传服务端版本；不匹配使用 `PROTOCOL_REJECTED`，不能先进入房间再随机坏功能。客户端确认不兼容后必须停止重连并显示明确提示（P-100）。
 
 **R-51 C→S 帧先在统一 schema 校验，再进入 handler；帧和参数必须有硬上限。**
-新增/修改消息必须同步 `proto/schema.go` 和 schema 测试。TCP/KCP 文本帧 512 KiB、单参数 384 KiB、裸 UDP 1200 B；畸形消息返回 `protocol_invalid`，不能靠每个 handler 各自猜测（P-101）。
+新增/修改消息必须同步 `proto/schema.go` 和 schema 测试；精确参数数量必须按客户端实际发布的线形做正向回归，不能只靠全表自动填充“数量正确”的合法参数。TCP/KCP 文本帧 512 KiB、单参数 384 KiB、裸 UDP 1200 B；畸形消息返回 `protocol_invalid`，不能靠每个 handler 各自猜测（P-101/P-112）。
 
 **R-52 服务端错误只发稳定 code 和纯数据 detail，客户端按 code 本地化。**
 `ERROR`、`PROTOCOL_REJECTED`、`WORLD_ERROR`、lease/sim deny 禁止发送自由英文句子。新增 code 必须同步服务端命名、客户端映射和错误码目录（P-102）。

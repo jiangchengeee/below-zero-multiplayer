@@ -173,3 +173,8 @@
   - `BzmE2E` 独立构建 flavour；生产 `bin/Release` 完全剔除 driver、环境覆盖、ForTest/Debug 操作、测试日志与 Core override，E2E 输出 `bin/E2E`
   - 所有 Unity 启动器统一经 `plugin_build.py`；自动源码预处理与 DLL 字符串双向审计
   - 两轮 `TreatWarningsAsErrors` 0/0；生产 DLL 禁止项命中 0，E2E 必需项缺失 0；新增 R-58/P-110/D-58，G0 11/11
+- 2026-12-25 · commit `20af35e`：协议真实线形与世界就绪诊断（GAM-01 仍未完成）
+  - `RESPAWN` 恢复为客户端已发布的 4 参数 `x/y/z/hasBed`，新增生产线形正向测试；真实重跑服务端 0 协议拒绝
+  - 机器原生更新放行延长到 `restoreReady && announced && !WaitScreen`；E2E 每 5 秒写 `wait-<role>.txt` 各项就绪状态
+  - 完整真实运行 host 健康到 880 秒超时，guest 仍卡原生 `WorldOpen`、`restore=0`；失败数据与发布面记录进入 `docs/acceptance/`，GAM-01 保持未开始
+  - Go race/vet、Core 38、dotnet 0 警告、真实 Go 重启 rev22、Python 与发布面审计通过；补强 R-51，新增 P-112/P-113
