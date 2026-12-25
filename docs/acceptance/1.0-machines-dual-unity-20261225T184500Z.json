@@ -1,0 +1,42 @@
+{
+  "recorded_at": "2026-12-25T18:45:00Z",
+  "commit": "cc82f5d6370ea6f1c5396f1cb13907e7853ead24",
+  "scenario": "persistent-machines",
+  "ok": true,
+  "errors": [],
+  "world_id": "world_0f127312ebf9f67d",
+  "guest_action": "basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0|Pipe|120",
+  "running_machine_uid": "basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0",
+  "snapshots": {
+    "guest": {
+      "kind": "fabricator",
+      "recipe": "515",
+      "in_progress": "1",
+      "progress": "0.100261912",
+      "craft_duration": "120.101563",
+      "num_crafted": "5"
+    },
+    "host": {
+      "kind": "fabricator",
+      "recipe": "515",
+      "in_progress": "1",
+      "progress": "0.09764364",
+      "craft_duration": "120.101563",
+      "num_crafted": "5"
+    },
+    "reopen_after_go_and_unity_restart": {
+      "kind": "fabricator",
+      "recipe": "515",
+      "in_progress": "1",
+      "progress": "0.278829217",
+      "craft_duration": "120.101563",
+      "num_crafted": "5"
+    }
+  },
+  "checks": [
+    "guest started a real Pipe recipe",
+    "host followed recipe, progress, in_progress, duration and crafted count",
+    "Go and Unity restart plus reopen preserved the running recipe and progress",
+    "strict machine comparison reported no errors"
+  ]
+}

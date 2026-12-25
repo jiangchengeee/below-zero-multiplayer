@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "world_id": "world_68340cd1c45d8dc6",
+  "world_id": "world_76577cba2ee1ca5e",
   "roles_after_restart": {
     "anon:00000000000000000000000000000001": [
       "creator",
@@ -16,5 +16,5 @@
     ]
   },
   "admin_mutation_revision": 1,
-  "recorded_at": "2026-12-25T13:38:24.339898+00:00"
+  "recorded_at": "2026-12-25T18:47:45.193684+00:00"
 }

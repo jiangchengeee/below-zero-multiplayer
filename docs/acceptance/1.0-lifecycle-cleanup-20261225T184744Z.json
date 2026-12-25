@@ -1,8 +1,8 @@
 {
   "ok": true,
-  "elapsed_seconds": 0.647,
+  "elapsed_seconds": 0.686,
   "readonly_and_kick": {
-    "world_id": "world_9edf7957fcd74987",
+    "world_id": "world_ecb4c66e04b0d8a6",
     "readonly": {
       "simulation_released": true,
       "topology_released": true,
@@ -15,7 +15,7 @@
     }
   },
   "handoff_close_shutdown": {
-    "world_id": "world_67432ce04f7096a7",
+    "world_id": "world_b35d2eff180bdfdd",
     "handoff": {
       "coordinator_player_id": 4,
       "departing_simulation_released": true,
@@ -33,5 +33,5 @@
       "reacquired_after_restart": true
     }
   },
-  "recorded_at": "2026-12-25T13:52:26.800722+00:00"
+  "recorded_at": "2026-12-25T18:47:44.360328+00:00"
 }
