@@ -1,0 +1,36 @@
+{
+  "recorded_at": "2026-12-25T19:25:58Z",
+  "scenario": "persistent-machine-takeover",
+  "ok": true,
+  "errors": [],
+  "machine_uid": "basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0",
+  "recipe": 515,
+  "duration": 12.1015625,
+  "original_owner_before_disconnect": {
+    "role": "guest",
+    "player_id": 2,
+    "owner_kind": "exclusive",
+    "in_progress": "1",
+    "progress": 0.2532588
+  },
+  "new_owner_after_disconnect": {
+    "role": "host",
+    "player_id": 1,
+    "owner_kind": "transient",
+    "local_owner": true,
+    "completed": true
+  },
+  "terminal_state": {
+    "host": {"recipe": "-1", "in_progress": "0"},
+    "reopen_after_go_and_unity_restart": {
+      "recipe": "-1",
+      "in_progress": "0"
+    }
+  },
+  "checks": [
+    "guest owned the running fabricator and was forcibly disconnected before completion",
+    "server released the guest owner and host acquired the machine from remaining progress",
+    "host completed the recipe without blocking or resetting progress",
+    "Go and Unity restart plus reopen preserved the single completed terminal state"
+  ]
+}
