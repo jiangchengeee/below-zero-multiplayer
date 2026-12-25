@@ -169,3 +169,7 @@
   - `worldlease` 也绑定 identity+playerID，普通清理按 World/连接，管理员撤销按 identity scope
   - 断开/踢出/只读/交接/关世界/停机统一先撤销 simulation 再清资源与 SeaTruck topology lease
   - 110 个 Go race 测试、7 个生命周期场景；真实 TCP E2E 0.647 秒通过只读/踢出/交接/关世界/SIGTERM/重启；新增 R-57/P-108/P-109/D-57
+- 2026-12-25 · commit `433dbbd`：E2E 测试钩子与生产 Release 隔离（PTC-11/G0）
+  - `BzmE2E` 独立构建 flavour；生产 `bin/Release` 完全剔除 driver、环境覆盖、ForTest/Debug 操作、测试日志与 Core override，E2E 输出 `bin/E2E`
+  - 所有 Unity 启动器统一经 `plugin_build.py`；自动源码预处理与 DLL 字符串双向审计
+  - 两轮 `TreatWarningsAsErrors` 0/0；生产 DLL 禁止项命中 0，E2E 必需项缺失 0；新增 R-58/P-110/D-58，G0 11/11
