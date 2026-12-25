@@ -1,0 +1,29 @@
+{
+  "recorded_at": "2026-12-25T19:27:19Z",
+  "ok": true,
+  "world_id": "world_d317a0252a4da575",
+  "players": {
+    "host_player_id": 1,
+    "old_connection_player_id": 2,
+    "reconnected_player_id": 3
+  },
+  "restored": {
+    "world_role": "member",
+    "private_player_state": true,
+    "creature": "fish-reconnect",
+    "machine": "basemachine:filtration:test",
+    "topology_generation": 1
+  },
+  "ownership": {
+    "old_owner_released_after_disconnect": true,
+    "old_owner_did_not_resurrect": true,
+    "host_acquired_released_p2_authority": true,
+    "new_connection_can_acquire_after_release": true
+  },
+  "checks": [
+    "same identity reconnected on a new player ID and retained member role",
+    "private state and creature, machine and topology state restored",
+    "old simulation and topology ownership was released before reconnect",
+    "new connection did not inherit busy ownership and could acquire after release"
+  ]
+}
