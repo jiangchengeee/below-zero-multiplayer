@@ -22,3 +22,5 @@
 - **匿名身份没有找回机制**：删除本机文件或损坏备份后换新号，原 World 创建者权限无法恢复；这是无账号系统的预期边界，不能用聊天名或 IP 自动认领。
 - **P0 动态状态剩余边界**：连续 health/power、未驾驶 vehicle pose 与电池 charge 在 `kill -9` 下最多损失约 2 秒尾差；正常关闭/交接强制 flush。personal snapshot 暂不含氧量/床复活点。BreakableResource 掉落通过 0.75 秒、14m 扫描发现，需继续扩大资源 prefab 实机覆盖。
 - **P0 兼容边界**：旧客户端仍可写 legacy BASE 整对象，但没有新 cell/fire/creature/private-state 语义；正式双方应使用同一 P0 客户端/服务端版本。
+- **P1 四玩家真实容量 — ✅ 已通过**：4 Unity 同 World，33容器/6电池/69 base cell；member3 重连、host handoff、Go SIGKILL/reopen 全部通过。Go RSS峰值52.83MiB、CPU峰值8%，服务端不是瓶颈（D-40）。
+- **P1 下一轮边界**：还需8–16协议机器人长跑、网络抖动/重复乱序/磁盘满/checkpoint 损坏故障注入；四 Unity 同机加载约5.5分钟，后续不要靠继续堆本机 Unity 测容量。

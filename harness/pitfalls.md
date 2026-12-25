@@ -520,3 +520,22 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 仅首次无服务器私人状态时，对 Inventory/Equipment 每个 Pickupable 计算 `UUID = SHA256(identity + '\0' + oldUid)` 的前 16 字节并覆盖 `UniqueIdentifier.Id`；快捷栏继续绑定同一对象，随后发布 baseline。已有私人状态重连时直接恢复，不再次重键（commit `b9497fc`）。
 - **依据**: `UnityPlayerStateWorld.RekeyPersonalItems`；`PlayerStateReplication.OnWorldRestoreComplete`。
 - **验证**: 真实 `persistent-world` 报告 host/guest 个人 INV+EQUIP+QUICK 行交集为 0；guest 与 reopen 的库存、6 个装备槽和 5 个快捷栏逐行完全一致。
+
+**P-89 四端同时恢复时 `Base.masks` 可为 null，结构化基地 apply 在真实 4-process 负载下 NRE** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: `UnityBaseWorld.ApplyCells`
+- **症状**: 双开测试未触发；四玩家 P1 时日志出现 `NullReferenceException ... UnityBaseWorld.ApplyCells`，两个基地快照均未应用，游戏暂时保留 base-save 原状所以表面没崩。
+- **原因**: `Base.AllocateArrays` 不保证初始化 `masks`；Capture 已按可选处理，Apply 写 `b.masks[index]` 前只检查 index 没判 null。
+- **修法**: `b.masks != null && index < b.masks.Length` 才写；修复后四端均恢复 69 base cell（commit `28779d3`）。
+- **依据**: `src/BelowZeroMultiplayer/WorldState/UnityBaseWorld.cs:ApplyCells`。
+- **验证**: 修复后真实四玩家日志无 base apply warning，phase1/reopen base geometry 一致。
+
+**P-90 四玩家报告在不同结束时间采集，会把自然变化误判成状态分叉** — ✅ 测试/判定修正
+
+- 日期: 2026-12-25
+- 模块: P1 四玩家编排 / comparator
+- **症状**: member2/3 还加载时 host/guest 已完成 settle/report；几分钟后 member2/3 触发 republish，容器和电池自然变化，报告却按同一时刻精确比较。reopen 电池从 `.9803/.7303` 自然充电到 `1.0/.8553` 也被误判 failure，但 checkpoint 401 证明恢复值正确。
+- **原因**: 旧 driver 只等 ready-host/guest；真实 charge/运行状态随时间变化，跨分钟报告不能直接 equality。
+- **修法**: `persistent-p1` 等四端 ready 后才统一 settle/action；容器/base 精确比较，电池比较拓扑并记录 charge drift。最终记录保留失败迭代和最终通过数据（commit `28779d3`）。
+- **验证**: `docs/acceptance/p1-stress-final-20261225T054330Z.json` 为 0 error；phase1 drift 最大 `0.000021`，reopen 两个充电槽 drift `+0.0197/+0.125`，其余 0。

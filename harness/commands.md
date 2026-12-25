@@ -63,6 +63,13 @@ python3 tools/run_container_e2e.py --scenario persistent-conflict --timeout 900
 ```
 测试脚本会给 Go server 独立 session，并在重启前等待端口真正关闭；不要退回旧 `killpg(pid)` 假定。
 
+四玩家 P1 真实压测与故障注入（约6–8分钟；自动记录真实指标）：
+```bash
+python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
+ls -lt docs/acceptance/p1-stress-*.json
+```
+脚本真实运行 host/guest/member2/member3，覆盖 member3 同 identity 重连、host 协调者交接、Go SIGKILL、reopen；停止后自动恢复插件。真实数据必须提交到 `docs/acceptance/`。
+
 ## 启动两个实例（窗口模式 960x600）
 ```bash
 cd "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero"

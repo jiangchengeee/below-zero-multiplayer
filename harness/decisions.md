@@ -187,3 +187,8 @@ ANIM 节流也 0.033s。
 背景：游戏是单机存档，同一 base save 携带一套玩家 Inventory/Equipment。多人直接加载会让角色拥有相同 UID 的“个人物品”，而 shared container 又不能承载私人背包。
 决定：每 World 以 `playerstate:<identity>` 保存个人 Inventory/Equipment/QuickSlots/Health/Food/Water/Heat，只在本 identity 的 WORLD_RESTORE 中下发，不进入广播/space interest。首次无此 identity 状态时按 `identity + oldUid` 派生 UUID 重键本人物品后发 baseline；后续重连按服务器状态恢复。Personal source updates wait for all worlditem lease queue empty，确保“先世界 tombstone/drop，后个人快照”。
 后果：同一角色重连库存/6 个装备槽/5 个快捷栏保持一致，不同角色不再共享 item UID；氧量、床/复活点仍是实时/本地状态，不在这一版私人快照内。共享容器中的物品仍走共享容器 UID/lease，不因离开持有 playerstate 而消失。
+
+**D-40 P1 首轮容量用 4 个真实 Unity，后续规模用协议机器人而不是继续堆本机 Unity**
+背景：真实 4 个 Unity 同机并发加载 9.5MB base 约需5.5分钟，主要消耗在本机 Unity/streaming；同期 Go RSS 仅17–53MiB、CPU 1.6–8%，服务端远未饱和。继续增加 Unity 会先压垮测试机，测不到服务器容量。
+决定：4 个真实 Unity 作为 adapter/Session/故障验收上限；8–16 在线容量和长时间压力用真实 KCP/TCP 协议机器人扩展，真实 Unity 保留4个。所有 P1 结果写 JSON，保留失败迭代。当前不扩大2秒 dirty 窗口，因为 journal 峰值约0.69MiB、checkpoint约0.42MiB，不值得用更大 kill-9 尾差换微小写盘收益。
+后果：四玩家真实压测已证明容量、重连、handoff 和 SIGKILL/reopen；下一步瓶颈是网络/磁盘故障注入与机器人规模，不是增加本机游戏窗口。

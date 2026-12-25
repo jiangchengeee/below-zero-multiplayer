@@ -160,3 +160,8 @@ fire/creature/baseruntime/vehicle/worlditem 走 `ENTITY_FIELDS/REMOVE`；死亡�
 **R-44 私人库存/装备/快捷栏/生存状态只能按 identity 存取，不能广播或混入共享容器。**
 首次没有服务器私人状态时，按 `identity + 原物品 UID` 稳定重键个人物品，再发布 baseline，避免两个玩家从同一 base save 得到相同 UID 的复制装备（P-88）。
 私人状态更新要等 worlditem lease 队列清空，确保“世界物品 tombstone/掉落实例”先于个人库存快照；重连只恢复同一 identity（P-87）。
+
+**R-45 四玩家真实压测必须在统一 barrier 后比较，并记录真实资源数据。**
+host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；否则先完成者报告与后到者基线不是同一时间点（P-90）。
+容器和 base cell 精确比较；电池必须比较 owner/index/battery UID/TechType 拓扑，charge 允许自然充放电 drift 并写入记录。
+每次 P1 验收必须真实覆盖同 identity 重连、协调者交接、Go `SIGKILL`、reopen，并保存 RSS/CPU/revision/磁盘/lease/state failure 数据到 `docs/acceptance/`。

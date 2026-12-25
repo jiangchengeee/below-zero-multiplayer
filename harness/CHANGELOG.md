@@ -91,3 +91,8 @@
   - 性能：`WORLD_BATCH` 单 revision 保存约700条 progress；动态 dirty batch 2秒 flush；真实 revision 从 714/2117 降到约129
   - 测试：修复 server 独立 PGID/端口关闭；真实 persistent-world/newgame/handoff/conflict、协议 revision 19、Go race/vet、Core 30 全通过
   - 云端发布 `1e6e3b10…f0ca`，备份 `20261225-050136-p0-durable`；本机 DLL `cf6443ba…4c66`
+- 2026-12-25 · commit `28779d3`：P1 四玩家真实压测与真实数据
+  - 新增 `run_p1_stress_e2e.py`：4 Unity + 0.5s RSS/CPU/revision/磁盘采样；同 identity 重连、handoff、Go SIGKILL、reopen
+  - 修复四端才触发的 `Base.masks=null`；统一四端 ready barrier；电池按拓扑比较并记录正常充电 drift
+  - 最终 `p1-stress-final-20261225T054330Z.json`：0 error；RSS avg17.02/peak52.83MiB，CPU avg1.59/peak8%，rev405/cp397，world10.10MiB，journal0.66MiB，checkpoint0.40MiB
+  - 保留 iter1..3 真实失败数据；新增 P-89/P-90、R-45、D-40

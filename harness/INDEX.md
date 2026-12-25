@@ -197,3 +197,7 @@
 | D-37 | BASE=meta+stable cell；旧整 protobuf 仅兼容 | ✅ |
 | D-38 | fire/creature/baseruntime/vehicle/worlditem 统一 durable field 层 | ✅ |
 | D-39 | private Inventory/Equipment/QuickSlots/vitals 按 identity 持久 | ✅ |
+| P-89 | 四端恢复 `Base.masks=null` → ApplyCells NRE；双开无法触发 | ✅ 已修 |
+| P-90 | 异步四端 report/电池充电误判分叉 → 统一 barrier + charge drift | ✅ 判定修正 |
+| R-45 | 四玩家统一 barrier；拓扑比较；必须覆盖重连/handoff/SIGKILL/指标 | ✅ |
+| D-40 | 4 真实 Unity 为上限，8–16 容量用协议机器人；当前不扩大2秒窗口 | ✅ |
