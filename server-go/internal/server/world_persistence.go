@@ -48,6 +48,8 @@ type persistentWorldState struct {
 	energyCells              map[string]worldspatial.CellKey
 	positions                map[int]worldspatial.Position
 	playerCells              map[int]worldspatial.CellKey
+	loadedEntities           map[int]map[string]bool
+	loadedKinds              map[int]map[string]bool
 	interests                map[int]map[string]bool
 	restored                 map[int]bool
 	mutationsSinceCheckpoint int
@@ -132,6 +134,8 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		energyCells:    make(map[string]worldspatial.CellKey),
 		positions:      make(map[int]worldspatial.Position),
 		playerCells:    make(map[int]worldspatial.CellKey),
+		loadedEntities: make(map[int]map[string]bool),
+		loadedKinds:    make(map[int]map[string]bool),
 		interests:      make(map[int]map[string]bool),
 		restored:       make(map[int]bool),
 	}
@@ -656,31 +660,40 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 	}
 	snapshot := state.store.Snapshot()
 	observer, hasPosition := state.positions[c.PlayerID]
+	loaded, loadedKinds := copyLoadedMaps(
+		state.loadedEntities[c.PlayerID], state.loadedKinds[c.PlayerID],
+	)
 	p.mu.Unlock()
 
 	entities := make([]string, 0, len(snapshot.Entities))
 	deliveredInterest := make(map[string]bool)
 	for entity := range snapshot.Entities {
 		value := snapshot.Entities[entity]
-		if hasPosition && artifactOutsideInterest(entity, value, observer) {
-			continue
-		}
-		if hasPosition && strings.HasPrefix(entity, "container:") &&
-			value.Kind == "container.snapshot" {
-			var container persistedContainer
-			if json.Unmarshal(value.Payload, &container) == nil {
-				if cell, indexed := worldspatial.ParseCellKey(container.Cell); indexed &&
-					!worldspatial.Near(observer, cell, worldspatial.DefaultRadius) {
-					continue
+		if reported, active := explicitEntityLoaded(entity, loaded, loadedKinds); reported {
+			if !active {
+				continue
+			}
+		} else {
+			if hasPosition && artifactOutsideInterest(entity, value, observer) {
+				continue
+			}
+			if hasPosition && strings.HasPrefix(entity, "container:") &&
+				value.Kind == "container.snapshot" {
+				var container persistedContainer
+				if json.Unmarshal(value.Payload, &container) == nil {
+					if cell, indexed := worldspatial.ParseCellKey(container.Cell); indexed &&
+						!worldspatial.Near(observer, cell, worldspatial.DefaultRadius) {
+						continue
+					}
 				}
 			}
-		}
-		if hasPosition && value.Kind == "energy.slot" {
-			var slot persistedEnergySlot
-			if json.Unmarshal(value.Payload, &slot) == nil && slot.Exists {
-				if cell, indexed := worldspatial.ParseCellKey(slot.Cell); indexed &&
-					!worldspatial.Near(observer, cell, worldspatial.DefaultRadius) {
-					continue
+			if hasPosition && value.Kind == "energy.slot" {
+				var slot persistedEnergySlot
+				if json.Unmarshal(value.Payload, &slot) == nil && slot.Exists {
+					if cell, indexed := worldspatial.ParseCellKey(slot.Cell); indexed &&
+						!worldspatial.Near(observer, cell, worldspatial.DefaultRadius) {
+						continue
+					}
 				}
 			}
 		}

@@ -11,6 +11,7 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly UnityEnergyWorld _world;
         private readonly EnergySyncCore _core;
         private readonly PluginWorldSyncLog _log;
+        private float _spatialReportTimer;
 
         public EnergyReplication(Plugin plugin)
         {
@@ -71,7 +72,15 @@ namespace BelowZeroMultiplayer.WorldState
         public void ReportEntityCells()
         {
             if (!_plugin.IsPersistentWorldSession) return;
-            _plugin.ReportEntityCells(_world.CaptureEntityPositions());
+            List<WorldEntityPosition> positions = _world.CaptureEntityPositions();
+            _plugin.ReportEntityCells(positions);
+            _plugin.ReportLoadedEntities("energy", positions);
+        }
+
+        public void ReportLoadedEntities()
+        {
+            if (!_plugin.IsPersistentWorldSession) return;
+            _plugin.ReportLoadedEntities("energy", _world.CaptureEntityPositions());
         }
 
         public void RequestPublish(float delaySeconds)
@@ -85,12 +94,23 @@ namespace BelowZeroMultiplayer.WorldState
             ReportEntityCells();
             _core.RequestPublish(0.75);
         }
-        public void Update() { _core.Tick(); }
+        public void Update()
+        {
+            _core.Tick();
+            _spatialReportTimer += Time.unscaledDeltaTime;
+            if (_spatialReportTimer < 5f) return;
+            _spatialReportTimer = 0f;
+            ReportEntityCells();
+        }
         public bool HandleNetworkMessage(NetMessage msg)
         {
             return _core.HandleMessage(new WorldMessage(msg.Type, msg.Args));
         }
         public List<SyncEnergySlot> CaptureDebugState() { return _world.CaptureLoadedSlots(); }
+        internal List<WorldEntityPosition> CaptureEntityPositionsForTest()
+        {
+            return _world.CaptureEntityPositions();
+        }
 
         public void ResetSession()
         {

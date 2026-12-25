@@ -762,6 +762,7 @@ namespace BelowZeroMultiplayer
             {
                 string restoreID = _pendingWorldRestoreID;
                 _pendingWorldRestoreID = null;
+                Plugin.ReportWorldSpatialMetadataForRestore();
                 Sender("WORLD_RESTORE_REQ", new[] { restoreID });
             }
             if (_worldDownloading && _hint != null)

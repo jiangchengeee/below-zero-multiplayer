@@ -2,10 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
@@ -94,6 +96,11 @@ func (p *worldPersistence) updatePosition(
 	sort.Strings(entities)
 	for _, entity := range entities {
 		if strings.HasPrefix(entity, "container:") {
+			if reported, loaded := explicitEntityLoaded(
+				entity, state.loadedEntities[playerID], state.loadedKinds[playerID],
+			); reported && !loaded {
+				continue
+			}
 			uid := strings.TrimPrefix(entity, "container:")
 			entityCell, known := state.containerCells[uid]
 			if known && !worldspatial.Near(position, entityCell, worldspatial.DefaultRadius) {
@@ -114,6 +121,11 @@ func (p *worldPersistence) updatePosition(
 			continue
 		}
 		if strings.HasPrefix(entity, "energy:") {
+			if reported, loaded := explicitEntityLoaded(
+				entity, state.loadedEntities[playerID], state.loadedKinds[playerID],
+			); reported && !loaded {
+				continue
+			}
 			key := strings.TrimPrefix(entity, "energy:")
 			slot := state.energy[key]
 			entityCell, known := state.energyCells[key]
@@ -131,6 +143,11 @@ func (p *worldPersistence) updatePosition(
 			continue
 		}
 		artifact := state.artifacts[entity]
+		if reported, loaded := explicitEntityLoaded(
+			entity, state.loadedEntities[playerID], state.loadedKinds[playerID],
+		); reported && !loaded {
+			continue
+		}
 		artifactCell, ok := state.artifactCells[entity]
 		if ok && !worldspatial.Near(position, artifactCell, worldspatial.DefaultRadius) {
 			continue
@@ -162,6 +179,8 @@ func (p *worldPersistence) forgetPlayer(worldID string, playerID int) {
 	if state := p.active[worldID]; state != nil {
 		delete(state.positions, playerID)
 		delete(state.playerCells, playerID)
+		delete(state.loadedEntities, playerID)
+		delete(state.loadedKinds, playerID)
 		delete(state.interests, playerID)
 		delete(state.restored, playerID)
 	}
@@ -180,6 +199,11 @@ func (p *worldPersistence) shouldDeliverEntity(
 		// A live delta sent before the client's full restore can be applied
 		// against an empty baseline. The upcoming restore will include it.
 		return false
+	}
+	if reported, loaded := explicitEntityLoaded(
+		entity, state.loadedEntities[playerID], state.loadedKinds[playerID],
+	); reported {
+		return loaded
 	}
 	position, positioned := state.positions[playerID]
 	if !positioned {
@@ -214,6 +238,167 @@ func (p *worldPersistence) shouldDeliverEntity(
 	}
 	interest := state.interests[playerID]
 	return interest == nil || interest[entity]
+}
+
+func loadedEntityPrefix(kind string) string {
+	switch kind {
+	case "container", "energy", "base", "ghost":
+		return kind + ":"
+	default:
+		return ""
+	}
+}
+
+func explicitEntityLoaded(
+	entity string, loaded map[string]bool, kinds map[string]bool,
+) (reported bool, active bool) {
+	split := strings.IndexByte(entity, ':')
+	if split <= 0 {
+		return false, false
+	}
+	kind := entity[:split]
+	if !kinds[kind] {
+		return false, false
+	}
+	return true, loaded[entity]
+}
+
+func copyLoadedMaps(
+	loaded, kinds map[string]bool,
+) (map[string]bool, map[string]bool) {
+	loadedCopy := make(map[string]bool, len(loaded))
+	for entity, active := range loaded {
+		loadedCopy[entity] = active
+	}
+	kindsCopy := make(map[string]bool, len(kinds))
+	for kind, reported := range kinds {
+		kindsCopy[kind] = reported
+	}
+	return loadedCopy, kindsCopy
+}
+
+func (p *worldPersistence) reportLoadedEntities(
+	worldID string, c *hub.Client, kind string, uids []string,
+) {
+	if c == nil || c.PlayerID == 0 {
+		return
+	}
+	prefix := loadedEntityPrefix(kind)
+	if prefix == "" {
+		return
+	}
+
+	p.mu.Lock()
+	state := p.active[worldID]
+	if state == nil {
+		p.mu.Unlock()
+		return
+	}
+	old := state.loadedEntities[c.PlayerID]
+	next := make(map[string]bool, len(old)+len(uids))
+	for entity, active := range old {
+		if !strings.HasPrefix(entity, prefix) {
+			next[entity] = active
+		}
+	}
+	for _, uid := range uids {
+		next[prefix+uid] = true
+	}
+	changed := false
+	for entity := range old {
+		if strings.HasPrefix(entity, prefix) && !next[entity] {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		for entity := range next {
+			if strings.HasPrefix(entity, prefix) && !old[entity] {
+				changed = true
+				break
+			}
+		}
+	}
+	kinds := state.loadedKinds[c.PlayerID]
+	if kinds == nil {
+		kinds = make(map[string]bool)
+		state.loadedKinds[c.PlayerID] = kinds
+	}
+	kinds[kind] = true
+	state.loadedEntities[c.PlayerID] = next
+	if changed {
+		count := 0
+		for entity := range next {
+			if strings.HasPrefix(entity, prefix) {
+				count++
+			}
+		}
+		log.Printf("[空间] player=%d kind=%s active=%d", c.PlayerID, kind, count)
+	}
+
+	var outgoing [][]byte
+	if state.restored[c.PlayerID] {
+		added := make([]string, 0)
+		for entity := range next {
+			if strings.HasPrefix(entity, prefix) && !old[entity] {
+				added = append(added, entity)
+			}
+		}
+		sort.Strings(added)
+		revision := state.store.LatestRevision()
+		interest := state.interests[c.PlayerID]
+		if interest == nil {
+			interest = make(map[string]bool)
+			state.interests[c.PlayerID] = interest
+		}
+		for _, entity := range added {
+			messages := loadedEntityRestoreMessages(state, worldID, revision, entity)
+			if len(messages) == 0 {
+				continue
+			}
+			outgoing = append(outgoing, messages...)
+			interest[entity] = true
+		}
+	}
+	p.mu.Unlock()
+
+	for _, message := range outgoing {
+		c.SendMessage(message)
+	}
+}
+
+func loadedEntityRestoreMessages(
+	state *persistentWorldState, worldID string, revision uint64, entity string,
+) [][]byte {
+	switch {
+	case strings.HasPrefix(entity, "container:"):
+		uid := strings.TrimPrefix(entity, "container:")
+		items, persisted := state.containers[uid]
+		if !persisted {
+			return nil
+		}
+		return buildRestoreContainerMessages(
+			worldID, revision, uid, mapToSortedItems(items))
+	case strings.HasPrefix(entity, "energy:"):
+		key := strings.TrimPrefix(entity, "energy:")
+		slot, persisted := state.energy[key]
+		if !persisted {
+			return nil
+		}
+		payload, _ := json.Marshal(slot)
+		if message := buildRestoreEnergy(worldID, revision, payload); message != nil {
+			return [][]byte{message}
+		}
+	case strings.HasPrefix(entity, "base:"), strings.HasPrefix(entity, "ghost:"):
+		artifact, persisted := state.artifacts[entity]
+		if !persisted {
+			return nil
+		}
+		if message := buildArtifactRestore(worldID, revision, entity, artifact); message != nil {
+			return [][]byte{message}
+		}
+	}
+	return nil
 }
 
 func (p *worldPersistence) noteEntityDelivery(

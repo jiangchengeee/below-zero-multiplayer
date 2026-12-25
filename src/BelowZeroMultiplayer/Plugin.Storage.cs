@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using BelowZeroMultiplayer.WorldSync.Core;
 using BelowZeroMultiplayer.WorldState;
+using UnityEngine;
 
 namespace BelowZeroMultiplayer
 {
@@ -17,6 +19,8 @@ namespace BelowZeroMultiplayer
         private WorldRuntimeReplication _worldRuntimeReplication;
         private WorldLeaseReplication _worldLeaseReplication;
         private WorldStateTestDriver _worldStateTestDriver;
+        private readonly Dictionary<string, string> _lastLoadedPresence =
+            new Dictionary<string, string>(StringComparer.Ordinal);
 
         internal bool CanSendWorldState
         {
@@ -48,6 +52,18 @@ namespace BelowZeroMultiplayer
         internal int NetworkPlayerId
         {
             get { return _net != null ? _net.PlayerId : 0; }
+        }
+
+        internal bool TryGetLocalPlayerPositionForTest(out Vector3 position)
+        {
+            Vector3? current = ReadMyPosition();
+            if (!current.HasValue)
+            {
+                position = default(Vector3);
+                return false;
+            }
+            position = current.Value;
+            return true;
         }
 
         internal bool IsPersistentWorldSession
@@ -161,6 +177,88 @@ namespace BelowZeroMultiplayer
             }
             if (args != null && args.Count > 1)
                 _net.SendReliable("ENTITY_CELLS", args.ToArray());
+        }
+
+        /// <summary>
+        /// Reports the complete active/loaded set for one spatial entity kind.
+        /// Each adapter owns exactly one kind so reports can never overwrite
+        /// another adapter's presence. Unlike ENTITY_CELLS this is authoritative
+        /// presence: Unity can keep a far base/time-capsule active beyond the
+        /// player's coarse cell, and the server must still deliver its deltas.
+        /// </summary>
+        internal void ReportLoadedEntities(
+            string kind, IList<WorldEntityPosition> positions)
+        {
+            if (!IsPersistentWorldSession || _net == null || !_net.Connected
+                || _net.PlayerId == 0)
+                return;
+            if (kind != "container" && kind != "energy")
+                throw new ArgumentException("Unsupported loaded entity kind.", nameof(kind));
+
+            SortedSet<string> active = new SortedSet<string>(StringComparer.Ordinal);
+            if (positions != null)
+            {
+                for (int i = 0; i < positions.Count; i++)
+                {
+                    WorldEntityPosition sample = positions[i];
+                    if (sample == null || !sample.ActiveInHierarchy
+                        || string.IsNullOrEmpty(sample.Uid)
+                        || sample.Kind != kind) continue;
+                    active.Add(sample.Uid);
+                }
+            }
+            if (active.Count > 512)
+            {
+                Log.LogWarning("BZM: " + kind
+                    + " 激活对象超过 512，跳过完整 presence 上报");
+                return;
+            }
+            string signature = _net.PlayerId.ToString(CultureInfo.InvariantCulture)
+                + "\n" + string.Join("\n", active);
+            string previous;
+            if (_lastLoadedPresence.TryGetValue(kind, out previous)
+                && previous == signature)
+                return;
+
+            string[] args = new string[active.Count + 1];
+            args[0] = kind;
+            int index = 1;
+            foreach (string uid in active) args[index++] = uid;
+            _net.SendReliable("ENTITY_LOADED", args);
+            _lastLoadedPresence[kind] = signature;
+            Log.LogInfo("BZM: ENTITY_LOADED " + kind + " active=" + active.Count);
+        }
+
+        internal void ReportLoadedArtifacts(string kind, IEnumerable<string> uids)
+        {
+            if (!IsPersistentWorldSession || _net == null || !_net.Connected
+                || _net.PlayerId == 0) return;
+            SortedSet<string> sorted = new SortedSet<string>(StringComparer.Ordinal);
+            if (uids != null)
+            {
+                foreach (string uid in uids)
+                {
+                    if (!string.IsNullOrEmpty(uid)) sorted.Add(uid);
+                }
+            }
+            if (sorted.Count > 512) return;
+            string signature = _net.PlayerId.ToString(CultureInfo.InvariantCulture)
+                + "\n" + string.Join("\n", sorted);
+            string previous;
+            if (_lastLoadedPresence.TryGetValue(kind, out previous)
+                && previous == signature) return;
+            string[] args = new string[sorted.Count + 1];
+            args[0] = kind;
+            int index = 1;
+            foreach (string uid in sorted) args[index++] = uid;
+            _net.SendReliable("ENTITY_LOADED", args);
+            _lastLoadedPresence[kind] = signature;
+            Log.LogInfo("BZM: ENTITY_LOADED " + kind + " active=" + sorted.Count);
+        }
+
+        internal void ResetLoadedPresenceCache()
+        {
+            _lastLoadedPresence.Clear();
         }
 
         internal int HoldContainerLeasesForTest(int holdMs)

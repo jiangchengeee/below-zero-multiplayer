@@ -899,7 +899,24 @@ namespace BelowZeroMultiplayer
                     _instance._energyReplication.ResetSession();
                 if (_instance._worldRuntimeReplication != null)
                     _instance._worldRuntimeReplication.ResetSession();
+                _instance.ResetLoadedPresenceCache();
             }
+        }
+
+        /// <summary>
+        /// Sends the active Unity object inventory before WORLD_RESTORE_REQ.
+        /// The server can then include far active objects (for example a time
+        /// capsule or a base kept loaded outside the player's coarse cell).
+        /// </summary>
+        internal static void ReportWorldSpatialMetadataForRestore()
+        {
+            if (_instance == null || _instance._net == null
+                || !_instance.IsPersistentWorldSession) return;
+            if (_instance._containerReplication != null)
+                _instance._containerReplication.ReportLoadedEntities();
+            if (_instance._energyReplication != null)
+                _instance._energyReplication.ReportLoadedEntities();
+            _instance.ReportActiveArtifactPresence();
         }
 
         internal static void MarkWorldRestoreComplete(string worldId)
@@ -3025,6 +3042,15 @@ namespace BelowZeroMultiplayer
 
             Base[] bases = UnityEngine.Object.FindObjectsOfType<Base>();
             bool initial = Time.unscaledTime < _baseInitUntil;
+            HashSet<string> activeBaseKeys = new HashSet<string>();
+            for (int i = 0; i < bases.Length; i++)
+            {
+                Base active = bases[i];
+                if (active != null && !active.isGhost
+                    && active.gameObject.activeInHierarchy)
+                    activeBaseKeys.Add(BaseKey(active));
+            }
+            ReportLoadedArtifacts("base", activeBaseKeys);
 
             _baseDiagTimer += 2f;
             if (_baseDiagTimer >= 5f)
@@ -3099,6 +3125,33 @@ namespace BelowZeroMultiplayer
 
             DiagGhosts();
             PollGhostSync();
+        }
+
+        private void ReportActiveArtifactPresence()
+        {
+            if (!IsPersistentWorldSession) return;
+            HashSet<string> bases = new HashSet<string>();
+            Base[] activeBases = UnityEngine.Object.FindObjectsOfType<Base>();
+            for (int i = 0; i < activeBases.Length; i++)
+            {
+                Base b = activeBases[i];
+                if (b == null || b.isGhost || !b.gameObject.activeInHierarchy) continue;
+                bases.Add(BaseKey(b));
+            }
+            ReportLoadedArtifacts("base", bases);
+
+            HashSet<string> ghosts = new HashSet<string>();
+            ConstructableBase[] candidates =
+                UnityEngine.Resources.FindObjectsOfTypeAll<ConstructableBase>();
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                ConstructableBase ghost = candidates[i];
+                if (ghost == null || ghost.constructed || ghost.gameObject == null
+                    || !ghost.gameObject.scene.IsValid()
+                    || !ghost.gameObject.activeInHierarchy) continue;
+                ghosts.Add(GhostKey(ghost));
+            }
+            ReportLoadedArtifacts("ghost", ghosts);
         }
 
         // 半透明"未完成建造"对象的诊断：看它是什么组件、ghostBase 多大、有没有 UID。
@@ -3450,6 +3503,7 @@ namespace BelowZeroMultiplayer
 
             ConstructableBase[] all = UnityEngine.Resources.FindObjectsOfTypeAll<ConstructableBase>();
             HashSet<string> seen = new HashSet<string>();
+            HashSet<string> activeKeys = new HashSet<string>();
 
             for (int i = 0; i < all.Length; i++)
             {
@@ -3459,6 +3513,7 @@ namespace BelowZeroMultiplayer
 
                 string key = GhostKey(cb);
                 seen.Add(key);
+                if (cb.gameObject.activeInHierarchy) activeKeys.Add(key);
                 // 之前这里 “对面建的就不发” —— 但现在要两边都能加资源（进度双向），
                 // 两边都发快照；收到的进度用 max 合并（见 ApplyGhostAmount）。
 
@@ -3511,6 +3566,7 @@ namespace BelowZeroMultiplayer
                     }
                 }
             }
+            ReportLoadedArtifacts("ghost", activeKeys);
         }
 
         private void OnGhost(NetMessage msg)

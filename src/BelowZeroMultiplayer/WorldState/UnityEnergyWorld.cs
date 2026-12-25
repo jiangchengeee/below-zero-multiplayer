@@ -79,6 +79,9 @@ namespace BelowZeroMultiplayer.WorldState
                     Kind = "energy",
                     Uid = target.Key,
                     Position = target.Mixin.transform.position,
+                    ActiveInHierarchy = target.Mixin.gameObject.activeInHierarchy,
+                    RootName = target.Mixin.transform.root.name,
+                    SceneName = target.Mixin.gameObject.scene.name,
                 });
             }
             return result;

@@ -426,6 +426,11 @@ namespace BelowZeroMultiplayer.WorldState
                 .Append(Quote(_plugin.LocalIdentityPathForTest)).Append(",\n");
             json.Append("  \"identity_outcome\": ")
                 .Append(Quote(_plugin.LocalIdentityOutcomeForTest)).Append(",\n");
+            AppendPlayerPosition(json);
+            AppendEntityPositions(json, "container_positions",
+                _containers.CaptureEntityPositionsForTest(), true);
+            AppendEntityPositions(json, "energy_positions",
+                _energy.CaptureEntityPositionsForTest(), true);
             if (_scenario == "identity")
             {
                 json.Append("  \"identity_only\": true\n}\n");
@@ -488,6 +493,58 @@ namespace BelowZeroMultiplayer.WorldState
             WriteAtomic(Path.Combine(_directory, "result-" + _role + ".json"), json.ToString());
             Plugin.Log.LogInfo("BZM-E2E 结果已写入 result-" + _role + ".json"
                 + (string.IsNullOrEmpty(_error) ? "" : " error=" + _error));
+        }
+
+        private void AppendPlayerPosition(StringBuilder json)
+        {
+            json.Append("  \"player_position\": ");
+            UnityEngine.Vector3 position;
+            if (_plugin.TryGetLocalPlayerPositionForTest(out position))
+            {
+                AppendVector(json, position);
+            }
+            else
+            {
+                json.Append("null");
+            }
+            json.Append(",\n");
+        }
+
+        private static void AppendEntityPositions(
+            StringBuilder json, string name,
+            List<WorldEntityPosition> positions, bool comma)
+        {
+            json.Append("  ").Append(Quote(name)).Append(": [");
+            bool first = true;
+            if (positions != null)
+            {
+                for (int i = 0; i < positions.Count; i++)
+                {
+                    WorldEntityPosition sample = positions[i];
+                    if (sample == null) continue;
+                    if (!first) json.Append(',');
+                    first = false;
+                    json.Append("\n    {\"kind\":").Append(Quote(sample.Kind))
+                        .Append(",\"uid\":").Append(Quote(sample.Uid))
+                        .Append(",\"active\":")
+                        .Append(sample.ActiveInHierarchy ? "true" : "false")
+                        .Append(",\"root\":").Append(Quote(sample.RootName))
+                        .Append(",\"scene\":").Append(Quote(sample.SceneName))
+                        .Append(",\"position\":");
+                    AppendVector(json, sample.Position);
+                    json.Append('}');
+                }
+            }
+            json.Append("\n  ]").Append(comma ? ",\n" : "\n");
+        }
+
+        private static void AppendVector(
+            StringBuilder json, UnityEngine.Vector3 position)
+        {
+            json.Append('[')
+                .Append(position.x.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(position.y.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                .Append(position.z.ToString("R", CultureInfo.InvariantCulture)).Append(']');
         }
 
         private void AppendRuntimeMap(StringBuilder json, string name,

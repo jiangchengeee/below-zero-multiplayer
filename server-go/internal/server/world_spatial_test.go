@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 )
 
@@ -120,6 +121,7 @@ func TestContainerInterestUsesAuthorCellAndRestoresOnEntry(t *testing.T) {
 	})
 	f.server.handleContSyncEnd(f.host, proto.Message{Args: []string{"far-gen"}})
 	assertSessionMessage(t, f.member, "CONT_SYNC_END 1 far-gen")
+	drainSessionMessages(f.host)
 
 	// Entering the far cell materializes that container's current snapshot.
 	f.server.handlePos(f.member, proto.Message{
@@ -163,5 +165,146 @@ func TestExactEntityCellOverridesAuthorApproximation(t *testing.T) {
 	f.server.worldPersistence.mu.Unlock()
 	if cell.X != 7 || !strings.Contains(payload, `"cell":"7:0:0"`) {
 		t.Fatalf("exact cell = %#v payload=%s", cell, payload)
+	}
+}
+
+func TestExplicitLoadedContainerOverridesDistanceAcrossRestoreAndLiveUpdates(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.server.handlePos(f.host, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "500", "0", "0", "0"},
+	}, 0)
+	assertSessionMessage(t, f.member, "POS 1 500 0 0 0")
+	f.server.handlePos(f.member, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "0", "0", "0", "0"},
+	}, 0)
+	assertSessionMessage(t, f.host, "POS 2 0 0 0 0")
+
+	f.server.handleContSyncBegin(f.host, proto.Message{Args: []string{"far-gen"}})
+	assertSessionMessage(t, f.member, "CONT_SYNC_BEGIN 1 far-gen")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContSync,
+		Args: []string{"far-box", "far-gen", "0", "1", "item", "42", ""},
+	})
+	f.server.handleContSyncEnd(f.host, proto.Message{Args: []string{"far-gen"}})
+	assertSessionMessage(t, f.member, "CONT_SYNC_END 1 far-gen")
+
+	// Unity reports a far object as active before request_restore. No restore
+	// message is emitted yet because the member is not marked restored.
+	f.server.handleEntityLoaded(f.member, proto.Message{
+		Type: proto.TypeEntityLoaded,
+		Args: []string{"container", "far-box"},
+	})
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("presence emitted before restore barrier: %s", raw)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	f.server.handleWorldRestoreRequest(f.member, proto.Message{Args: []string{f.record.ID}})
+	begin := assertSessionMessage(t, f.member, "")
+	container := assertSessionMessage(t, f.member, "")
+	end := assertSessionMessage(t, f.member, "")
+	if begin.Type != proto.TypeWorldRestoreBegin ||
+		container.Type != proto.TypeWorldRestoreCont ||
+		container.Arg(2) != "far-box" ||
+		end.Type != proto.TypeWorldRestoreEnd {
+		t.Fatalf("explicit far restore = %#v / %#v / %#v", begin, container, end)
+	}
+
+	// Replacing the loaded set with empty unsubscribes live updates even
+	// though the player is still close to the coarse fallback distance.
+	f.server.handleEntityLoaded(f.member, proto.Message{
+		Type: proto.TypeEntityLoaded, Args: []string{"container"},
+	})
+	drainSessionMessages(f.host)
+	f.acquireLease(t, f.host, "move-1", "container:far-box")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContMove, Args: []string{"item", "far-box", "42"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"container:far-box"}})
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("live update reached unloaded container: %s", raw)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	// Activating it again pushes the current materialized state immediately;
+	// later mutations then continue as live updates.
+	f.server.handleEntityLoaded(f.member, proto.Message{
+		Type: proto.TypeEntityLoaded,
+		Args: []string{"container", "far-box"},
+	})
+	reloaded := assertSessionMessage(t, f.member, "")
+	if reloaded.Type != proto.TypeWorldRestoreCont || reloaded.Arg(2) != "far-box" {
+		t.Fatalf("presence reload = %#v", reloaded)
+	}
+	drainSessionMessages(f.host)
+	f.acquireLease(t, f.host, "move-2", "container:far-box")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContMove, Args: []string{"item", "far-box", "43"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"container:far-box"}})
+	live := assertSessionMessage(t, f.member, "")
+	if live.Type != proto.TypeContMove || live.Arg(2) != "far-box" {
+		t.Fatalf("live update after reload = %#v", live)
+	}
+}
+
+func drainSessionMessages(client *hub.Client) {
+	for {
+		select {
+		case <-client.Send:
+		default:
+			return
+		}
+	}
+}
+
+func TestExplicitLoadedFarBaseRestoresWithoutMovingPlayer(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.server.handlePos(f.member, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "0", "0", "0", "0"},
+	}, 0)
+	assertSessionMessage(t, f.host, "POS 2 0 0 0 0")
+	f.server.handlePos(f.host, proto.Message{
+		Type: proto.TypePos, Args: []string{"0", "0", "0", "0", "0"},
+	}, 0)
+	assertSessionMessage(t, f.member, "POS 1 0 0 0 0")
+	f.markRestored(t, f.member)
+
+	// A base is far by coordinates, but Unity keeps it active in Essentials.
+	f.acquireLease(t, f.host, "far-base", "base:far")
+	f.server.handleBase(f.host, proto.Message{
+		Type: proto.TypeBase,
+		Args: []string{"far", "500", "0", "0", "0", "0", "0", "1", "ZGF0YQ=="},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"base:far"}})
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("far base bypassed spatial fallback: %s", raw)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	f.server.handleEntityLoaded(f.member, proto.Message{
+		Type: proto.TypeEntityLoaded, Args: []string{"base", "far"},
+	})
+	restored := assertSessionMessage(t, f.member, "")
+	if restored.Type != proto.TypeWorldRestoreBase || restored.Arg(3) != "far" {
+		t.Fatalf("explicit far base restore = %#v", restored)
+	}
+
+	f.acquireLease(t, f.host, "far-base-2", "base:far")
+	f.server.handleBase(f.host, proto.Message{
+		Type: proto.TypeBase,
+		Args: []string{"far", "501", "0", "0", "0", "0", "0", "1", "ZGF0YQ=="},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"base:far"}})
+	live := assertSessionMessage(t, f.member, "")
+	if live.Type != proto.TypeBase || live.Arg(1) != "far" {
+		t.Fatalf("explicit loaded far base live update = %#v", live)
 	}
 }

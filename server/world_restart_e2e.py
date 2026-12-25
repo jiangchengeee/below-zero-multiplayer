@@ -434,13 +434,25 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             raise RuntimeError("exact far source cell was not applied")
         if "owner-1|0" in restored.energy:
             raise RuntimeError("far battery slot bypassed initial spatial interest")
-        # Crossing into the far cell materializes it without reopening World.
-        reopened.send("POS", "0", "500", "0", "0", "0")
-        entered = reopened.wait_for(
+        # Explicit Unity presence overrides coarse geometry: an object can be
+        # active hundreds of metres away (base/time-capsule) and must receive
+        # its current materialized state without moving the player first.
+        reopened.send("ENTITY_LOADED", "base", "base-far")
+        entered_base = reopened.wait_for(
             {"WORLD_RESTORE_BASE"},
             predicate=lambda message: message[4] == "base-far",
         )
-        restored.consume(entered)
+        restored.consume(entered_base)
+        reopened.send("ENTITY_LOADED", "energy", "owner-1|0")
+        entered_energy = reopened.wait_for(
+            {"WORLD_RESTORE_ENERGY"},
+            predicate=lambda message: message[3] == "owner-1",
+        )
+        restored.consume(entered_energy)
+
+        # Crossing into the far cell still materializes entities that were not
+        # explicitly reported active, preserving legacy spatial fallback.
+        reopened.send("POS", "0", "500", "0", "0", "0")
         entered_container = reopened.wait_for(
             {"WORLD_RESTORE_CONTAINER"},
             predicate=lambda message: message[3] == "far-box",
@@ -451,11 +463,6 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             predicate=lambda message: message[3] == "source",
         )
         restored.consume(entered_source)
-        entered_energy = reopened.wait_for(
-            {"WORLD_RESTORE_ENERGY"},
-            predicate=lambda message: message[3] == "owner-1",
-        )
-        restored.consume(entered_energy)
         expected = {
             "revision": 14,
             "containers": {

@@ -14,6 +14,7 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly ContainerSyncCore _core;
         private readonly WorldLeaseReplication _leases;
         private readonly PluginWorldSyncLog _log;
+        private float _spatialReportTimer;
 
         public ContainerReplication(Plugin plugin, WorldLeaseReplication leases)
         {
@@ -94,7 +95,15 @@ namespace BelowZeroMultiplayer.WorldState
         public void ReportEntityCells()
         {
             if (!_plugin.IsPersistentWorldSession) return;
-            _plugin.ReportEntityCells(_world.CaptureEntityPositions());
+            List<WorldEntityPosition> positions = _world.CaptureEntityPositions();
+            _plugin.ReportEntityCells(positions);
+            _plugin.ReportLoadedEntities("container", positions);
+        }
+
+        public void ReportLoadedEntities()
+        {
+            if (!_plugin.IsPersistentWorldSession) return;
+            _plugin.ReportLoadedEntities("container", _world.CaptureEntityPositions());
         }
 
         public void RequestPublish(float delaySeconds)
@@ -115,7 +124,17 @@ namespace BelowZeroMultiplayer.WorldState
             _world.ResetSession();
         }
 
-        public void Update() { _core.Tick(); }
+        public void Update()
+        {
+            _core.Tick();
+            _spatialReportTimer += UnityEngine.Time.unscaledDeltaTime;
+            if (_spatialReportTimer < 5f) return;
+            _spatialReportTimer = 0f;
+            // Active Unity objects can stream in/out without a mutation.
+            // Re-scanning refreshes both exact cells (for moving carriers) and
+            // the explicit loaded set that overrides coarse geometry.
+            ReportEntityCells();
+        }
 
         public bool HandleNetworkMessage(NetMessage msg)
         {
@@ -135,6 +154,11 @@ namespace BelowZeroMultiplayer.WorldState
         internal List<SyncContainerSnapshot> CaptureDebugState()
         {
             return _world.CaptureLoadedContainers();
+        }
+
+        internal List<WorldEntityPosition> CaptureEntityPositionsForTest()
+        {
+            return _world.CaptureEntityPositions();
         }
 
         internal string MoveFirstAvailableItemForTest()

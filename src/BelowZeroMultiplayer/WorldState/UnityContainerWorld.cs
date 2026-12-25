@@ -64,6 +64,9 @@ namespace BelowZeroMultiplayer.WorldState
                     Kind = "container",
                     Uid = target.Uid,
                     Position = target.Owner.position,
+                    ActiveInHierarchy = target.Owner.gameObject.activeInHierarchy,
+                    RootName = target.Owner.root.name,
+                    SceneName = target.Owner.gameObject.scene.name,
                 });
             }
             return result;

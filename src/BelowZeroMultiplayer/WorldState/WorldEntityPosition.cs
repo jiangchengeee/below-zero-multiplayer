@@ -8,5 +8,10 @@ namespace BelowZeroMultiplayer.WorldState
         public string Kind;
         public string Uid;
         public Vector3 Position;
+        // Diagnostic-only fields for spatial calibration. Protocol reports use
+        // Kind/Uid/Position and deliberately ignore these.
+        public bool ActiveInHierarchy;
+        public string RootName;
+        public string SceneName;
     }
 }
