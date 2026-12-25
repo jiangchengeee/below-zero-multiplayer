@@ -108,6 +108,31 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 
 完整字段矩阵、legacy 例外面与未来字段决策树见 [持久化 Schema 与兼容策略](../20-持久化Schema与兼容策略.md)。
 
+### 写权限生命周期与清理顺序
+
+记录：
+
+- [1.0-lifecycle-invariants-20261225T135307Z.json](1.0-lifecycle-invariants-20261225T135307Z.json)
+- [1.0-lifecycle-cleanup-20261225T135226Z.json](1.0-lifecycle-cleanup-20261225T135226Z.json)
+- 失败测试脚本迭代也保留在 [1.0-lifecycle-cleanup-failed-harness-iterations-20261225T135226Z.json](1.0-lifecycle-cleanup-failed-harness-iterations-20261225T135226Z.json)
+
+`go test -race -count=1` 实际执行 server/worldlease/worldsim 共 110 个测试，全部通过：
+
+- 资源 lease 也绑定 `identity + playerID`，旧连接的 acquire/renew/authorize/release 与清理不能影响重连后的新 owner；
+- 普通断线只清当前 World scope；踢出/只读按 identity 清该 World 内全部连接；
+- 7 个生命周期场景验证断开、踢出、只读、协调者交接、关世界、优雅停机和 stale cleanup；
+- 踢出与只读的模拟权释放广播发生在成员角色更新之前；关世界在 `WORLD_CLOSED` 前清完全 scope；停机在 checkpoint 前撤销 sim 与资源/拓扑 lease。
+
+真实 TCP Go 进程 E2E 总耗时 0.647 秒，0 server 行为失败：
+
+- 只读成员继续取得 sim/拓扑被拒，后续普通成员可立即取得；
+- 踢出前持有 sim + topology 的成员被撤销，其他在线成员立即取得两种权限；
+- host 断开后 handoff 给 guest；guest 自己的 sim 可续租、拓扑 lease 可续租，host 的 sim/资源 lease 立即释放；
+- guest 关世界后，新连接无需等待 TTL 即取得 2 个 sim 与 topology；
+- 持有写权限时 SIGTERM，Go 退出码 0、manifest `OFFLINE`，重启后同一 World 可重新取得 sim/topology。
+
+完整路径矩阵与失败策略见 [写权限生命周期与清理顺序](../21-写权限生命周期与清理顺序.md)。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

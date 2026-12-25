@@ -245,3 +245,7 @@
 | P-106 | prepare 局部 entity kind 白名单会漏掉 P2 新域，重启不恢复权威 | ✅ 已修 |
 | P-107 | checkpoint 接受尾随 envelope；player fingerprint 只检查非空 | ✅ 已修 |
 | D-56 | 磁盘 schema v1 显式版本、fail-closed、无自动就地迁移 | ✅ |
+| R-57 | 写权限绑定连接+World scope；退出时先 sim 后资源/拓扑 lease | ✅ |
+| P-108 | identity-only lease 会被旧连接/跨 World 清理误伤 | ✅ 已修 |
+| P-109 | 只读漏撤 sim；踢出/关世界/停机清理顺序颠倒 | ✅ 已修 |
+| D-57 | lease/sim 按连接持有；普通清理 client scope，管理撤销 identity scope | ✅ |

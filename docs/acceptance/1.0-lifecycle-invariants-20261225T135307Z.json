@@ -1,0 +1,41 @@
+{
+  "ok": true,
+  "race": true,
+  "passed_tests": 110,
+  "packages": [
+    {
+      "package": "github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/server",
+      "elapsed_seconds": 6.581
+    },
+    {
+      "package": "github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldlease",
+      "elapsed_seconds": 1.211
+    },
+    {
+      "package": "github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldsim",
+      "elapsed_seconds": 1.393
+    }
+  ],
+  "lifecycle_tests": [
+    "TestMemberDisconnectRevokesOnlyCurrentWorldAndConnection",
+    "TestKickRevokesIdentityOwnersBeforeBlockedBroadcast",
+    "TestReadOnlyDowngradeRevokesSimulationBeforeRoleUpdate",
+    "TestCoordinatorHandoffKeepsSurvivorAndRevokesDepartingAuthority",
+    "TestWorldCloseRevokesWholeScopeBeforeAcknowledgement",
+    "TestGracefulShutdownRevokesEveryWritableOwner",
+    "TestStaleCleanupCannotRevokeReconnectedConnection",
+    "TestReleaseHolderScopeIsWorldAndConnectionScoped",
+    "TestStaleConnectionCannotOperateReconnectedLease",
+    "TestReleaseIdentityScopeRemovesEveryConnectionInOneWorld"
+  ],
+  "strict_release_build": {
+    "warnings": 0,
+    "errors": 0,
+    "core_tests_passed": 38
+  },
+  "real_process_e2e": {
+    "ok": true,
+    "elapsed_seconds": 0.647,
+    "report": "docs/acceptance/1.0-lifecycle-cleanup-20261225T135226Z.json"
+  }
+}

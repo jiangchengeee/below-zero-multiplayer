@@ -168,13 +168,37 @@ func (r *Registry) Release(entity, holder string, playerID int) bool {
 func (r *Registry) ReleaseHolder(
 	worldPrefix, holder string, playerID int,
 ) []string {
+	if worldPrefix == "" || holder == "" || playerID <= 0 {
+		return nil
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.pruneLocked(r.now())
+	return r.releaseWhereLocked(func(entity string, current Lease) bool {
+		return stringsHasPrefix(entity, worldPrefix) &&
+			current.Holder == holder && current.PlayerID == playerID
+	})
+}
+
+// ReleaseIdentityScope is the administrative cleanup for kick and read-only
+// downgrade. It removes every connection's simulation ownership for one
+// identity in a single World.
+func (r *Registry) ReleaseIdentityScope(worldPrefix, holder string) []string {
+	if worldPrefix == "" || holder == "" {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(r.now())
+	return r.releaseWhereLocked(func(entity string, current Lease) bool {
+		return stringsHasPrefix(entity, worldPrefix) && current.Holder == holder
+	})
+}
+
+func (r *Registry) releaseWhereLocked(match func(string, Lease) bool) []string {
 	var released []string
 	for entity, current := range r.leases {
-		if !stringsHasPrefix(entity, worldPrefix) ||
-			current.Holder != holder || current.PlayerID != playerID {
+		if !match(entity, current) {
 			continue
 		}
 		delete(r.leases, entity)

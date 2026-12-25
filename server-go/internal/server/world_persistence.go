@@ -516,7 +516,7 @@ func (p *worldPersistence) applyContainerMutation(
 }
 
 func (p *worldPersistence) authorizeContainerMutation(
-	worldID string, actor identity.ID, msg proto.Message,
+	worldID string, actor identity.ID, playerID int, msg proto.Message,
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -524,11 +524,13 @@ func (p *worldPersistence) authorizeContainerMutation(
 	if state == nil {
 		return nil
 	}
-	return p.authorizeContainerMutationLocked(worldID, state, actor, msg)
+	return p.authorizeContainerMutationLocked(
+		worldID, state, actor, playerID, msg)
 }
 
 func (p *worldPersistence) authorizeContainerMutationLocked(
-	worldID string, state *persistentWorldState, actor identity.ID, msg proto.Message,
+	worldID string, state *persistentWorldState, actor identity.ID,
+	playerID int, msg proto.Message,
 ) error {
 	itemUID := msg.Arg(0)
 	containerUID := msg.Arg(1)
@@ -548,7 +550,7 @@ func (p *worldPersistence) authorizeContainerMutationLocked(
 	}
 	for entity := range leaseTargets {
 		if err := p.leases.Authorize(
-			scopedLeaseEntity(worldID, entity), actor,
+			scopedLeaseEntity(worldID, entity), actor, playerID,
 		); err != nil {
 			return fmt.Errorf("lease %s: %w", entity, err)
 		}
@@ -620,7 +622,9 @@ func (p *worldPersistence) applyContainerMutationLocked(
 		return nil
 	}
 	if checkLease {
-		if err := p.authorizeContainerMutationLocked(worldID, state, actor, msg); err != nil {
+		if err := p.authorizeContainerMutationLocked(
+			worldID, state, actor, playerID, msg,
+		); err != nil {
 			return err
 		}
 	}

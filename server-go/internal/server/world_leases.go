@@ -83,7 +83,7 @@ func (s *Server) handleLeaseAcquire(c *hub.Client, msg proto.Message) {
 		return
 	}
 	lease, err := s.worldLeases.Acquire(
-		scopedLeaseEntity(c.Room.ID, entity), actor,
+		scopedLeaseEntity(c.Room.ID, entity), actor, c.PlayerID,
 		worldlease.Kind(msg.Arg(2)), time.Duration(ttlMillis)*time.Millisecond,
 	)
 	if err != nil {
@@ -113,7 +113,7 @@ func (s *Server) handleLeaseRenew(c *hub.Client, msg proto.Message) {
 		return
 	}
 	lease, err := s.worldLeases.Renew(
-		scopedLeaseEntity(c.Room.ID, entity), actor,
+		scopedLeaseEntity(c.Room.ID, entity), actor, c.PlayerID,
 		time.Duration(ttlMillis)*time.Millisecond,
 	)
 	if err != nil {
@@ -129,7 +129,8 @@ func (s *Server) handleLeaseRelease(c *hub.Client, msg proto.Message) {
 	if !ok || len(msg.Args) != 1 || msg.Arg(0) == "" || len(msg.Arg(0)) > 512 {
 		return
 	}
-	s.worldLeases.Release(scopedLeaseEntity(c.Room.ID, msg.Arg(0)), actor)
+	s.worldLeases.Release(
+		scopedLeaseEntity(c.Room.ID, msg.Arg(0)), actor, c.PlayerID)
 }
 
 func (s *Server) leaseDeny(c *hub.Client, requestID, entity, code string) {
@@ -150,7 +151,8 @@ func (s *Server) requireLease(c *hub.Client, entity string) (identity.ID, bool) 
 			"mutation", entity, "read_only"))
 		return "", false
 	}
-	err := s.worldLeases.Authorize(scopedLeaseEntity(c.Room.ID, entity), actor)
+	err := s.worldLeases.Authorize(
+		scopedLeaseEntity(c.Room.ID, entity), actor, c.PlayerID)
 	if err == nil {
 		return actor, true
 	}

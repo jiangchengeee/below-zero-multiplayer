@@ -6,6 +6,7 @@ package worldlease
 import (
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,20 +35,23 @@ var (
 type Lease struct {
 	Entity    string      `json:"entity"`
 	Holder    identity.ID `json:"holder"`
+	PlayerID  int         `json:"player_id"`
 	Kind      Kind        `json:"kind"`
 	ExpiresAt time.Time   `json:"expires_at"`
 }
 
 type Registry struct {
-	mu     sync.Mutex
-	now    func() time.Time
-	leases map[string]map[identity.ID]Lease
+	mu       sync.Mutex
+	now      func() time.Time
+	leases   map[string]map[identity.ID]Lease
+	highSeen map[string]map[identity.ID]int
 }
 
 func New() *Registry {
 	return &Registry{
-		now:    time.Now,
-		leases: make(map[string]map[identity.ID]Lease),
+		now:      time.Now,
+		leases:   make(map[string]map[identity.ID]Lease),
+		highSeen: make(map[string]map[identity.ID]int),
 	}
 }
 
@@ -55,17 +59,23 @@ func New() *Registry {
 // intended for short container/take actions; Exclusive covers long operations
 // such as building or driving.
 func (r *Registry) Acquire(
-	entity string, holder identity.ID, kind Kind, ttl time.Duration,
+	entity string, holder identity.ID, playerID int, kind Kind, ttl time.Duration,
 ) (Lease, error) {
-	if entity == "" || len(entity) > 1024 || !holder.Valid() ||
+	if entity == "" || len(entity) > 1024 || !holder.Valid() || playerID <= 0 ||
 		(kind != Transient && kind != Exclusive) || ttl < MinTTL || ttl > MaxTTL {
 		return Lease{}, ErrInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()
+	if playerID < r.highSeenLocked(entity, holder) {
+		return Lease{}, ErrNoLease
+	}
 	active := r.pruneEntityLocked(entity, now)
 	if current, exists := active[holder]; exists {
+		if playerID < current.PlayerID {
+			return Lease{}, ErrNoLease
+		}
 		if kind == Exclusive && current.Kind == Transient {
 			for other := range active {
 				if other != holder {
@@ -83,17 +93,19 @@ func (r *Registry) Acquire(
 		return Lease{}, ErrBusy
 	}
 	lease := Lease{
-		Entity: entity, Holder: holder, Kind: kind, ExpiresAt: now.Add(ttl),
+		Entity: entity, Holder: holder, PlayerID: playerID,
+		Kind: kind, ExpiresAt: now.Add(ttl),
 	}
 	active[holder] = lease
 	r.leases[entity] = active
+	r.rememberPlayerLocked(entity, holder, playerID)
 	return lease, nil
 }
 
 func (r *Registry) Renew(
-	entity string, holder identity.ID, ttl time.Duration,
+	entity string, holder identity.ID, playerID int, ttl time.Duration,
 ) (Lease, error) {
-	if ttl < MinTTL || ttl > MaxTTL {
+	if playerID <= 0 || ttl < MinTTL || ttl > MaxTTL {
 		return Lease{}, ErrInvalid
 	}
 	r.mu.Lock()
@@ -101,7 +113,7 @@ func (r *Registry) Renew(
 	now := r.now()
 	active := r.pruneEntityLocked(entity, now)
 	lease, exists := active[holder]
-	if !exists {
+	if !exists || lease.PlayerID != playerID {
 		return Lease{}, ErrNoLease
 	}
 	lease.ExpiresAt = now.Add(ttl)
@@ -110,21 +122,23 @@ func (r *Registry) Renew(
 }
 
 // Authorize verifies that holder may mutate entity through a current lease.
-func (r *Registry) Authorize(entity string, holder identity.ID) error {
+func (r *Registry) Authorize(entity string, holder identity.ID, playerID int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	active := r.pruneEntityLocked(entity, r.now())
-	if _, exists := active[holder]; !exists {
+	lease, exists := active[holder]
+	if !exists || lease.PlayerID != playerID {
 		return ErrNoLease
 	}
 	return nil
 }
 
-func (r *Registry) Release(entity string, holder identity.ID) bool {
+func (r *Registry) Release(entity string, holder identity.ID, playerID int) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	active := r.pruneEntityLocked(entity, r.now())
-	if _, exists := active[holder]; !exists {
+	lease, exists := active[holder]
+	if !exists || lease.PlayerID != playerID {
 		return false
 	}
 	delete(active, holder)
@@ -134,15 +148,44 @@ func (r *Registry) Release(entity string, holder identity.ID) bool {
 	return true
 }
 
-// ReleaseHolder removes every lease held by one player, for disconnect cleanup.
-func (r *Registry) ReleaseHolder(holder identity.ID) int {
+// ReleaseHolderScope removes one connection's leases inside a World scope.
+// Stale disconnect cleanup therefore cannot revoke a reconnected player.
+func (r *Registry) ReleaseHolderScope(
+	prefix string, holder identity.ID, playerID int,
+) int {
+	if prefix == "" || !holder.Valid() || playerID <= 0 {
+		return 0
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.releaseWhereLocked(func(entity string, lease Lease) bool {
+		return strings.HasPrefix(entity, prefix) &&
+			lease.Holder == holder && lease.PlayerID == playerID
+	})
+}
+
+// ReleaseIdentityScope is the administrative cleanup used by kick and
+// read-only downgrade. It revokes every connection of one identity in a
+// single World without touching other Worlds.
+func (r *Registry) ReleaseIdentityScope(prefix string, holder identity.ID) int {
+	if prefix == "" || !holder.Valid() {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.releaseWhereLocked(func(entity string, lease Lease) bool {
+		return strings.HasPrefix(entity, prefix) && lease.Holder == holder
+	})
+}
+
+func (r *Registry) releaseWhereLocked(match func(string, Lease) bool) int {
 	removed := 0
 	for entity, active := range r.leases {
-		if _, exists := active[holder]; exists {
-			delete(active, holder)
-			removed++
+		for holder, lease := range active {
+			if match(entity, lease) {
+				delete(active, holder)
+				removed++
+			}
 		}
 		if len(active) == 0 {
 			delete(r.leases, entity)
@@ -166,6 +209,11 @@ func (r *Registry) ReleaseScope(prefix string) int {
 		}
 		removed += len(active)
 		delete(r.leases, entity)
+	}
+	for entity := range r.highSeen {
+		if len(entity) >= len(prefix) && entity[:len(prefix)] == prefix {
+			delete(r.highSeen, entity)
+		}
 	}
 	return removed
 }
@@ -214,4 +262,21 @@ func (r *Registry) pruneEntityLocked(entity string, now time.Time) map[identity.
 		return make(map[identity.ID]Lease)
 	}
 	return active
+}
+
+func (r *Registry) highSeenLocked(entity string, holder identity.ID) int {
+	return r.highSeen[entity][holder]
+}
+
+func (r *Registry) rememberPlayerLocked(
+	entity string, holder identity.ID, playerID int,
+) {
+	seen := r.highSeen[entity]
+	if seen == nil {
+		seen = make(map[identity.ID]int)
+		r.highSeen[entity] = seen
+	}
+	if playerID > seen[holder] {
+		seen[holder] = playerID
+	}
 }

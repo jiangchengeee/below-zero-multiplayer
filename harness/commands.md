@@ -146,6 +146,15 @@ cd .. && python3 server/world_restart_e2e.py
 ```
 新写磁盘 wrapper 必须带当前 schema version；读取器必须有 legacy 例外、未知字段和尾随 JSON 的拒绝测试，player_state 还必须重算并比较 fingerprint。字段矩阵与新增字段决策树见 `docs/20-持久化Schema与兼容策略.md`。
 
+写权限生命周期与清理顺序（Go 秒级 + 真实 TCP 进程）：
+```bash
+cd server-go
+go test -race -count=1 ./internal/worldlease ./internal/worldsim ./internal/server
+go vet ./...
+cd .. && python3 server/world_lifecycle_e2e.py
+```
+退出路径必须覆盖只读、踢出、交接、关世界、优雅停机与 stale cleanup；断言 simulation 先于资源/拓扑 lease 撤销、普通清理不跨 World、旧 `playerID` 不影响重连新 owner。真实脚本结果写 `docs/acceptance/1.0-lifecycle-cleanup-*.json`，架构矩阵见 `docs/21-写权限生命周期与清理顺序.md`。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

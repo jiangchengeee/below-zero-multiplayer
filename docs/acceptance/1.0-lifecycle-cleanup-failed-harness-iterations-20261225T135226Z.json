@@ -1,0 +1,20 @@
+{
+  "ok": false,
+  "kind": "e2e_harness_iterations",
+  "server_behavior_failures": 0,
+  "iterations": [
+    {
+      "iteration": 1,
+      "observed": "creator: timeout waiting for ['SIM_CHANGED']",
+      "cause": "test predicate compared SIM_CHANGED actor field (index 3) with transient instead of kind field (index 4)",
+      "resolution": "corrected predicate; member simulation acquire itself had already succeeded"
+    },
+    {
+      "iteration": 2,
+      "observed": "ValueError: invalid literal for int() with base 10: 'world_74bc01da5fbe6275'",
+      "cause": "WORLD_COORDINATOR playerId is index 2; test report read worldId index 1",
+      "resolution": "corrected report index; all real server lifecycle checks had already completed"
+    }
+  ],
+  "final_pass_report": "docs/acceptance/1.0-lifecycle-cleanup-20261225T135226Z.json"
+}

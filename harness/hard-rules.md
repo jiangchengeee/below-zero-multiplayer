@@ -200,3 +200,9 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 World manifest、journal、checkpoint、durable entity 与 player_state 新写都携带当前 schema version；只有策略文档明确登记的 legacy 缺版本可解释为 v1，未来版本一律 fail closed（P-106/P-107）。
 durable/player wrapper 使用 `DisallowUnknownFields` 并检查尾随 JSON；player_state fingerprint 必须与解码后 payload 的 SHA-256 一致。新增持久字段先按 `docs/20` 的决策树判定可选字段或 bump schema，不靠 Go JSON 默认忽略未知字段。
 读取不受领域 kind 的局部白名单限制：World prepare 装载所有 `entity.*` wrapper，具体合法性由统一 schema 校验，避免新增领域重启丢失。
+
+**R-57 写权限生命周期必须绑定连接并限定 World scope，清理时先 simulation 后资源/拓扑。**
+`worldlease` 与 `worldsim` 都保存 `identity + playerID`；普通离开只清当前连接的 World scope（P-108）。
+踢出/只读是身份级撤销，可清该 identity 在此 World 的所有连接，但绝不能触碰其他 World。
+所有退出路径统一经 `revokeClientWorldAuthority`、`revokeIdentityWorldAuthority` 或 `revokeWorldScopeAuthority`；不得从资源 lease 推断或替代 simulation owner（P-109）。
+交接只清除离开者并保留在线继任者权限；关世界在 `WORLD_CLOSED` 前、优雅停机在 checkpoint 前撤销全 scope 的 sim 与资源/拓扑 lease（R-48/D-57）。

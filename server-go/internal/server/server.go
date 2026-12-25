@@ -811,7 +811,7 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 					return
 				}
 				if err := s.worldPersistence.authorizeContainerMutation(
-					c.Room.ID, actor, msg,
+					c.Room.ID, actor, c.PlayerID, msg,
 				); err != nil {
 					if errors.Is(err, worldlease.ErrNoLease) ||
 						errors.Is(err, worldlease.ErrBusy) {
@@ -1300,6 +1300,7 @@ func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
 	}
 	// A client treats WORLD_CLOSED as proof that the session is safely
 	// suspended. Checkpoint and manifest sync must finish before that message.
+	s.revokeWorldScopeAuthority(worldID)
 	if s.worldPersistence != nil {
 		s.worldPersistence.finish(worldID)
 	}
@@ -2286,8 +2287,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 	worldBacked := s.worldRuntime.isManaged(r.ID)
 	if worldBacked {
 		if actor, err := identity.Parse(c.PersistentID); err == nil {
-			s.releaseSimulationHolder(r.ID, actor, c.PlayerID)
-			s.worldLeases.ReleaseHolder(actor)
+			s.revokeClientWorldAuthority(r.ID, actor, c.PlayerID)
 		}
 		if s.worldPersistence != nil {
 			s.worldPersistence.forgetPlayer(r.ID, c.PlayerID)
@@ -2305,10 +2305,10 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 			if _, err := s.worlds.SuspendIfActive(r.ID); err != nil {
 				log.Printf("[世界] 运行时房间解散后冻结 %s 失败: %v", r.ID, err)
 			}
+			s.revokeWorldScopeAuthority(r.ID)
 			if s.worldPersistence != nil {
 				s.worldPersistence.finish(r.ID)
 			}
-			s.releaseSimulationScope(r.ID)
 		}
 		// 房主走了 → 房间解散。
 		// 房主自己也发一份：这样客户端不管"是不是我解散的"，统一处理 ROOM_DISSOLVED 就行。

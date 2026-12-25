@@ -20,8 +20,8 @@ func (s *Server) Shutdown() {
 				log.Printf("[世界] 优雅停机冻结 %s 失败: %v", worldID, err)
 			}
 		}
+		s.revokeWorldScopeAuthority(worldID)
 		s.worldPersistence.finish(worldID)
-		s.releaseSimulationScope(worldID)
 		log.Printf("[世界] 优雅停机已 checkpoint %s", worldID)
 	}
 }

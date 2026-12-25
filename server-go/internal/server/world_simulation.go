@@ -150,9 +150,31 @@ func (s *Server) releaseSimulationHolder(
 	if s.worldSimulations == nil || worldID == "" || !actor.Valid() {
 		return
 	}
+	s.broadcastReleasedSimulations(
+		worldID,
+		s.worldSimulations.ReleaseHolder(
+			worldID+"\x00", string(actor), playerID),
+	)
+}
+
+func (s *Server) releaseSimulationIdentity(
+	worldID string, actor identity.ID,
+) {
+	if s.worldSimulations == nil || worldID == "" || !actor.Valid() {
+		return
+	}
+	s.broadcastReleasedSimulations(
+		worldID,
+		s.worldSimulations.ReleaseIdentityScope(
+			worldID+"\x00", string(actor)),
+	)
+}
+
+func (s *Server) broadcastReleasedSimulations(
+	worldID string, keys []string,
+) {
 	prefix := worldID + "\x00"
-	for _, key := range s.worldSimulations.ReleaseHolder(
-		prefix, string(actor), playerID) {
+	for _, key := range keys {
 		s.broadcastSimChanged(worldID, strings.TrimPrefix(key, prefix),
 			0, "", "", 0)
 	}

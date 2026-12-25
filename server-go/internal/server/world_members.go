@@ -66,7 +66,7 @@ func (s *Server) handleWorldMemberRole(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if role == world.RoleReadOnly {
-		s.worldLeases.ReleaseHolder(target)
+		s.revokeIdentityWorldAuthority(record.ID, target)
 	}
 	s.broadcastWorldMemberUpdate(c, record.ID, target, role)
 }
@@ -91,7 +91,7 @@ func (s *Server) handleWorldMemberKick(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "kick", worldErrorCode(err))
 		return
 	}
-	s.worldLeases.ReleaseHolder(target)
+	s.revokeIdentityWorldAuthority(record.ID, target)
 	s.broadcastWorldMemberUpdate(c, record.ID, target, world.RoleBlocked)
 	for _, targetClient := range s.worldIdentityClients(record.ID, target) {
 		s.leaveRoom(targetClient, "kicked")

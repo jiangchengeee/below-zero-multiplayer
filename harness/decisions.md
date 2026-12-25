@@ -273,3 +273,8 @@ ANIM 节流也 0.033s。
 背景：1.0 前磁盘记录携带 JSON、二进制帧和私人文本等多种结构；Go 默认忽略未知字段会把未来版本静默降级解释，损坏 fingerprint 也可能进入权威状态。
 决定：新写 durable/player wrapper 显式携带 `schema_version=1`；只有当前文档登记的 legacy 缺版本解释为 v1。未知顶层字段、尾随 JSON、未来版本、非法字段和 fingerprint 不符都拒绝打开 World，不自动改写文件。旧 World 保持原字节，等待兼容版本处理；未来需要迁移时先单独设计并保留备份，不在读取器里猜。
 后果：旧 v1 数据可继续读取，未来数据不会被旧服务端误写覆盖；schema 演进比“自动忽略字段”更严格，但故障可预测且不会悄悄丢状态。新增可选字段只允许不改变旧记录语义且能严格验证的情况，否则必须 bump schema。
+
+**D-57 资源 lease 与 simulation 都按连接持有，管理撤销按 identity scope**
+背景：World 写权限由资源/拓扑 lease 和独立 simulation owner 共同表达；identity 用于持久归属，但同一 identity 重连会出现新旧连接并存。原 `worldlease` 只存 identity，普通断线既可能误清新连接，也可能跨 World 清理；管理员撤销则确实需要覆盖该 identity 的所有连接。
+决定：两个 Registry 的程序 lease 都带 `playerID`，普通 acquire/renew/authorize/release 和延迟断线清理只命中当前连接。资源 lease 为每实体/身份保留 playerID 高水位，拒绝旧连接重新取得。提供两种 scope API：`client` 清理只命中一个连接和一个 World；`identity` 清理用于 kick/只读，命中该身份在此 World 全部连接；`world` 清理用于关闭/停机。所有路径先撤销 simulation，再撤销资源与 SeaTruck topology lease。
+后果：旧连接清理不再制造新连接的 `not_owned`，不同 World 互不误伤，只读/踢出立即停止远端 AI 与拓扑写；在线成员在协调者交接后保持原权限。重复清理幂等，仍由各 Registry 自己维护授权，`worldPersistence` 不再承担 simulation 清理。

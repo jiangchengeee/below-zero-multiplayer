@@ -73,6 +73,34 @@ func TestReleaseHolderOnlyTouchesOneWorld(t *testing.T) {
 	}
 }
 
+func TestReleaseIdentityScopeRemovesEveryConnectionInOneWorld(t *testing.T) {
+	registry := New()
+	for _, test := range []struct {
+		entity   string
+		playerID int
+	}{
+		{"world-a\x00creature-1", 1},
+		{"world-a\x00creature-2", 2},
+		{"world-b\x00creature-1", 1},
+	} {
+		if _, err := registry.Acquire(
+			test.entity, "player-a", test.playerID,
+			Transient, 30*time.Second,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	released := registry.ReleaseIdentityScope("world-a\x00", "player-a")
+	if len(released) != 2 ||
+		released[0] != "world-a\x00creature-1" ||
+		released[1] != "world-a\x00creature-2" {
+		t.Fatalf("released = %v", released)
+	}
+	if _, ok := registry.Get("world-b\x00creature-1"); !ok {
+		t.Fatal("identity scope release touched another world")
+	}
+}
+
 func TestExclusiveClaimPreemptsIdleMachineOwnerAndAdvancesEpoch(t *testing.T) {
 	registry := New()
 	now := time.Unix(100, 0)

@@ -700,3 +700,21 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: envelope 解码后再次 Decode 并要求 `io.EOF`； player_state 解码后重算 payload SHA-256，与 fingerprint 精确比较，不一致拒绝 World 打开。
 - **依据**: `server-go/internal/worlddelta/store.go:loadCheckpoint`；`server-go/internal/server/player_state.go:decodePersistedPlayerState`。
 - **验证**: `TestJournalAndCheckpointRejectFutureVersionsAndUnknownFields` 覆盖 checkpoint 尾随 envelope；`TestPlayerStateSchemaWrapperAcceptsLegacyV1AndRejectsUnknownOrFuture` 覆盖错误 fingerprint；三层 104 个 race 测试通过。
+
+**P-108 worldlease 只按 identity 持有且用全局 ReleaseHolder，旧连接能撤新连接 lease、一次退房可清到别的 World** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 资源/SeaTruck 拓扑 lease 生命周期
+- **症状/风险**: 同 identity 重连后，旧连接既可通过 acquire/renew/release 操作新 lease，也可在延迟断线清理中按 identity 全局删除；同一身份同时参与两个 World 时还会被跨 scope 误清。
+- **修法**: `worldlease.Lease` 保存 `PlayerID`，Authorize/Renew/Release 必须匹配；Acquire 用每实体/身份高水位拒绝旧连接重新取得。拆分为 `ReleaseHolderScope(world, identity, playerID)` 与管理员 `ReleaseIdentityScope(world, identity)`；`ReleaseScope` 同时清高水位。
+- **依据**: `server-go/internal/worldlease/registry.go`；`server-go/internal/server/world_cleanup.go`。
+- **验证**: `TestStaleConnectionCannotOperateReconnectedLease`、`TestReleaseHolderScopeIsWorldAndConnectionScoped`、`TestStaleCleanupCannotRevokeReconnectedConnection`；110 个 race 测试通过。
+
+**P-109 只读不撤 simulation，踢出先撤资源 lease；关世界/停机的 simulation 清理晚于确认或 checkpoint** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 退出路径 / lease-sim-topology 清理顺序
+- **症状/风险**: 只读成员无法续租 sim，但旧 owner 要等 TTL 才消失；踢出先清 lease 再清独立 sim，存在混合清理窗口；关世界先发语义确认再清 sim；停机先 checkpoint 再清 sim，不符合“先撤销模拟权”的规则。
+- **修法**: 新建 `world_cleanup.go` 三个统一入口，固定 sim → resource/拓扑 lease；leaveRoom 走 client scope，kick/readonly 走 identity scope，close/shutdown/fallback 走 World scope。成员/World 持久状态先更新，再撤销权限并广播；`WORLD_CLOSED` 和 checkpoint 都在 scope 清理之后。
+- **依据**: `server-go/internal/server/world_cleanup.go`；`server.go:handleWorldClose/leaveRoom`；`server_lifecycle.go:Shutdown`；`world_members.go`。
+- **验证**: 7 个生命周期单测 + 真实 TCP `world_lifecycle_e2e.py`：0.647 秒完成只读、踢出、交接、关世界、SIGTERM、重启，0 server 行为失败。
