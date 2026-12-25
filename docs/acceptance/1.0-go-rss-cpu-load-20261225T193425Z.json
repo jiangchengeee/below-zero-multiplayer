@@ -1,0 +1,33 @@
+{
+  "recorded_at": "2026-12-25T19:34:25.993152+00:00",
+  "ok": true,
+  "duration_seconds": 20.023,
+  "worlds": 4,
+  "connections": 16,
+  "messages_sent": 5824,
+  "messages_per_second": 290.9,
+  "rss_mib": {
+    "average": 16.11,
+    "peak": 16.92,
+    "budget": 64.0
+  },
+  "cpu_percent": {
+    "average": 7.84,
+    "peak": 18.3,
+    "budget": 30.0
+  },
+  "samples": 37,
+  "traffic": [
+    "POS",
+    "machine continuous water_time",
+    "creature continuous health",
+    "resource lease renewals",
+    "simulation renewals"
+  ],
+  "checks": [
+    "16 real TCP clients joined four active worlds",
+    "each connection owned one machine and one creature",
+    "peak RSS and CPU stayed below the 64 MiB and 30 percent budgets",
+    "the 20-30 minute soak remains separately tracked by PRF-02"
+  ]
+}

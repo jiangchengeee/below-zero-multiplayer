@@ -11,6 +11,7 @@ dotnet build src/BelowZeroMultiplayer/BelowZeroMultiplayer.csproj \
 dotnet test tests/WorldSync.Core.Tests/WorldSync.Core.Tests.csproj -c Release
 python3 server/world_restart_e2e.py
 python3 server/world_reconnect_e2e.py
+python3 server/world_load_e2e.py --duration 20
 cd server
 python3 -m unittest -v test_fake_player.py test_world_restart_e2e.py
 cd ..

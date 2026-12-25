@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Measure Go server CPU/RSS with 16 real connections and current P2 traffic."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from world_restart_e2e import (
+    SERVER_DIR,
+    WorldClient,
+    choose_port,
+    collect_restore,
+    start_server,
+    stop_server,
+    upload_base,
+)
+
+
+def drain(client: WorldClient, stop: threading.Event) -> None:
+    while not stop.is_set():
+        client.connection.read_line(0.1)
+
+
+def join(client: WorldClient, world_id: str, owner: bool) -> None:
+    client.send("POS", "0", "0", "0", "0", "0")
+    client.send("WORLD_OPEN" if owner else "WORLD_JOIN", world_id)
+    opened = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+    if opened[0] == "WORLD_ERROR":
+        raise RuntimeError(f"{client.name}: world entry failed {opened[1:]}")
+    client.send("WORLD_RESTORE_REQ", world_id)
+    collect_restore(client, world_id)
+    client.send("INWORLD")
+
+
+def process_sample(pid: int) -> tuple[float, float]:
+    result = subprocess.run(
+        ["ps", "-o", "rss=,%cpu=", "-p", str(pid)],
+        capture_output=True, text=True, check=True)
+    parts = result.stdout.strip().split()
+    if len(parts) < 2:
+        raise RuntimeError(f"ps returned no sample for {pid}: {result.stdout!r}")
+    return float(parts[0]) / 1024.0, float(parts[1])
+
+
+def run(
+    binary: Path, work: Path, port: int, duration: float,
+    worlds: int = 4, clients_per_world: int = 4,
+) -> dict:
+    root = work / "worlds"
+    root.mkdir()
+    server = start_server(binary, root, port, work / "server.log")
+    clients: list[WorldClient] = []
+    reader_stop = threading.Event()
+    readers: list[threading.Thread] = []
+    sent = 0
+    try:
+        world_ids: list[str] = []
+        connection_index = 0
+        for world_index in range(worlds):
+            identity = f"anon:{connection_index + 1:032x}"
+            creator = WorldClient(
+                "127.0.0.1", port, f"w{world_index}-c0", identity)
+            clients.append(creator)
+            connection_index += 1
+            creator.send("WORLD_CREATE", f"Load World {world_index}", 4)
+            created = creator.wait_for({"WORLD_CREATED", "WORLD_ERROR"})
+            if created[0] == "WORLD_ERROR":
+                raise RuntimeError(f"create failed: {created[1:]}")
+            world_id = created[1]
+            world_ids.append(world_id)
+            upload_base(
+                creator, world_id, port, f"load-base-{world_index}".encode())
+            join(creator, world_id, True)
+            for client_index in range(1, clients_per_world):
+                identity = f"anon:{connection_index + 1:032x}"
+                member = WorldClient(
+                    "127.0.0.1", port,
+                    f"w{world_index}-c{client_index}", identity)
+                clients.append(member)
+                connection_index += 1
+                join(member, world_id, False)
+
+        owned: list[tuple[WorldClient, str, str]] = []
+        for index, client in enumerate(clients):
+            machine_uid = f"basemachine:filtration:load-{index}"
+            machine = "basemachine:" + machine_uid
+            creature = f"creature:load-{index}"
+            client.acquire_simulation(machine)
+            client.acquire_lease(machine)
+            client.send(
+                "ENTITY_FIELDS", "basemachine", machine_uid,
+                "kind", "filtration", "water_time", "500", "salt_time", "200",
+            )
+            client.acquire_simulation(creature)
+            client.acquire_lease(creature)
+            client.send(
+                "ENTITY_FIELDS", "creature", f"load-{index}",
+                "health", "0.8", "maxhealth", "100", "dead", "0",
+                "aggression", "0.25", "action", "SwimRandom",
+                "home_x", "0", "home_y", "-5", "home_z", "0",
+            )
+            owned.append((client, machine, f"basemachine:{machine_uid}"))
+
+        for client in clients:
+            reader = threading.Thread(
+                target=drain, args=(client, reader_stop), daemon=True)
+            reader.start()
+            readers.append(reader)
+
+        rss_samples: list[float] = []
+        cpu_samples: list[float] = []
+        started = time.monotonic()
+        next_sample = started
+        next_second = started
+        next_renew = started + 1.5
+        tick = 0
+        while time.monotonic() - started < duration:
+            now = time.monotonic()
+            if now >= next_sample:
+                rss, cpu = process_sample(server.pid)
+                rss_samples.append(rss)
+                cpu_samples.append(cpu)
+                next_sample = now + 0.5
+            if now >= next_second:
+                for index, client in enumerate(clients):
+                    client.send(
+                        "POS", str(index % 16), "0", str(tick % 10),
+                        "0", "0")
+                    sent += 1
+                next_second = now + 0.5
+            for index, (client, machine, _) in enumerate(owned):
+                value = (tick * 0.25 + index) % 400.0
+                client.send(
+                    "ENTITY_FIELDS", "basemachine",
+                    machine.removeprefix("basemachine:"),
+                    "water_time", f"{value:.2f}",
+                )
+                sent += 1
+                if tick % 2 == 0:
+                    client.send(
+                        "ENTITY_FIELDS", "creature", f"load-{index}",
+                        "health", f"{0.5 + (index % 4) * 0.05:.2f}",
+                    )
+                    sent += 1
+            if now >= next_renew:
+                for index, (client, machine, _) in enumerate(owned):
+                    client.lease_sequence += 1
+                    client.simulation_sequence += 1
+                    client.send(
+                        "LEASE_RENEW",
+                        f"{client.name}-lr-{client.lease_sequence}",
+                        machine, "3000",
+                    )
+                    client.send(
+                        "LEASE_RENEW",
+                        f"{client.name}-lr-{client.lease_sequence}-c",
+                        f"creature:load-{index}", "3000",
+                    )
+                    client.send(
+                        "SIM_RENEW",
+                        f"{client.name}-sr-{client.simulation_sequence}",
+                        machine, "12000",
+                    )
+                    client.send(
+                        "SIM_RENEW",
+                        f"{client.name}-sr-{client.simulation_sequence}-c",
+                        f"creature:load-{index}", "12000",
+                    )
+                    sent += 4
+                next_renew = now + 1.5
+            if server.poll() is not None:
+                raise RuntimeError("server exited during load")
+            tick += 1
+            time.sleep(0.1)
+
+        elapsed = time.monotonic() - started
+        rss_peak = max(rss_samples)
+        cpu_peak = max(cpu_samples)
+        return {
+            "ok": rss_peak <= 64.0 and cpu_peak <= 30.0,
+            "duration_seconds": round(elapsed, 3),
+            "worlds": worlds,
+            "connections": len(clients),
+            "messages_sent": sent,
+            "messages_per_second": round(sent / elapsed, 1),
+            "rss_mib": {
+                "average": round(sum(rss_samples) / len(rss_samples), 2),
+                "peak": round(rss_peak, 2),
+                "budget": 64.0,
+            },
+            "cpu_percent": {
+                "average": round(sum(cpu_samples) / len(cpu_samples), 2),
+                "peak": round(cpu_peak, 2),
+                "budget": 30.0,
+            },
+            "samples": len(rss_samples),
+            "world_ids": world_ids,
+            "recorded_at": dt.datetime.now(
+                dt.timezone.utc).isoformat(),
+        }
+    finally:
+        reader_stop.set()
+        for reader in readers:
+            reader.join(timeout=1.0)
+        for client in clients:
+            client.close()
+        stop_server(server)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--duration", type=float, default=20.0)
+    parser.add_argument("--keep", action="store_true")
+    args = parser.parse_args()
+    work = Path(tempfile.mkdtemp(prefix="bzm-load-"))
+    binary = work / "bzm-server"
+    try:
+        subprocess.run(
+            ["go", "build", "-o", str(binary), "./cmd/bzm-server"],
+            cwd=SERVER_DIR, check=True)
+        report = run(binary, work, choose_port(), args.duration)
+        print(json.dumps(report, indent=2))
+        return 0 if report["ok"] else 1
+    finally:
+        if args.keep:
+            print(f"kept test directory: {work}")
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

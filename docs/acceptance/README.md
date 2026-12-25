@@ -39,6 +39,7 @@
 | 服务器时间驱动的权限 TTL | [1.0-server-clock-ttl-20261225T192748Z.json](1.0-server-clock-ttl-20261225T192748Z.json) |
 | Journal/checkpoint 故障注入 | [1.0-storage-fault-injection-20261225T192843Z.json](1.0-storage-fault-injection-20261225T192843Z.json) |
 | 机器连续值 dirty batch 上界 | [1.0-machine-dirty-batch-20261225T193328Z.json](1.0-machine-dirty-batch-20261225T193328Z.json) |
+| 16 连接 Go RSS/CPU 预算 | [1.0-go-rss-cpu-load-20261225T193425Z.json](1.0-go-rss-cpu-load-20261225T193425Z.json) |
 
 真实双 Unity 已记录：guest 7 只 / host 40 只 creature owner、无同 UID 双 owner、重启接管 48 只；SeaTruck 六节拆为 1+5 后接回单一主舱组，三端 generation=3 且快照一致；guest 启动 Pipe 后 host 与重启实例均恢复同一配方和进度；私人状态与基地跨重启一致。真实 Go/TCP 另验证同一 identity 换新 playerId 后恢复 member、私人状态和 B2/拓扑/机器，旧 owner 不复活。原始大体积探针数据不再长期保存。
 
