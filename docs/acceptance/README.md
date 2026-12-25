@@ -1,4 +1,4 @@
-# P1 四玩家真实压测记录
+# P1 四玩家与协议机器人压测记录
 
 测试入口：
 
@@ -101,3 +101,68 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 
 5. **下一步平台风险不在四玩家容量，而在更多故障和安全边界。**
    建议下一轮用 8–16 个协议机器人保持 4 个真实 Unity 在线，覆盖网络抖动、重复/乱序、磁盘满和长时间 checkpoint，不需要继续增加本机 Unity 数。
+
+## P1 多 World 协议机器人长跑
+
+最终入口：
+
+```bash
+python3 tools/run_p1_bot_stress.py \
+  --worlds 4 --bots-per-world 4 --duration 180 \
+  --mutation-interval 0.4 --position-interval 0.2 \
+  --record-dir docs/acceptance
+```
+
+没有放宽 World 的 4 人上限：4 个独立 World 各在线 4 个机器人，总连接数为
+16；每个 World 另用第 5 个 identity 验证加入被拒绝。机器人走真实 TCP
+行协议、真实 lease、真实 journal/checkpoint 和真实 Go 进程重启；网络故障
+由仅用于测试的 `server/fault_proxy.py` 在加入/恢复完成后注入。
+
+最终真实数据：
+
+[p1-bot-passed-20261225T060649Z.json](p1-bot-passed-20261225T060649Z.json)
+
+| 指标 | 真实值 |
+|---|---:|
+| 结果 | 通过，0 error / 0 state write failure / 0 panic |
+| World / 在线机器人 | 4 / 16 |
+| 第 5 人加入拒绝 | 4 / 4 |
+| 总耗时 | 190.81 s |
+| 有效 server 采样 | 369 samples / 189.66 s |
+| Go RSS 平均 / 峰值 | 16.28 / 16.52 MiB |
+| Go CPU 平均 / 峰值 | 2.54% / 12.5% |
+| revision 合计峰值 | 6,399 |
+| checkpoint 合计峰值 | 6,315 |
+| world-root 峰值 | 682,347 B（约 0.65 MiB） |
+| journal 峰值 | 441,910 B（约 0.42 MiB） |
+| checkpoint 峰值 | 289,178 B（约 0.28 MiB） |
+| 机器人确认 mutation | 6,144 |
+| 同 identity 重连并 restore | 74 |
+| 代理转发行 | 117,931 |
+| 注入丢行 / 重复 / 乱序对 / 延迟 / 断线 | 153 / 4,190 / 549 / 59,340 / 76 |
+
+终止机器人、优雅停机并重启 Go 后，4 个 World 分别恢复到 revision
+1554 / 1597 / 1611 / 1639；每个 World 的 8 个容器逐项一致，16 个物品各只
+存在一个副本。测试还真实触发了重复 mutation 自然幂等、同 identity 重连
+restore、协调者 handoff 和周期 checkpoint。
+
+开发过程中还保留了一份较早的 60 秒通过记录
+[p1-bot-passed-20261225T060308Z.json](p1-bot-passed-20261225T060308Z.json)。
+它的整体结论相同，但 `duplicate_echoes` 会把前几次操作留下的重复回显累计
+到后续操作，口径不严谨；最终脚本已删除该字段，重复/乱序等网络注入数以
+代理自身真实计数和最终物化状态为准。
+
+### 磁盘故障单测
+
+`worlddelta` 通过内部文件系统边界接收确定性故障，不改变生产路径：
+
+| 故障 | 预期与验证 |
+|---|---|
+| journal write `ENOSPC` | `Apply` 返回错误，revision/内存状态不前进，重开仍只恢复旧 revision |
+| journal `fsync EIO` | 写入的未提交帧被截断，不 materialize，重开不出现该记录 |
+| checkpoint temp write `ENOSPC` | 已 fsync 的 mutation 仍返回成功，checkpoint error 独立暴露 |
+| checkpoint rename `EACCES` | 旧 journal 继续可追加，后续 mutation 与重开恢复不受影响 |
+| 最新 checkpoint 损坏 | 回退到上一份 checkpoint 并 replay journal 尾段（原回归测试） |
+
+服务端 handler 另有回归：关闭已打开的 journal 后执行容器 mutation，客户端
+收到 `state_write_failed`，同房间成员收不到伪造的成功广播。

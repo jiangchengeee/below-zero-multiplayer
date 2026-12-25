@@ -1,0 +1,469 @@
+{
+  "ok": true,
+  "test": "p1-multi-world-protocol-bots",
+  "network_faults": true,
+  "world_limit": 4,
+  "capacity_denials": 4,
+  "worlds_created": 4,
+  "timings": {
+    "ready": 0.9,
+    "stress_finished": 181.06
+  },
+  "metrics": {
+    "samples": 369,
+    "duration_seconds": 189.66,
+    "rss_mb_avg": 16.28,
+    "rss_mb_max": 16.52,
+    "cpu_percent_avg": 2.54,
+    "cpu_percent_max": 12.5,
+    "worlds_max": 4,
+    "revision_sum_max": 6399,
+    "checkpoint_sum_max": 6315,
+    "world_bytes_max": 682347,
+    "journal_bytes_max": 441910,
+    "checkpoint_bytes_max": 289178
+  },
+  "verified_worlds": [
+    {
+      "world_id": "world_07da312c73c59157",
+      "revision": 1554,
+      "containers": {
+        "bot-0-a": [],
+        "bot-0-b": [
+          [
+            "item-w0-b0",
+            42,
+            ""
+          ]
+        ],
+        "bot-1-a": [],
+        "bot-1-b": [
+          [
+            "item-w0-b1",
+            42,
+            ""
+          ]
+        ],
+        "bot-2-a": [
+          [
+            "item-w0-b2",
+            42,
+            ""
+          ]
+        ],
+        "bot-2-b": [],
+        "bot-3-a": [
+          [
+            "item-w0-b3",
+            42,
+            ""
+          ]
+        ],
+        "bot-3-b": []
+      }
+    },
+    {
+      "world_id": "world_9e534b00927cdc38",
+      "revision": 1597,
+      "containers": {
+        "bot-0-a": [
+          [
+            "item-w1-b0",
+            42,
+            ""
+          ]
+        ],
+        "bot-0-b": [],
+        "bot-1-a": [
+          [
+            "item-w1-b1",
+            42,
+            ""
+          ]
+        ],
+        "bot-1-b": [],
+        "bot-2-a": [
+          [
+            "item-w1-b2",
+            42,
+            ""
+          ]
+        ],
+        "bot-2-b": [],
+        "bot-3-a": [
+          [
+            "item-w1-b3",
+            42,
+            ""
+          ]
+        ],
+        "bot-3-b": []
+      }
+    },
+    {
+      "world_id": "world_b6c8a0532792d3ba",
+      "revision": 1611,
+      "containers": {
+        "bot-0-a": [
+          [
+            "item-w2-b0",
+            42,
+            ""
+          ]
+        ],
+        "bot-0-b": [],
+        "bot-1-a": [
+          [
+            "item-w2-b1",
+            42,
+            ""
+          ]
+        ],
+        "bot-1-b": [],
+        "bot-2-a": [
+          [
+            "item-w2-b2",
+            42,
+            ""
+          ]
+        ],
+        "bot-2-b": [],
+        "bot-3-a": [],
+        "bot-3-b": [
+          [
+            "item-w2-b3",
+            42,
+            ""
+          ]
+        ]
+      }
+    },
+    {
+      "world_id": "world_96be41f7efd5bf18",
+      "revision": 1639,
+      "containers": {
+        "bot-0-a": [],
+        "bot-0-b": [
+          [
+            "item-w3-b0",
+            42,
+            ""
+          ]
+        ],
+        "bot-1-a": [
+          [
+            "item-w3-b1",
+            42,
+            ""
+          ]
+        ],
+        "bot-1-b": [],
+        "bot-2-a": [
+          [
+            "item-w3-b2",
+            42,
+            ""
+          ]
+        ],
+        "bot-2-b": [],
+        "bot-3-a": [
+          [
+            "item-w3-b3",
+            42,
+            ""
+          ]
+        ],
+        "bot-3-b": []
+      }
+    }
+  ],
+  "server_log": {
+    "state_write_failures": 0,
+    "lease_denials": 0,
+    "handoffs": 12,
+    "panics": 0
+  },
+  "bots": [
+    {
+      "world_index": 0,
+      "bot_index": 0,
+      "identity": "anon:00000000000000000000000000000001",
+      "name": "w0-b0",
+      "item_at": "bot-0-b",
+      "mutations_acknowledged": 229,
+      "mutations_attempted": 248,
+      "reconnects": 19,
+      "restores": 19,
+      "reconnect_events": [
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w0-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']"
+      ]
+    },
+    {
+      "world_index": 0,
+      "bot_index": 1,
+      "identity": "anon:00000000000000000000000000000002",
+      "name": "w0-b1",
+      "item_at": "bot-1-b",
+      "mutations_acknowledged": 419,
+      "mutations_attempted": 419,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 0,
+      "bot_index": 2,
+      "identity": "anon:00000000000000000000000000000003",
+      "name": "w0-b2",
+      "item_at": "bot-2-a",
+      "mutations_acknowledged": 422,
+      "mutations_attempted": 422,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 0,
+      "bot_index": 3,
+      "identity": "anon:00000000000000000000000000000004",
+      "name": "w0-b3",
+      "item_at": "bot-3-a",
+      "mutations_acknowledged": 420,
+      "mutations_attempted": 420,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 1,
+      "bot_index": 0,
+      "identity": "anon:00000000000000000000000000000009",
+      "name": "w1-b0",
+      "item_at": "bot-0-a",
+      "mutations_acknowledged": 228,
+      "mutations_attempted": 247,
+      "reconnects": 18,
+      "restores": 18,
+      "reconnect_events": [
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w1-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']"
+      ]
+    },
+    {
+      "world_index": 1,
+      "bot_index": 1,
+      "identity": "anon:0000000000000000000000000000000a",
+      "name": "w1-b1",
+      "item_at": "bot-1-a",
+      "mutations_acknowledged": 434,
+      "mutations_attempted": 434,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 1,
+      "bot_index": 2,
+      "identity": "anon:0000000000000000000000000000000b",
+      "name": "w1-b2",
+      "item_at": "bot-2-a",
+      "mutations_acknowledged": 440,
+      "mutations_attempted": 440,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 1,
+      "bot_index": 3,
+      "identity": "anon:0000000000000000000000000000000c",
+      "name": "w1-b3",
+      "item_at": "bot-3-a",
+      "mutations_acknowledged": 434,
+      "mutations_attempted": 434,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 2,
+      "bot_index": 0,
+      "identity": "anon:00000000000000000000000000000011",
+      "name": "w2-b0",
+      "item_at": "bot-0-a",
+      "mutations_acknowledged": 216,
+      "mutations_attempted": 234,
+      "reconnects": 17,
+      "restores": 17,
+      "reconnect_events": [
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w2-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']"
+      ]
+    },
+    {
+      "world_index": 2,
+      "bot_index": 1,
+      "identity": "anon:00000000000000000000000000000012",
+      "name": "w2-b1",
+      "item_at": "bot-1-a",
+      "mutations_acknowledged": 442,
+      "mutations_attempted": 442,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 2,
+      "bot_index": 2,
+      "identity": "anon:00000000000000000000000000000013",
+      "name": "w2-b2",
+      "item_at": "bot-2-a",
+      "mutations_acknowledged": 444,
+      "mutations_attempted": 444,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 2,
+      "bot_index": 3,
+      "identity": "anon:00000000000000000000000000000014",
+      "name": "w2-b3",
+      "item_at": "bot-3-b",
+      "mutations_acknowledged": 441,
+      "mutations_attempted": 441,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 3,
+      "bot_index": 0,
+      "identity": "anon:00000000000000000000000000000019",
+      "name": "w3-b0",
+      "item_at": "bot-0-b",
+      "mutations_acknowledged": 249,
+      "mutations_attempted": 269,
+      "reconnects": 20,
+      "restores": 20,
+      "reconnect_events": [
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: [Errno 32] Broken pipe",
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: w3-b0: timeout waiting for ['LEASE_DENIED', 'LEASE_GRANTED']",
+        "reconnect: [Errno 32] Broken pipe"
+      ]
+    },
+    {
+      "world_index": 3,
+      "bot_index": 1,
+      "identity": "anon:0000000000000000000000000000001a",
+      "name": "w3-b1",
+      "item_at": "bot-1-a",
+      "mutations_acknowledged": 442,
+      "mutations_attempted": 442,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 3,
+      "bot_index": 2,
+      "identity": "anon:0000000000000000000000000000001b",
+      "name": "w3-b2",
+      "item_at": "bot-2-a",
+      "mutations_acknowledged": 444,
+      "mutations_attempted": 444,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    },
+    {
+      "world_index": 3,
+      "bot_index": 3,
+      "identity": "anon:0000000000000000000000000000001c",
+      "name": "w3-b3",
+      "item_at": "bot-3-a",
+      "mutations_acknowledged": 440,
+      "mutations_attempted": 440,
+      "reconnects": 0,
+      "restores": 0,
+      "reconnect_events": []
+    }
+  ],
+  "fault_proxy": {
+    "forwarded": 117931,
+    "dropped": 153,
+    "duplicated": 4190,
+    "reordered_pairs": 549,
+    "delayed": 59340,
+    "disconnected": 76
+  },
+  "errors": [],
+  "duration_seconds": 190.81,
+  "work_dir": "/var/folders/9g/8c2c_wk52jx7ck9db9rwz3xw0000gn/T/bzm-p1-bot-ws2va0m0"
+}

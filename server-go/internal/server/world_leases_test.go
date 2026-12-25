@@ -97,6 +97,34 @@ func TestLeavingRuntimeReleasesHeldLeases(t *testing.T) {
 	f.acquireLease(t, f.host, "host-lease", "container:box")
 }
 
+func TestJournalWriteFailureIsNotBroadcastAsMutationSuccess(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+
+	state := f.server.worldPersistence.active[f.record.ID]
+	if state == nil {
+		t.Fatal("persistent world was not opened")
+	}
+	if err := state.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.acquireLease(t, f.host, "journal-failure", "container:box")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContMove,
+		Args: []string{"item-a", "box", "42"},
+	})
+	assertSessionMessage(t, f.host, "WORLD_ERROR sync state_write_failed")
+
+	select {
+	case message := <-f.member.Send:
+		t.Fatalf("failed mutation was broadcast to member: %q", message)
+	default:
+	}
+}
+
 func TestGhostPersistenceKeepsHighestProgress(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)

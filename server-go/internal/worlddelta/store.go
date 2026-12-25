@@ -26,6 +26,71 @@ type Options struct {
 	CheckpointRetention int
 }
 
+// fileSystem is the small persistence boundary used by Store. Keeping file
+// operations behind one adapter makes disk failures deterministic in tests
+// without sprinkling fault switches through journal and checkpoint logic.
+type fileSystem interface {
+	MkdirAll(path string, perm os.FileMode) error
+	OpenFile(path string, flag int, perm os.FileMode) (deltaFile, error)
+	ReadFile(path string) ([]byte, error)
+	ReadDir(path string) ([]os.DirEntry, error)
+	Remove(path string) error
+	CreateTemp(dir, pattern string) (deltaFile, string, error)
+	Rename(oldPath, newPath string) error
+	Open(path string) (deltaFile, error)
+}
+
+type deltaFile interface {
+	Read([]byte) (int, error)
+	Write([]byte) (int, error)
+	Close() error
+	Stat() (os.FileInfo, error)
+	Sync() error
+	Truncate(size int64) error
+	Seek(offset int64, whence int) (int64, error)
+	Chmod(mode os.FileMode) error
+}
+
+type osFileSystem struct{}
+
+func (osFileSystem) MkdirAll(path string, perm os.FileMode) error {
+	return os.MkdirAll(path, perm)
+}
+
+func (osFileSystem) OpenFile(path string, flag int, perm os.FileMode) (deltaFile, error) {
+	file, err := os.OpenFile(path, flag, perm)
+	return file, err
+}
+
+func (osFileSystem) ReadFile(path string) ([]byte, error) {
+	return os.ReadFile(path)
+}
+
+func (osFileSystem) ReadDir(path string) ([]os.DirEntry, error) {
+	return os.ReadDir(path)
+}
+
+func (osFileSystem) Remove(path string) error {
+	return os.Remove(path)
+}
+
+func (osFileSystem) CreateTemp(dir, pattern string) (deltaFile, string, error) {
+	file, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return nil, "", err
+	}
+	return file, file.Name(), nil
+}
+
+func (osFileSystem) Rename(oldPath, newPath string) error {
+	return os.Rename(oldPath, newPath)
+}
+
+func (osFileSystem) Open(path string) (deltaFile, error) {
+	file, err := os.Open(path)
+	return file, err
+}
+
 func optionsWithDefaults(options Options) Options {
 	if options.MaxRecordBytes <= 0 {
 		options.MaxRecordBytes = DefaultMaxRecord
@@ -49,12 +114,13 @@ type Store struct {
 	journalDir     string
 	checkpointsDir string
 	options        Options
+	files          fileSystem
 
 	revision               uint64
 	lastEpoch              uint64
 	entities               map[string]EntityState
 	applied                map[string]uint64
-	journal                *os.File
+	journal                deltaFile
 	journalPath            string
 	appendsSinceCheckpoint int
 	now                    func() time.Time
@@ -68,8 +134,17 @@ type ApplyResult struct {
 }
 
 func Open(worldDir string, options Options) (*Store, error) {
+	return openWithFileSystem(worldDir, options, osFileSystem{})
+}
+
+func openWithFileSystem(
+	worldDir string, options Options, files fileSystem,
+) (*Store, error) {
 	if strings.TrimSpace(worldDir) == "" {
 		return nil, errors.New("world delta directory is empty")
+	}
+	if files == nil {
+		files = osFileSystem{}
 	}
 	abs, err := filepath.Abs(worldDir)
 	if err != nil {
@@ -80,12 +155,13 @@ func Open(worldDir string, options Options) (*Store, error) {
 		journalDir:     filepath.Join(abs, "journal"),
 		checkpointsDir: filepath.Join(abs, "checkpoints"),
 		options:        optionsWithDefaults(options),
+		files:          files,
 		entities:       make(map[string]EntityState),
 		applied:        make(map[string]uint64),
 		now:            time.Now,
 	}
 	for _, dir := range []string{s.journalDir, s.checkpointsDir} {
-		if err := os.MkdirAll(dir, 0o750); err != nil {
+		if err := s.files.MkdirAll(dir, 0o750); err != nil {
 			return nil, err
 		}
 	}
@@ -103,7 +179,9 @@ func Open(worldDir string, options Options) (*Store, error) {
 		}
 	}
 	s.journalPath = appendPath
-	s.journal, err = os.OpenFile(appendPath, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o640)
+	s.journal, err = s.files.OpenFile(
+		appendPath, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o640,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +243,11 @@ func (s *Store) Apply(actionID string, actor identity.ID, epoch uint64, changes 
 		return ApplyResult{}, err
 	}
 	before := info.Size()
-	if _, err := s.journal.Write(frame); err != nil {
+	if written, err := s.journal.Write(frame); err != nil ||
+		written != len(frame) {
+		if err == nil {
+			err = io.ErrShortWrite
+		}
 		_ = s.journal.Truncate(before)
 		_, _ = s.journal.Seek(0, io.SeekEnd)
 		return ApplyResult{}, err
@@ -252,7 +334,7 @@ func (s *Store) checkpointLocked() error {
 	}
 	path := filepath.Join(s.checkpointsDir,
 		fmt.Sprintf("checkpoint-%020d.json", snapshot.Revision))
-	if err := writeAtomic(path, envelope); err != nil {
+	if err := writeAtomic(s.files, path, envelope); err != nil {
 		return err
 	}
 
@@ -260,7 +342,9 @@ func (s *Store) checkpointLocked() error {
 	if err != nil {
 		return err
 	}
-	next, err := os.OpenFile(nextPath, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o640)
+	next, err := s.files.OpenFile(
+		nextPath, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o640,
+	)
 	if err != nil {
 		return err
 	}
@@ -271,14 +355,14 @@ func (s *Store) checkpointLocked() error {
 	if old != nil {
 		_ = old.Close()
 	}
-	_ = syncDirectory(s.journalDir)
+	_ = syncDirectory(s.files, s.journalDir)
 	s.pruneCheckpointsLocked()
 	s.pruneJournalsLocked()
 	return nil
 }
 
 func (s *Store) loadLatestCheckpoint() error {
-	entries, err := os.ReadDir(s.checkpointsDir)
+	entries, err := s.files.ReadDir(s.checkpointsDir)
 	if err != nil {
 		return err
 	}
@@ -293,7 +377,10 @@ func (s *Store) loadLatestCheckpoint() error {
 	sort.Sort(sort.Reverse(sort.StringSlice(names)))
 	var problems []error
 	for _, name := range names {
-		snapshot, loadErr := loadCheckpoint(filepath.Join(s.checkpointsDir, name), s.options.MaxSnapshotBytes)
+		snapshot, loadErr := loadCheckpoint(
+			s.files, filepath.Join(s.checkpointsDir, name),
+			s.options.MaxSnapshotBytes,
+		)
 		if loadErr != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", name, loadErr))
 			continue
@@ -316,8 +403,10 @@ func (s *Store) loadLatestCheckpoint() error {
 	return nil
 }
 
-func loadCheckpoint(path string, maxBytes int) (Snapshot, error) {
-	data, err := os.ReadFile(path)
+func loadCheckpoint(
+	files fileSystem, path string, maxBytes int,
+) (Snapshot, error) {
+	data, err := files.ReadFile(path)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -380,7 +469,7 @@ type journalFile struct {
 }
 
 func (s *Store) loadJournals() (string, error) {
-	entries, err := os.ReadDir(s.journalDir)
+	entries, err := s.files.ReadDir(s.journalDir)
 	if err != nil {
 		return "", err
 	}
@@ -410,7 +499,7 @@ func (s *Store) loadJournals() (string, error) {
 }
 
 func (s *Store) replayFile(path string, allowPartialTail bool) (bool, error) {
-	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	file, err := s.files.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return false, err
 	}
@@ -484,7 +573,7 @@ func (s *Store) newJournalPath(startRevision uint64) (string, error) {
 }
 
 func (s *Store) pruneCheckpointsLocked() {
-	entries, err := os.ReadDir(s.checkpointsDir)
+	entries, err := s.files.ReadDir(s.checkpointsDir)
 	if err != nil {
 		return
 	}
@@ -497,7 +586,7 @@ func (s *Store) pruneCheckpointsLocked() {
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(names)))
 	for i := s.options.CheckpointRetention; i < len(names); i++ {
-		_ = os.Remove(filepath.Join(s.checkpointsDir, names[i]))
+		_ = s.files.Remove(filepath.Join(s.checkpointsDir, names[i]))
 	}
 }
 
@@ -505,7 +594,7 @@ func (s *Store) pruneCheckpointsLocked() {
 // newest checkpoint is damaged, loadLatestCheckpoint falls back one generation
 // and these records replay the missing tail.
 func (s *Store) pruneJournalsLocked() {
-	entries, err := os.ReadDir(s.checkpointsDir)
+	entries, err := s.files.ReadDir(s.checkpointsDir)
 	if err != nil {
 		return
 	}
@@ -524,7 +613,7 @@ func (s *Store) pruneJournalsLocked() {
 	if !ok {
 		return
 	}
-	logs, err := os.ReadDir(s.journalDir)
+	logs, err := s.files.ReadDir(s.journalDir)
 	if err != nil {
 		return
 	}
@@ -534,7 +623,7 @@ func (s *Store) pruneJournalsLocked() {
 		}
 		start, valid := journalStartRevision(entry.Name())
 		if valid && start <= fallback {
-			_ = os.Remove(filepath.Join(s.journalDir, entry.Name()))
+			_ = s.files.Remove(filepath.Join(s.journalDir, entry.Name()))
 		}
 	}
 }
@@ -554,19 +643,21 @@ func journalStartRevision(name string) (uint64, bool) {
 	return value, err == nil
 }
 
-func writeAtomic(path string, data []byte) error {
+func writeAtomic(files fileSystem, path string, data []byte) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".checkpoint-*")
+	tmp, tmpPath, err := files.CreateTemp(dir, ".checkpoint-*")
 	if err != nil {
 		return err
 	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer files.Remove(tmpPath)
 	if err := tmp.Chmod(0o640); err != nil {
 		_ = tmp.Close()
 		return err
 	}
-	if _, err := tmp.Write(data); err != nil {
+	if written, err := tmp.Write(data); err != nil || written != len(data) {
+		if err == nil {
+			err = io.ErrShortWrite
+		}
 		_ = tmp.Close()
 		return err
 	}
@@ -577,14 +668,14 @@ func writeAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := files.Rename(tmpPath, path); err != nil {
 		return err
 	}
-	return syncDirectory(dir)
+	return syncDirectory(files, dir)
 }
 
-func syncDirectory(path string) error {
-	dir, err := os.Open(path)
+func syncDirectory(files fileSystem, path string) error {
+	dir, err := files.Open(path)
 	if err != nil {
 		return err
 	}

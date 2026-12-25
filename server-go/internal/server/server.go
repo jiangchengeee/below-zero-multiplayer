@@ -789,7 +789,8 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 		if err := s.worldPersistence.applyContainerMutation(
 			c.Room.ID, actor, c.PlayerID, msg,
 		); err != nil {
-			log.Printf("[世界] 容器增量写入失败 room=%s: %v", c.Room.ID, err)
+			log.Printf("[世界] 容器增量写入失败 room=%s actor=%s: %v",
+				c.Room.ID, actor, err)
 			if errors.Is(err, worldlease.ErrNoLease) || errors.Is(err, worldlease.ErrBusy) {
 				c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
 					"container:"+msg.Arg(1), leaseErrorCode(err)))
