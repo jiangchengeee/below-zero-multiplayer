@@ -141,3 +141,7 @@
   - `HELLO` 必填协议版本，`WELCOME` 回传服务端版本；只在匹配后分配 playerId
   - 缺版本/畸形/不匹配统一 `PROTOCOL_REJECTED`；客户端停重连并显示中英文提示
   - 真实 Go 进程 1.24 秒验证四类握手，拒绝连接无迟到 WELCOME；新增 R-50/P-100/D-51
+- 2026-12-25 · commit `0f770ad`：统一入站协议 schema 与硬帧上限（PTC-04）
+  - 全部 C→S 类型进入 `proto.ValidateClientMessage`，dispatch/Raw 前拒绝未知、参数数量错误、required 空值和超长参数
+  - TCP/KCP 可靠帧 512 KiB、单参数 384 KiB、裸 UDP 1200 B；真实 Go 验证畸形帧返回 `protocol_invalid`，超限连接关闭
+  - 新增 1.0 协议审计文档、跨入站类型 schema 测试和真实进程脚本；新增 R-51/P-101/D-52
