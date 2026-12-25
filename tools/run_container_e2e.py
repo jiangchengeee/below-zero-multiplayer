@@ -685,6 +685,112 @@ def compare_machine_acceptance(
     return errors
 
 
+def parse_attack_snapshot(raw: Any) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for part in str(raw or "").split(";"):
+        if "=" not in part:
+            continue
+        key, value = part.split("=", 1)
+        result[key.strip()] = value.strip()
+    return result
+
+
+def parse_damage_probe(raw: Any) -> tuple[float, float]:
+    parts = str(raw or "").split("|")
+    if len(parts) != 2:
+        raise ValueError(f"invalid damage_probe: {raw!r}")
+    return float(parts[0]), float(parts[1])
+
+
+def compare_attack_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None:
+        return ["攻击验收缺少 host 或 guest 报告"]
+    host_uid = str(host.get("attack_uid", ""))
+    guest_uid = str(guest.get("attack_uid", ""))
+    owner_role = str(host.get("attack_owner_role", ""))
+    if not host_uid or host_uid != guest_uid:
+        errors.append(f"host/guest 攻击 UID 不一致: {host_uid!r} != {guest_uid!r}")
+    if owner_role not in ("host", "guest"):
+        errors.append(f"攻击 owner 角色无效: {owner_role!r}")
+
+    reports = {"host": host, "guest": guest}
+    snapshots: dict[str, tuple[dict[str, str], dict[str, str]]] = {}
+    for role, report in reports.items():
+        before = parse_attack_snapshot(report.get("attack_before"))
+        after = parse_attack_snapshot(report.get("attack_after"))
+        snapshots[role] = (before, after)
+        if not before or not after:
+            errors.append(f"{role} 缺少攻击前后诊断快照")
+
+    owner = reports.get(owner_role)
+    follower = reports.get("guest" if owner_role == "host" else "host")
+    if owner is None or follower is None:
+        return errors + ["无法从攻击 owner 角色定位 host/guest 报告"]
+
+    ob, oa = snapshots[owner_role]
+    fb, fa = snapshots["guest" if owner_role == "host" else "host"]
+    try:
+        owner_local = int(oa.get("local_owner", "0"))
+        owner_allowed = int(oa.get("allowed_damage", "0"))
+        owner_probe_before, owner_probe_after = parse_damage_probe(
+            owner.get("action_result", "").split(";damage_probe=", 1)[1]
+            if ";damage_probe=" in str(owner.get("action_result", "")) else ""
+        )
+        follower_local = int(fa.get("local_owner", "1"))
+        follower_allowed = int(fa.get("allowed_damage", "0"))
+        follower_probe_before, follower_probe_after = parse_damage_probe(
+            follower.get("action_result", "").split(";damage_probe=", 1)[1]
+            if ";damage_probe=" in str(follower.get("action_result", "")) else ""
+        )
+        follower_gates = sum(
+            int(fa.get(name, "0"))
+            for name in (
+                "blocked_scan", "blocked_choose", "blocked_start",
+                "blocked_entry", "blocked_damage",
+            )
+        )
+        follower_blocked_damage = int(fa.get("blocked_damage", "0"))
+    except ValueError as exc:
+        return errors + [f"攻击诊断字段格式错误: {exc}"]
+
+    if owner_local != 1 or owner_allowed < 1:
+        errors.append(
+            f"攻击 owner 未通过真实 TakeDamage: local={owner_local} "
+            f"allowed_damage={owner_allowed}"
+        )
+    if not (owner_probe_after == owner_probe_after
+            and owner_probe_before == owner_probe_before
+            and owner_probe_after < owner_probe_before):
+        errors.append(
+            f"攻击 owner 探针血量未下降: "
+            f"{owner_probe_before} -> {owner_probe_after}"
+        )
+    if follower_local != 0 or follower_allowed != 0:
+        errors.append(
+            f"follower 获得攻击权限: local={follower_local} "
+            f"allowed_damage={follower_allowed}"
+        )
+    if not (follower_probe_after == follower_probe_after
+            and follower_probe_before == follower_probe_before
+            and abs(follower_probe_after - follower_probe_before) < 0.001):
+        errors.append(
+            f"follower 探针血量发生变化: "
+            f"{follower_probe_before} -> {follower_probe_after}"
+        )
+    if follower_gates < 1 or follower_blocked_damage < 1:
+        errors.append(
+            f"follower 防护未覆盖真实入口和最终伤害: gates={follower_gates} "
+            f"blocked_damage={follower_blocked_damage}"
+        )
+    if follower.get("attack_prepare") == "follower_started":
+        errors.append("follower 强制攻击意外启动")
+    return errors
+
+
 def tail(path: Path, lines: int = 60) -> str:
     try:
         content = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -905,6 +1011,19 @@ def main() -> int:
                     if args.scenario == "persistent-ai":
                         errors.extend(compare_simulation_acceptance(
                             host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-attack":
+                        errors.extend(compare_attack_acceptance(
+                            host_report, guest_report))
+                        for role in ("host", "guest"):
+                            log_path = run_dir / f"bepinex-{role}.log"
+                            log_text = (
+                                log_path.read_text(encoding="utf-8", errors="replace")
+                                if log_path.exists() else ""
+                            )
+                            if "BZM: Harmony Trigger 钩子已挂" not in log_text:
+                                errors.append(f"{role} BepInEx 日志缺少 Harmony 挂载确认")
+                            if "Patching exception" in log_text:
+                                errors.append(f"{role} BepInEx 日志包含 Patching exception")
                     if args.scenario == "persistent-seatruck":
                         errors.extend(compare_seatruck_acceptance(
                             host_report, guest_report, reopen_report))

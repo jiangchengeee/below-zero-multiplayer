@@ -80,7 +80,7 @@ namespace BelowZeroMultiplayer.WorldState
 
         public void OnNativeTopologyChanged()
         {
-            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldRestoreReady
+            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldGameplayReady
                 || !_restoreComplete || _world.IsApplying)
                 return;
             SeaTruckTopologyState local;
@@ -95,7 +95,7 @@ namespace BelowZeroMultiplayer.WorldState
 
         public void Update()
         {
-            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldRestoreReady
+            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldGameplayReady
                 || !_restoreComplete || _world.IsApplying)
                 return;
             _timer += Time.unscaledDeltaTime;

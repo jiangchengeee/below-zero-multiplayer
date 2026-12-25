@@ -13,7 +13,7 @@
 | SeaTruck topology fuzz | [1.0-seatruck-topology-fuzz-20261225T134500Z.json](1.0-seatruck-topology-fuzz-20261225T134500Z.json) |
 | 持久化 schema 兼容 | [1.0-schema-compat-20261225T134534Z.json](1.0-schema-compat-20261225T134534Z.json) |
 | 写权限生命周期 | [1.0-lifecycle-cleanup-20261225T135226Z.json](1.0-lifecycle-cleanup-20261225T135226Z.json) |
-| 发布面审计 | [1.0-release-surface-20261225T151815Z.json](1.0-release-surface-20261225T151815Z.json) |
+| 发布面审计 | [1.0-release-surface-20261225T175303Z.json](1.0-release-surface-20261225T175303Z.json) |
 
 生产与 E2E 严格构建均为 0 警告；生产 DLL 禁止测试入口与环境覆盖，E2E 产物独立输出到 `src/BelowZeroMultiplayer/bin/E2E/`。
 
@@ -35,11 +35,22 @@
 
 真实双 Unity 已记录：guest 7 只 / host 40 只 creature owner、无同 UID 双 owner、重启接管 48 只；SeaTruck 六节拆为 1+5；私人状态、基地和机器跨重启一致。原始大体积探针数据不再长期保存。
 
-## GAM-01 当前失败记录
+## GAM-01 生物攻击门控
+
+成功记录：
+[1.0-creature-attack-20261226T015100Z.json](1.0-creature-attack-20261226T015100Z.json)
+
+- owner BruteShark 获得本地 simulation ownership；最终 `allowed_damage=3`，直接伤害探针 health `100→99`。
+- follower 未获得 owner；强制攻击被入口拦截，`follower_blocked`，最终伤害探针 `100→100`，`blocked_scan=36 / choose=13 / start=1 / damage=1`。
+- 两端 BepInEx 日志均确认 Harmony 已挂载，无 `Patching exception`。
+- 严格校验器要求 host/guest UID 一致、owner/ follower 权限正确、入口与最终伤害层都有真实 blocked 计数。
+- Go 与 Unity 重启后 reopen 仍通过；临时插件和存档已恢复。
+
+历史失败记录：
 
 [1.0-creature-attack-failed-guest-worldopen-20261225T151800Z.json](1.0-creature-attack-failed-guest-worldopen-20261225T151800Z.json)
 
 - host 健康运行至自身 880 秒 `WorldOpen` 超时。
 - guest 固定在 `restore=0;announced=0;waiting=1;player=1;active_session=1;in_world_session=1;spawn=0;player_id=2`。
 - guest 主线程持续位于 Unity/Mono 原生 tick；服务端 0 协议拒绝、0 异常。
-- 没有 `result-guest.json`，因此没有 owner/follower 伤害结论；GAM-01 仍未通过。
+- 该版本没有 `result-guest.json`；根因已修复，此文件只保留审计价值。

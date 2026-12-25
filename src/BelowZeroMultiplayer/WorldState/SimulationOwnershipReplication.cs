@@ -61,6 +61,8 @@ namespace BelowZeroMultiplayer.WorldState
             new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, double> _retryAfter =
             new Dictionary<string, double>(StringComparer.Ordinal);
+        private readonly Dictionary<string, double> _yieldedUntil =
+            new Dictionary<string, double>(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> _loaded =
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private long _sequence;
@@ -112,6 +114,28 @@ namespace BelowZeroMultiplayer.WorldState
             RefreshExpiredOwners();
             TickRenewals();
             Reconcile();
+        }
+
+        public void OnPeerEnteredWorld(int peerPlayerId)
+        {
+            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldCoordinator
+                || peerPlayerId <= 0 || peerPlayerId == _plugin.NetworkPlayerId)
+                return;
+            List<string> creatures = new List<string>();
+            foreach (KeyValuePair<string, Owner> pair in _owners)
+                if (pair.Value.PlayerId == _plugin.NetworkPlayerId
+                    && pair.Key.StartsWith("creature:", StringComparison.Ordinal))
+                    creatures.Add(pair.Key);
+            creatures.Sort(StringComparer.Ordinal);
+            if (creatures.Count == 0) return;
+            int yieldCount = Math.Max(1, creatures.Count / 3);
+            double until = Time.unscaledTime + OwnerFreshSeconds;
+            for (int i = 0; i < yieldCount; i++)
+            {
+                string entity = creatures[creatures.Count - 1 - i];
+                _yieldedUntil[entity] = until;
+                ReleaseIfOwned(entity);
+            }
         }
 
         public bool CanAuthor(string entity)
@@ -198,6 +222,7 @@ namespace BelowZeroMultiplayer.WorldState
             _owners.Clear();
             _pendingEntities.Clear();
             _retryAfter.Clear();
+            _yieldedUntil.Clear();
             _loaded.Clear();
             _sequence = 0;
             _updateTimer = 0f;
@@ -217,6 +242,10 @@ namespace BelowZeroMultiplayer.WorldState
                     if (_owners.TryGetValue(entity, out owner)
                         && owner.PlayerId != 0 && IsFresh(owner)) continue;
                     if (_pendingEntities.Contains(entity)) continue;
+                    double yieldedUntil;
+                    if (_plugin.IsWorldCoordinator
+                        && _yieldedUntil.TryGetValue(entity, out yieldedUntil)
+                        && yieldedUntil > now) continue;
                     double retry;
                     if (_retryAfter.TryGetValue(entity, out retry) && retry > now)
                         continue;

@@ -82,6 +82,40 @@ class ReportComparisonTests(unittest.TestCase):
         errors = run_container_e2e.compare_reports(host, guest)
         self.assertIn("剧情集合 known_tech 不一致：host=2 guest=1", errors)
 
+    def test_attack_acceptance_requires_both_guards(self):
+        host = {
+            "attack_uid": "fish",
+            "attack_owner_role": "host",
+            "attack_prepare": "owner_started",
+            "action_result": "owner=host;prepare=owner_started;damage_probe=100|99",
+            "attack_before": "health=100;local_owner=1;allowed_damage=0",
+            "attack_after": (
+                "health=99;local_owner=1;allowed_damage=1;"
+                "blocked_scan=0;blocked_choose=0;blocked_start=0;"
+                "blocked_entry=0;blocked_damage=0"
+            ),
+        }
+        guest = {
+            "attack_uid": "fish",
+            "attack_owner_role": "host",
+            "attack_prepare": "follower_blocked",
+            "action_result": "owner=host;prepare=follower_blocked;damage_probe=100|100",
+            "attack_before": "health=100;local_owner=0;allowed_damage=0",
+            "attack_after": (
+                "health=100;local_owner=0;allowed_damage=0;"
+                "blocked_scan=1;blocked_choose=1;blocked_start=1;"
+                "blocked_entry=0;blocked_damage=1"
+            ),
+        }
+        self.assertEqual([], run_container_e2e.compare_attack_acceptance(host, guest))
+        bad_guest = dict(guest)
+        bad_guest["action_result"] = (
+            "owner=host;prepare=follower_blocked;damage_probe=100|99"
+        )
+        self.assertTrue(
+            run_container_e2e.compare_attack_acceptance(host, bad_guest)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

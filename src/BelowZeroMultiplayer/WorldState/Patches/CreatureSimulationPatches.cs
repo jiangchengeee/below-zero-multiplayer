@@ -102,7 +102,7 @@ namespace BelowZeroMultiplayer.WorldState.Patches
     [HarmonyPatch(typeof(CreatureAction), nameof(CreatureAction.StartPerform))]
     internal static class CreatureActionStartPerformPatch
     {
-        private static readonly System.Reflection.FieldInfo CreatureField =
+        internal static readonly System.Reflection.FieldInfo CreatureField =
             AccessTools.Field(typeof(CreatureAction), "creature");
 
         [HarmonyPrefix]
@@ -114,6 +114,33 @@ namespace BelowZeroMultiplayer.WorldState.Patches
 #if BZM_E2E
             CreatureAttackDiagnostics.Record(creature, "start");
 #endif
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// ForceAttackTarget bypasses normal AI selection and can start an attack
+    /// directly. It must enforce the same simulation-owner boundary.
+    /// </summary>
+    [HarmonyPatch(
+        typeof(AttackLastTarget),
+        nameof(AttackLastTarget.ForceAttackTarget))]
+    internal static class AttackLastTargetForcePatch
+    {
+        [HarmonyPrefix]
+        private static bool Prefix(
+            AttackLastTarget __instance, ref bool __result)
+        {
+            if (__instance == null
+                || CreatureActionStartPerformPatch.CreatureField == null)
+                return true;
+            Creature creature = CreatureActionStartPerformPatch.CreatureField
+                .GetValue(__instance) as Creature;
+            if (CreatureSimulationIdentity.CanRun(creature)) return true;
+#if BZM_E2E
+            CreatureAttackDiagnostics.Record(creature, "start");
+#endif
+            __result = false;
             return false;
         }
     }

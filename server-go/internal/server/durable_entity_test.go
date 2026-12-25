@@ -73,6 +73,95 @@ func TestDurableFireFieldsMergeAndMonotonicExtinguish(t *testing.T) {
 	}
 }
 
+func TestDurableLiveDeltaWaitsForRecipientInWorld(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	f.server.handleEntityLoaded(f.host, proto.Message{
+		Args: []string{"fire", "fire:box:1"},
+	})
+	f.server.handleEntityLoaded(f.member, proto.Message{
+		Args: []string{"fire", "fire:box:1"},
+	})
+
+	// Restore finished, but the guest is still in Unity WaitScreen and has
+	// not sent INWORLD yet.
+	delete(f.server.inWorld, f.member)
+	f.acquireLease(t, f.host, "fire-wait-1", "fire:fire:box:1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"fire", "fire:box:1", "health", "0.7"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"fire:fire:box:1"}})
+	drainSessionMessages(f.host)
+	f.acquireLease(t, f.host, "fire-wait-2", "fire:fire:box:1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"fire", "fire:box:1", "active", "1"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"fire:fire:box:1"}})
+	drainSessionMessages(f.host)
+
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("loading member received live durable delta: %s", raw)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	f.server.handleInWorld(f.member)
+	caughtUp := assertSessionMessage(t, f.member, "")
+	joined := strings.Join(caughtUp.Args, " ")
+	if caughtUp.Type != proto.TypeWorldRestoreEntity ||
+		!strings.Contains(joined, "health 0.7") ||
+		!strings.Contains(joined, "active 1") {
+		t.Fatalf("INWORLD catch-up = %#v", caughtUp)
+	}
+}
+
+func TestDurableCatchUpUsesCurrentInterestAndTombstone(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	delete(f.server.inWorld, f.member)
+	f.server.handleEntityLoaded(f.member, proto.Message{
+		Args: []string{"fire"},
+	})
+
+	f.acquireLease(t, f.host, "fire-tombstone", "fire:fire:box:1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"fire", "fire:box:1", "health", "0.4", "active", "1"},
+	})
+	f.server.handleEntityRemove(f.host, proto.Message{
+		Type: proto.TypeEntityRemove,
+		Args: []string{"fire", "fire:box:1"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"fire:fire:box:1"}})
+	drainSessionMessages(f.host)
+
+	// The member explicitly reported no loaded fire entities. INWORLD must
+	// not resurrect or send the tombstone until interest is reported.
+	f.server.handleInWorld(f.member)
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("unloaded durable entity delivered at INWORLD: %s", raw)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	f.server.handleEntityLoaded(f.member, proto.Message{
+		Args: []string{"fire", "fire:box:1"},
+	})
+	restored := assertSessionMessage(t, f.member, "")
+	if restored.Type != proto.TypeWorldRestoreEntity ||
+		restored.Arg(4) != "0" {
+		t.Fatalf("interest durable tombstone = %#v", restored)
+	}
+}
+
 func TestDurableCreatureDeathAndWorldItemIdentityAreMonotonic(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)

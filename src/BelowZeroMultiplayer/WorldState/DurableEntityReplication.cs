@@ -15,6 +15,8 @@ namespace BelowZeroMultiplayer.WorldState
     internal sealed class DurableEntityReplication
     {
         private const int BaselineChunkEntities = 256;
+        private const int DeferredLiveLimit = 4096;
+        private const int LiveApplyBudgetPerFrame = 8;
         private readonly Plugin _plugin;
         private readonly UnityDurableEntityWorld _world;
         private readonly WorldLeaseReplication _leases;
@@ -23,9 +25,12 @@ namespace BelowZeroMultiplayer.WorldState
             new Dictionary<string, DurableEntityObservation>(StringComparer.Ordinal);
         private readonly Dictionary<string, DurableEntityObservation> _pending =
             new Dictionary<string, DurableEntityObservation>(StringComparer.Ordinal);
+        private readonly Queue<NetMessage> _deferredLive =
+            new Queue<NetMessage>();
         private float _scanTimer;
         private int _presenceTicks;
         private bool _baselineSent;
+        private bool _deferredOverflow;
 
         public DurableEntityReplication(
             Plugin plugin, WorldLeaseReplication leases,
@@ -44,12 +49,41 @@ namespace BelowZeroMultiplayer.WorldState
             _scanTimer = 0f;
             _presenceTicks = 0;
             _baselineSent = false;
+            _deferredLive.Clear();
+            _deferredOverflow = false;
         }
 
         public void Update()
         {
             if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldRestoreReady)
                 return;
+            if (_plugin.IsWorldGameplayReady)
+            {
+                if (_deferredOverflow)
+                {
+                    _deferredLive.Clear();
+                    _deferredOverflow = false;
+                    _plugin.RequestMaterializedWorldResync();
+                    return;
+                }
+                // A joining client can receive a catch-up burst as soon as it
+                // sends INWORLD. Apply a small budget per frame so Unity gets
+                // through its first gameplay ticks without a main-thread spike.
+                int budget = LiveApplyBudgetPerFrame;
+                while (budget-- > 0 && _deferredLive.Count > 0)
+                    ApplyDeferredLive(_deferredLive.Dequeue());
+            }
+            if (!_plugin.IsWorldGameplayReady || _deferredLive.Count > 0)
+            {
+                // Presence and simulation ownership are metadata; they do not
+                // mutate Unity objects and must be reported before gameplay so
+                // a slow-loading peer still receives its fair owner set.
+                _scanTimer += UnityEngine.Time.unscaledDeltaTime;
+                if (_scanTimer < 1f) return;
+                _scanTimer = 0f;
+                ReportPresence(_world.CaptureForReplication());
+                return;
+            }
             _scanTimer += UnityEngine.Time.unscaledDeltaTime;
             if (_scanTimer < 1f) return;
             _scanTimer = 0f;
@@ -125,25 +159,57 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 if (msg.Args.Length < 5) return true;
                 if (msg.IntArg(0) == _plugin.NetworkPlayerId) return true;
-                ApplyIncoming(msg.Arg(1), msg.Arg(2), true, msg.Args, 3);
+                DeferLive(msg);
                 return true;
             }
             if (msg.Type == "ENTITY_REMOVE")
             {
                 if (msg.Args.Length < 3) return true;
                 if (msg.IntArg(0) == _plugin.NetworkPlayerId) return true;
-                ApplyIncoming(msg.Arg(1), msg.Arg(2), false, msg.Args, 3);
+                DeferLive(msg);
                 return true;
             }
             if (msg.Type == "WORLD_RESTORE_ENTITY")
             {
                 if (msg.Args.Length < 5) return true;
+                if (_plugin.IsWorldGameplayReady && !_baselineSent)
+                {
+                    // A post-INWORLD catch-up uses the same restore envelope
+                    // as initial restore. Spread it across gameplay frames
+                    // instead of stalling the first ready tick.
+                    DeferLive(msg);
+                    return true;
+                }
                 bool present = msg.Arg(4) == "1"
                     || msg.Arg(4).Equals("true", StringComparison.OrdinalIgnoreCase);
                 ApplyIncoming(msg.Arg(2), msg.Arg(3), present, msg.Args, 5);
                 return true;
             }
             return false;
+        }
+
+        private void DeferLive(NetMessage msg)
+        {
+            if (_deferredLive.Count >= DeferredLiveLimit)
+            {
+                _deferredOverflow = true;
+                return;
+            }
+            _deferredLive.Enqueue(msg);
+        }
+
+        private void ApplyDeferredLive(NetMessage msg)
+        {
+            if (msg.Type == "ENTITY_FIELDS")
+                ApplyIncoming(msg.Arg(1), msg.Arg(2), true, msg.Args, 3);
+            else if (msg.Type == "ENTITY_REMOVE")
+                ApplyIncoming(msg.Arg(1), msg.Arg(2), false, msg.Args, 3);
+            else if (msg.Type == "WORLD_RESTORE_ENTITY")
+            {
+                bool present = msg.Arg(4) == "1"
+                    || msg.Arg(4).Equals("true", StringComparison.OrdinalIgnoreCase);
+                ApplyIncoming(msg.Arg(2), msg.Arg(3), present, msg.Args, 5);
+            }
         }
 
 #if BZM_E2E
@@ -177,8 +243,9 @@ namespace BelowZeroMultiplayer.WorldState
             bool applied = _world.Apply(kind, uid, fields, present);
             if (applied)
             {
-                DurableEntityObservation captured = _world.CaptureOne(kind, uid);
-                if (captured != null) _last[key] = captured;
+                // Apply() already validated and copied these authoritative
+                // fields. Do not rescan every loaded entity after each delta.
+                _last[key] = observation.Clone();
                 _pending.Remove(key);
             }
             else
@@ -210,9 +277,7 @@ namespace BelowZeroMultiplayer.WorldState
                 if (!_world.Apply(pending.Kind, pending.Uid,
                     pending.Fields, pending.Present)) continue;
                 _pending.Remove(keys[i]);
-                DurableEntityObservation captured =
-                    _world.CaptureOne(pending.Kind, pending.Uid);
-                if (captured != null) _last[pending.Key] = captured;
+                _last[pending.Key] = pending.Clone();
             }
         }
 
@@ -270,18 +335,25 @@ namespace BelowZeroMultiplayer.WorldState
             if (fields == null || fields.Count == 0) return;
             List<string> keys = new List<string>(fields.Keys);
             keys.Sort(StringComparer.Ordinal);
-            // Type is passed separately to SendWorldState; each field adds
-            // two args (name/value) after kind and uid.
-            string[] args = new string[2 + keys.Count * 2];
-            args[0] = kind;
-            args[1] = uid;
-            int index = 2;
-            for (int i = 0; i < keys.Count; i++)
+            // The unified schema accepts at most 16 field/value pairs
+            // (kind + uid + 32 values = 34 args). Split larger snapshots
+            // while keeping them under the same entity lease.
+            const int maxFieldsPerMessage = 16;
+            for (int start = 0; start < keys.Count; start += maxFieldsPerMessage)
             {
-                args[index++] = keys[i];
-                args[index++] = fields[keys[i]];
+                int count = Math.Min(maxFieldsPerMessage, keys.Count - start);
+                string[] args = new string[2 + count * 2];
+                args[0] = kind;
+                args[1] = uid;
+                int index = 2;
+                for (int i = 0; i < count; i++)
+                {
+                    string key = keys[start + i];
+                    args[index++] = key;
+                    args[index++] = fields[key];
+                }
+                _plugin.SendWorldState("ENTITY_FIELDS", args);
             }
-            _plugin.SendWorldState("ENTITY_FIELDS", args);
         }
 
         private void ReportPresence(List<DurableEntityObservation> current)

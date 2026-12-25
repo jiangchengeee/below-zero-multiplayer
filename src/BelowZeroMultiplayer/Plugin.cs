@@ -2296,6 +2296,7 @@ namespace BelowZeroMultiplayer
                             _containerReplication.OnPeerEnteredWorld();
                             _energyReplication.OnPeerEnteredWorld();
                             _worldRuntimeReplication.OnPeerEnteredWorld();
+                            _simulationOwnership.OnPeerEnteredWorld(msg.IntArg(0));
                         }
 
                         // ERROR 和房间相关的消息都交给大厅界面

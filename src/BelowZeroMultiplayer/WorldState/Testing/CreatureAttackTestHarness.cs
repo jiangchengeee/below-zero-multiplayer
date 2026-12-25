@@ -59,14 +59,31 @@ namespace BelowZeroMultiplayer.WorldState
             if (Player.main.liveMixin != null)
                 Player.main.liveMixin.health = Player.main.liveMixin.maxHealth;
             CreatureAttackDiagnostics.Configure(uid);
-            if (!force) return "follower";
             AttackLastTarget action = null;
             AttackLastTarget[] actions = creature.GetComponents<AttackLastTarget>();
             for (int i = 0; i < actions.Length; i++)
                 if (actions[i] != null && actions[i].enabled) { action = actions[i]; break; }
             if (action == null) return "";
             bool started = action.ForceAttackTarget(Player.main.gameObject);
+            if (!force)
+            {
+                return started ? "follower_started" : "follower_blocked";
+            }
             return started ? "owner_started" : "owner_failed";
+        }
+
+        internal static string ProbeDamage(string uid)
+        {
+            Creature creature = Find(uid);
+            if (creature == null || Player.main == null
+                || Player.main.liveMixin == null) return "";
+            float before = Player.main.liveMixin.health;
+            Player.main.liveMixin.TakeDamage(
+                1f, Player.main.transform.position, DamageType.Normal,
+                creature.gameObject);
+            return before.ToString("R", CultureInfo.InvariantCulture) + "|"
+                + Player.main.liveMixin.health.ToString(
+                    "R", CultureInfo.InvariantCulture);
         }
 
         internal static string Capture(Plugin plugin, string uid)

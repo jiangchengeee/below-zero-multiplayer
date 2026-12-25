@@ -42,14 +42,6 @@ namespace BelowZeroMultiplayer.WorldState
             return result;
         }
 
-        public DurableEntityObservation CaptureOne(string kind, string uid)
-        {
-            List<DurableEntityObservation> all = CaptureAll();
-            for (int i = 0; i < all.Count; i++)
-                if (all[i].Kind == kind && all[i].Uid == uid) return all[i];
-            return null;
-        }
-
         public bool Apply(
             string kind, string uid, IDictionary<string, string> fields, bool present)
         {

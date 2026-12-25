@@ -399,6 +399,11 @@ namespace BelowZeroMultiplayer
             return CreatureAttackTestHarness.Capture(this, uid);
         }
 
+        internal string ProbeCreatureAttackDamageForTest(string uid)
+        {
+            return CreatureAttackTestHarness.ProbeDamage(uid);
+        }
+
         internal bool IsLocalSimulationOwnerForTest(string entity)
         {
             return _simulationOwnership != null

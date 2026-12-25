@@ -376,6 +376,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.send("WORLD_RESTORE_REQ", world_id)
         if collect_restore(host, world_id).revision != 0:
             raise RuntimeError("new world restore revision should be zero")
+        host.send("INWORLD")
 
         guest.send("WORLD_JOIN", world_id)
         joined = guest.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
@@ -386,6 +387,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         guest.send("WORLD_RESTORE_REQ", world_id)
         if collect_restore(guest, world_id).revision != 0:
             raise RuntimeError("joined guest restore revision should be zero")
+        guest.send("INWORLD")
 
         host.send("POS", "0", "0", "0", "0", "0")
         guest.send("POS", "0", "0", "0", "0", "0")

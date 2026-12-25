@@ -115,6 +115,7 @@ func (f *worldSessionFixture) markRestored(t *testing.T, client *hub.Client) {
 	if begin.Type != proto.TypeWorldRestoreBegin || end.Type != proto.TypeWorldRestoreEnd {
 		t.Fatalf("restore markers = %#v / %#v", begin, end)
 	}
+	f.server.inWorld[client] = true
 }
 
 func (f *worldSessionFixture) acquireLease(

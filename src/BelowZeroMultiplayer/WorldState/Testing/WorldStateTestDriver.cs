@@ -811,9 +811,12 @@ namespace BelowZeroMultiplayer.WorldState
                 return;
             }
             _attackBefore = _plugin.CaptureCreatureAttackForTest(_attackUid);
+            string damageProbe =
+                _plugin.ProbeCreatureAttackDamageForTest(_attackUid);
             _actionResult = "owner=" + _attackOwnerRole + ";uid=" + _attackUid
                 + ";name=" + plan[2] + ";size=" + plan[3]
-                + ";prepare=" + _attackPrepare;
+                + ";prepare=" + _attackPrepare
+                + ";damage_probe=" + damageProbe;
             Plugin.Log.LogInfo("BZM-E2E 攻击测试开始 " + _actionResult);
             Advance(Phase.AfterAction);
         }

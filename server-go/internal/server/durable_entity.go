@@ -757,11 +757,20 @@ func (s *Server) broadcastDurableEntity(
 		if member.Sender == nil {
 			continue
 		}
-		if member.PlayerID == senderPlayerID ||
-			s.worldPersistence.shouldDeliverEntity(r.ID, member.PlayerID, entity, true) {
+		if member.PlayerID == senderPlayerID {
 			member.Sender.SendMessage(message)
 			s.worldPersistence.noteEntityDelivery(r.ID, member.PlayerID, entity)
+			continue
 		}
+		if !s.worldPersistence.shouldDeliverEntity(r.ID, member.PlayerID, entity, true) {
+			continue
+		}
+		client, ok := member.Sender.(*hub.Client)
+		if ok && !s.inWorld[client] {
+			continue
+		}
+		member.Sender.SendMessage(message)
+		s.worldPersistence.noteEntityDelivery(r.ID, member.PlayerID, entity)
 	}
 }
 

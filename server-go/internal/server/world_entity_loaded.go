@@ -37,7 +37,9 @@ func (s *Server) handleEntityLoaded(c *hub.Client, msg proto.Message) {
 		}
 		uids = append(uids, uid)
 	}
-	s.worldPersistence.reportLoadedEntities(c.Room.ID, c, kind, uids)
+	s.worldPersistence.reportLoadedEntities(
+		c.Room.ID, c, kind, uids, s.inWorld[c],
+	)
 }
 
 func validLoadedUID(kind, uid string) bool {

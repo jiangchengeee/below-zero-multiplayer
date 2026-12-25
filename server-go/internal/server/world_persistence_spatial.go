@@ -220,6 +220,15 @@ func (p *worldPersistence) shouldDeliverEntity(
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state := p.active[worldID]
+	return p.shouldDeliverEntityLocked(state, playerID, entity, present)
+}
+
+func (p *worldPersistence) shouldDeliverEntityLocked(
+	state *persistentWorldState,
+	playerID int,
+	entity string,
+	present bool,
+) bool {
 	if state == nil {
 		return true
 	}
@@ -314,6 +323,18 @@ func loadedPresenceEntity(entity string) string {
 	return entity
 }
 
+func durablePresenceEntity(entity string) bool {
+	for _, prefix := range []string{
+		"fire:", "creature:", "baseruntime:", "vehicle:",
+		"worlditem:", "basemachine:",
+	} {
+		if strings.HasPrefix(entity, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func copyLoadedMaps(
 	loaded, kinds map[string]bool,
 ) (map[string]bool, map[string]bool) {
@@ -330,6 +351,7 @@ func copyLoadedMaps(
 
 func (p *worldPersistence) reportLoadedEntities(
 	worldID string, c *hub.Client, kind string, uids []string,
+	durableReady bool,
 ) {
 	if c == nil || c.PlayerID == 0 {
 		return
@@ -403,12 +425,23 @@ func (p *worldPersistence) reportLoadedEntities(
 			state.interests[c.PlayerID] = interest
 		}
 		for _, entity := range added {
-			messages := loadedEntityRestoreMessages(state, worldID, revision, entity)
+			restoreEntity := entity
+			if durablePresenceEntity(entity) {
+				restoreEntity = "entity:" + entity
+			}
+			if strings.HasPrefix(restoreEntity, "entity:") && !durableReady {
+				// Durable catch-up is generated once from current
+				// materialized state when this client sends INWORLD.
+				continue
+			}
+			messages := loadedEntityRestoreMessages(
+				state, worldID, revision, restoreEntity,
+			)
 			if len(messages) == 0 {
 				continue
 			}
 			outgoing = append(outgoing, messages...)
-			interest[entity] = true
+			interest[restoreEntity] = true
 		}
 	}
 	p.mu.Unlock()
@@ -422,6 +455,16 @@ func loadedEntityRestoreMessages(
 	state *persistentWorldState, worldID string, revision uint64, entity string,
 ) [][]byte {
 	switch {
+	case strings.HasPrefix(entity, "entity:"):
+		durable, persisted := state.durableEntities[entity]
+		if !persisted {
+			return nil
+		}
+		if message := buildRestoreDurableEntityMessage(
+			worldID, revision, durable,
+		); message != nil {
+			return [][]byte{message}
+		}
 	case strings.HasPrefix(entity, "container:"):
 		uid := strings.TrimPrefix(entity, "container:")
 		items, persisted := state.containers[uid]
@@ -450,6 +493,44 @@ func loadedEntityRestoreMessages(
 		}
 	}
 	return nil
+}
+
+func (p *worldPersistence) durableCatchUpMessages(
+	worldID string, playerID int,
+) [][]byte {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return nil
+	}
+	keys := make([]string, 0, len(state.durableEntities))
+	for entity := range state.durableEntities {
+		keys = append(keys, entity)
+	}
+	sort.Strings(keys)
+	revision := state.store.LatestRevision()
+	interest := state.interests[playerID]
+	if interest == nil {
+		interest = make(map[string]bool)
+		state.interests[playerID] = interest
+	}
+	outgoing := make([][]byte, 0, len(keys))
+	for _, entity := range keys {
+		durable := state.durableEntities[entity]
+		if !p.shouldDeliverEntityLocked(
+			state, playerID, entity, durable.Present,
+		) {
+			continue
+		}
+		if message := buildRestoreDurableEntityMessage(
+			worldID, revision, durable,
+		); message != nil {
+			outgoing = append(outgoing, message)
+			interest[entity] = true
+		}
+	}
+	return outgoing
 }
 
 func (p *worldPersistence) noteEntityDelivery(

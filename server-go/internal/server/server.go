@@ -75,6 +75,10 @@ type Server struct {
 	mu           sync.Mutex
 	nextPlayerID int
 	clients      map[int]*hub.Client // playerID → 连接（解散房间时要挨个通知）
+	// Live durable deltas are suppressed until the recipient has sent INWORLD.
+	// At that point one current materialized catch-up is sent instead of
+	// replaying an unbounded or lossy history of partial deltas.
+	inWorld map[*hub.Client]bool
 
 	// 存档传输：roomID → 房主上传的存档（内存里）
 	saveMu sync.Mutex
@@ -116,6 +120,7 @@ func New(verbose bool) *Server {
 		reg:              room.NewRegistry(),
 		verbose:          verbose,
 		clients:          make(map[int]*hub.Client),
+		inWorld:          make(map[*hub.Client]bool),
 		saves:            make(map[string]*roomSave),
 		containerSyncs:   make(map[string]*containerSyncState),
 		energySyncs:      make(map[string]*containerSyncState),
@@ -325,6 +330,7 @@ func (s *Server) serveSaveUpTCP(conn transport.Conn, rest string) {
 
 // cleanup 在连接断开时收尾：退房、解散、注销。
 func (s *Server) cleanup(c *hub.Client) {
+	delete(s.inWorld, c)
 	hadRoom := c.Room != nil
 	if c.Room != nil {
 		s.leaveRoom(c, "disconnected")
@@ -2284,6 +2290,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 	if r == nil {
 		return
 	}
+	delete(s.inWorld, c)
 	worldBacked := s.worldRuntime.isManaged(r.ID)
 	if worldBacked {
 		if actor, err := identity.Parse(c.PersistentID); err == nil {
@@ -2351,6 +2358,14 @@ func (s *Server) clearRoomRefs(r *room.Room) {
 func (s *Server) handleInWorld(c *hub.Client) {
 	if c.PlayerID == 0 || c.Room == nil {
 		return
+	}
+	s.inWorld[c] = true
+	if s.worldPersistence != nil {
+		for _, message := range s.worldPersistence.durableCatchUpMessages(
+			c.Room.ID, c.PlayerID,
+		) {
+			c.SendMessage(message)
+		}
 	}
 	out := proto.Build(proto.TypeInWorld, strconv.Itoa(c.PlayerID), c.Name)
 	c.Room.Broadcast(out, c.PlayerID)
