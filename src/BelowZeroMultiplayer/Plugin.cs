@@ -579,6 +579,11 @@ namespace BelowZeroMultiplayer
         // 收到别人的 BUILDING → OtherBuildAt/OtherBuildPid（1.5 秒有效）。
         // 规则：对方在建造 且 对方 playerId 更小（低 id 优先）→ 禁止本地建造枪输入。
         private static Plugin _instance;
+
+        internal static string CurrentPlayerIdentity
+        {
+            get { return _instance != null ? _instance._playerIdentity : ""; }
+        }
         public static float LocalBuildPulse = -999f;
         public static float OtherBuildAt = -999f;
         public static int OtherBuildPid;

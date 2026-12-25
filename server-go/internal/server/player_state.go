@@ -138,6 +138,10 @@ func (s *Server) handlePlayerState(c *hub.Client, msg proto.Message) {
 	if !ok {
 		return
 	}
+	if s.isReadOnlyActor(c, actor) {
+		s.worldError(c, "player", "read_only")
+		return
+	}
 	raw, err := base64.RawURLEncoding.DecodeString(msg.Arg(0))
 	if err != nil {
 		s.worldError(c, "player", "invalid_player_state")

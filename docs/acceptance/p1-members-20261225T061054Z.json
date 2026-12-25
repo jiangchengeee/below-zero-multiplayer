@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "world_id": "world_36aca4cb37292245",
+  "roles_after_restart": {
+    "anon:00000000000000000000000000000001": [
+      "creator",
+      true
+    ],
+    "anon:00000000000000000000000000000002": [
+      "admin",
+      true
+    ],
+    "anon:00000000000000000000000000000003": [
+      "readonly",
+      true
+    ]
+  },
+  "admin_mutation_revision": 1,
+  "recorded_at": "2026-12-25T06:10:54.299807+00:00"
+}

@@ -120,6 +120,13 @@ const (
 	TypeWorldRestoreEntity      = "WORLD_RESTORE_ENTITY"       // S→C: <worldId> <revision> <kind> <uid> <present> <field> <value>...
 	TypeWorldRestorePlayerState = "WORLD_RESTORE_PLAYER_STATE" // S→C: <worldId> <revision> <present> <base64 state>
 	TypeWorldRestoreEnd         = "WORLD_RESTORE_END"          // S→C: <worldId> <revision>
+	TypeWorldMembersReq         = "WORLD_MEMBERS_REQ"          // C→S: <worldId>
+	TypeWorldMember             = "WORLD_MEMBER"               // S→C: <worldId> <identity> <role> <online 0|1>
+	TypeWorldMembersEnd         = "WORLD_MEMBERS_END"          // S→C: <worldId>
+	TypeWorldMemberRole         = "WORLD_MEMBER_ROLE"          // C→S: <worldId> <identity> <admin|member|readonly>
+	TypeWorldMemberKick         = "WORLD_MEMBER_KICK"          // C→S: <worldId> <identity>
+	TypeWorldMemberUnblock      = "WORLD_MEMBER_UNBLOCK"       // C→S: <worldId> <identity>
+	TypeWorldMemberUpdated      = "WORLD_MEMBER_UPDATED"       // S→C: <worldId> <identity> <role>
 
 	// 短生命周期实体编辑权。只在当前 World Session 内有效，不写入 journal。
 	TypeLeaseAcquire = "LEASE_ACQUIRE" // C→S: <requestId> <entity> <kind> <ttlMs>

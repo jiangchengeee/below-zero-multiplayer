@@ -36,6 +36,19 @@ var (
 	ErrInvalidTransition = errors.New("invalid world state transition")
 	ErrDuplicateMember   = errors.New("player is already a world member")
 	ErrNotMember         = errors.New("player is not a world member")
+	ErrBlocked           = errors.New("player is blocked from this world")
+	ErrForbidden         = errors.New("world role does not allow this action")
+	ErrActiveCoordinator = errors.New("active coordinator must be handed off first")
+)
+
+type Role string
+
+const (
+	RoleCreator  Role = "creator"
+	RoleAdmin    Role = "admin"
+	RoleMember   Role = "member"
+	RoleReadOnly Role = "readonly"
+	RoleBlocked  Role = "blocked"
 )
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$`)
@@ -47,6 +60,9 @@ type Record struct {
 	Name               string        `json:"name"`
 	Creator            identity.ID   `json:"creator"`
 	Members            []identity.ID `json:"members"`
+	Admins             []identity.ID `json:"admins,omitempty"`
+	ReadOnly           []identity.ID `json:"readonly,omitempty"`
+	Blocked            []identity.ID `json:"blocked,omitempty"`
 	MaxPlayers         int           `json:"max_players"`
 	Status             Status        `json:"status"`
 	BaseSaveID         string        `json:"base_save_id,omitempty"`
@@ -128,6 +144,24 @@ func (r Record) Validate() error {
 	}
 	if !hasCreator {
 		return fmt.Errorf("%w: creator is not a member", ErrInvalidRecord)
+	}
+	if err := validateRoleList("admins", r.Admins, r.Members, r.Creator); err != nil {
+		return err
+	}
+	if err := validateRoleList("readonly", r.ReadOnly, r.Members, r.Creator); err != nil {
+		return err
+	}
+	for _, roleID := range r.Admins {
+		if containsIdentity(r.ReadOnly, roleID) {
+			return fmt.Errorf("%w: admin is also readonly", ErrInvalidRecord)
+		}
+	}
+	blocked := make(map[identity.ID]bool, len(r.Blocked))
+	for _, blockedID := range r.Blocked {
+		if !blockedID.Valid() || blocked[blockedID] || r.IsMember(blockedID) {
+			return fmt.Errorf("%w: blocked identities", ErrInvalidRecord)
+		}
+		blocked[blockedID] = true
 	}
 	filePaths := make(map[string]bool, len(r.BaseFiles))
 	for _, file := range r.BaseFiles {
@@ -257,6 +291,9 @@ func (r *Record) AddMember(id identity.ID) error {
 			return ErrDuplicateMember
 		}
 	}
+	if containsIdentity(r.Blocked, id) {
+		return ErrBlocked
+	}
 	if len(r.Members) >= r.MaxPlayers {
 		return fmt.Errorf("%w: world is full", ErrInvalidRecord)
 	}
@@ -265,12 +302,107 @@ func (r *Record) AddMember(id identity.ID) error {
 }
 
 func (r Record) IsMember(id identity.ID) bool {
-	for _, member := range r.Members {
-		if member == id {
+	return containsIdentity(r.Members, id)
+}
+
+func (r Record) RoleOf(id identity.ID) Role {
+	if id == r.Creator {
+		return RoleCreator
+	}
+	if containsIdentity(r.Admins, id) {
+		return RoleAdmin
+	}
+	if containsIdentity(r.ReadOnly, id) {
+		return RoleReadOnly
+	}
+	if r.IsMember(id) {
+		return RoleMember
+	}
+	if containsIdentity(r.Blocked, id) {
+		return RoleBlocked
+	}
+	return ""
+}
+
+func (r Record) IsReadOnly(id identity.ID) bool {
+	return r.RoleOf(id) == RoleReadOnly
+}
+
+func (r *Record) SetRole(target identity.ID, role Role, now time.Time) error {
+	if target == r.Creator || !r.IsMember(target) {
+		return ErrForbidden
+	}
+	if role != RoleAdmin && role != RoleMember && role != RoleReadOnly {
+		return fmt.Errorf("%w: invalid role %q", ErrInvalidRecord, role)
+	}
+	r.Admins = removeIdentity(r.Admins, target)
+	r.ReadOnly = removeIdentity(r.ReadOnly, target)
+	switch role {
+	case RoleAdmin:
+		r.Admins = append(r.Admins, target)
+	case RoleReadOnly:
+		r.ReadOnly = append(r.ReadOnly, target)
+	}
+	touch(r, now)
+	return r.Validate()
+}
+
+func (r *Record) KickMember(target identity.ID, now time.Time) error {
+	if target == r.Creator || !r.IsMember(target) {
+		return ErrForbidden
+	}
+	if r.Status == StatusActive && r.Coordinator == target {
+		return ErrActiveCoordinator
+	}
+	r.Members = removeIdentity(r.Members, target)
+	r.Admins = removeIdentity(r.Admins, target)
+	r.ReadOnly = removeIdentity(r.ReadOnly, target)
+	if !containsIdentity(r.Blocked, target) {
+		r.Blocked = append(r.Blocked, target)
+	}
+	touch(r, now)
+	return r.Validate()
+}
+
+func (r *Record) Unblock(target identity.ID, now time.Time) error {
+	if !containsIdentity(r.Blocked, target) {
+		return nil
+	}
+	r.Blocked = removeIdentity(r.Blocked, target)
+	touch(r, now)
+	return r.Validate()
+}
+
+func validateRoleList(
+	name string, values, members []identity.ID, creator identity.ID,
+) error {
+	seen := make(map[identity.ID]bool, len(values))
+	for _, id := range values {
+		if !id.Valid() || id == creator || !containsIdentity(members, id) || seen[id] {
+			return fmt.Errorf("%w: %s identity", ErrInvalidRecord, name)
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+func containsIdentity(values []identity.ID, target identity.ID) bool {
+	for _, id := range values {
+		if id == target {
 			return true
 		}
 	}
 	return false
+}
+
+func removeIdentity(values []identity.ID, target identity.ID) []identity.ID {
+	result := values[:0]
+	for _, id := range values {
+		if id != target {
+			result = append(result, id)
+		}
+	}
+	return result
 }
 
 func touch(r *Record, now time.Time) {

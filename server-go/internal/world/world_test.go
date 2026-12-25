@@ -86,3 +86,66 @@ func TestBaseFilesRejectTraversalAndDuplicates(t *testing.T) {
 		t.Fatalf("duplicate error = %v", err)
 	}
 }
+
+func TestMemberRolesKickAndUnblock(t *testing.T) {
+	creator, _ := identity.SteamID64("76561199684220342")
+	admin, _ := identity.SteamID64("76561199684220343")
+	reader, _ := identity.SteamID64("76561199684220344")
+	now := time.Now().UTC()
+	r, _ := New("world_12345678", "Co-op save", creator, 4, now)
+	if err := r.AddMember(admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddMember(reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetRole(admin, RoleAdmin, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetRole(reader, RoleReadOnly, now); err != nil {
+		t.Fatal(err)
+	}
+	if r.RoleOf(creator) != RoleCreator || r.RoleOf(admin) != RoleAdmin ||
+		r.RoleOf(reader) != RoleReadOnly || !r.IsReadOnly(reader) {
+		t.Fatalf("roles = creator:%s admin:%s reader:%s",
+			r.RoleOf(creator), r.RoleOf(admin), r.RoleOf(reader))
+	}
+	if err := r.KickMember(reader, now); err != nil {
+		t.Fatal(err)
+	}
+	if r.IsMember(reader) || r.RoleOf(reader) != RoleBlocked {
+		t.Fatalf("kicked role = %s member=%v", r.RoleOf(reader), r.IsMember(reader))
+	}
+	if err := r.AddMember(reader); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("blocked rejoin error = %v", err)
+	}
+	if err := r.Unblock(reader, now); err != nil {
+		t.Fatal(err)
+	}
+	if r.RoleOf(reader) != "" {
+		t.Fatalf("unblocked role = %q", r.RoleOf(reader))
+	}
+	if err := r.AddMember(reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.KickMember(creator, now); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("kick creator error = %v", err)
+	}
+}
+
+func TestRolesRequireDisjointValidMemberSets(t *testing.T) {
+	creator, _ := identity.SteamID64("76561199684220342")
+	member, _ := identity.SteamID64("76561199684220343")
+	r, _ := New("world_12345678", "Co-op save", creator, 4, time.Now())
+	r.Admins = []identity.ID{member}
+	if err := r.Validate(); !errors.Is(err, ErrInvalidRecord) {
+		t.Fatalf("admin outside membership error = %v", err)
+	}
+	r.Admins = nil
+	_ = r.AddMember(member)
+	r.Admins = []identity.ID{member}
+	r.ReadOnly = []identity.ID{member}
+	if err := r.Validate(); !errors.Is(err, ErrInvalidRecord) {
+		t.Fatalf("overlapping roles error = %v", err)
+	}
+}

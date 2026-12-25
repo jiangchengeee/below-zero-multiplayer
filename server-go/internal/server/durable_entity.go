@@ -507,6 +507,10 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 	if !ok {
 		return
 	}
+	if s.isReadOnlyActor(c, actor) {
+		s.worldError(c, "entity", "read_only")
+		return
+	}
 	raw, err := base64.RawURLEncoding.DecodeString(msg.Arg(0))
 	if err != nil || len(raw) == 0 || len(raw) > 256*1024 {
 		s.worldError(c, "entity", "invalid_entity_baseline")

@@ -456,6 +456,14 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldDownloadRequest(c, msg)
 	case proto.TypeWorldRestoreReq:
 		s.handleWorldRestoreRequest(c, msg)
+	case proto.TypeWorldMembersReq:
+		s.handleWorldMembers(c, msg)
+	case proto.TypeWorldMemberRole:
+		s.handleWorldMemberRole(c, msg)
+	case proto.TypeWorldMemberKick:
+		s.handleWorldMemberKick(c, msg)
+	case proto.TypeWorldMemberUnblock:
+		s.handleWorldMemberUnblock(c, msg)
 	case proto.TypeLeaseAcquire:
 		s.handleLeaseAcquire(c, msg)
 	case proto.TypeLeaseRenew:
@@ -727,6 +735,11 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 // handleVehHealth：载具耐久（healthFraction）。同房间转发，带服务器记的 playerId。
 func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 	if c.PlayerID == 0 || c.Room == nil || !validContainerMessage(msg) {
+		return
+	}
+	if actor, ok := persistentIdentity(c); ok && s.isReadOnlyActor(c, actor) {
+		c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
+			"container:"+msg.Arg(1), "read_only"))
 		return
 	}
 	args := append([]string{strconv.Itoa(c.PlayerID)}, msg.Args...)
@@ -1129,7 +1142,8 @@ func (s *Server) handleWorldList(c *hub.Client) {
 			strconv.Itoa(len(record.Members)), strconv.Itoa(record.MaxPlayers),
 			strconv.Itoa(creator), strconv.FormatInt(last, 10),
 			strconv.FormatUint(record.LatestRevision, 10),
-			strconv.FormatUint(record.CheckpointRevision, 10)))
+			strconv.FormatUint(record.CheckpointRevision, 10),
+			string(record.RoleOf(actor))))
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldListEnd))
 	if err != nil {
@@ -1171,6 +1185,13 @@ func (s *Server) openWorldSession(c *hub.Client, worldID string, join bool) {
 	}
 
 	_, hasRuntime := s.worldRuntime.get(worldID)
+	if !hasRuntime {
+		if record, getErr := s.worlds.GetForMember(actor, worldID); getErr == nil &&
+			record.IsReadOnly(actor) {
+			s.worldError(c, "open", "read_only_cannot_coordinate")
+			return
+		}
+	}
 	var record world.Record
 	var err error
 	if hasRuntime {
@@ -1634,6 +1655,12 @@ func worldErrorCode(err error) string {
 		return "already_active"
 	case errors.Is(err, worldmanager.ErrNotCoordinator):
 		return "not_coordinator"
+	case errors.Is(err, world.ErrBlocked):
+		return "blocked"
+	case errors.Is(err, world.ErrForbidden):
+		return "forbidden"
+	case errors.Is(err, world.ErrActiveCoordinator):
+		return "coordinator_active"
 	case errors.Is(err, worldmanager.ErrWorldLimit):
 		return "world_limit"
 	case errors.Is(err, world.ErrInvalidRecord), errors.Is(err, world.ErrInvalidTransition),

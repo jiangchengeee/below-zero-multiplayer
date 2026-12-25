@@ -129,6 +129,87 @@ func (m *Manager) Get(worldID string) (world.Record, error) {
 	return m.store.Get(worldID)
 }
 
+// SetMemberRole lets the creator manage all non-creator members. Admins may
+// only toggle ordinary members between member and readonly; they cannot
+// create peers or modify the creator/other admins.
+func (m *Manager) SetMemberRole(
+	actor, target identity.ID, worldID string, role world.Role,
+) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var updated world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		actorRole := record.RoleOf(actor)
+		if actorRole != world.RoleCreator && actorRole != world.RoleAdmin {
+			return world.ErrForbidden
+		}
+		targetRole := record.RoleOf(target)
+		if targetRole == world.RoleCreator || target == actor {
+			return world.ErrForbidden
+		}
+		if actorRole == world.RoleAdmin {
+			if targetRole == world.RoleAdmin ||
+				(role != world.RoleMember && role != world.RoleReadOnly) {
+				return world.ErrForbidden
+			}
+		}
+		if record.Status == world.StatusActive && target == record.Coordinator &&
+			role == world.RoleReadOnly {
+			return world.ErrActiveCoordinator
+		}
+		if err := record.SetRole(target, role, m.now()); err != nil {
+			return err
+		}
+		updated = *record
+		return nil
+	})
+	return updated, err
+}
+
+func (m *Manager) KickMember(
+	actor, target identity.ID, worldID string,
+) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var updated world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		actorRole := record.RoleOf(actor)
+		targetRole := record.RoleOf(target)
+		if actorRole != world.RoleCreator && actorRole != world.RoleAdmin {
+			return world.ErrForbidden
+		}
+		if targetRole == world.RoleCreator || target == actor ||
+			(actorRole == world.RoleAdmin && targetRole == world.RoleAdmin) {
+			return world.ErrForbidden
+		}
+		if err := record.KickMember(target, m.now()); err != nil {
+			return err
+		}
+		updated = *record
+		return nil
+	})
+	return updated, err
+}
+
+func (m *Manager) UnblockMember(
+	actor, target identity.ID, worldID string,
+) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var updated world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if record.Creator != actor {
+			return ErrNotCreator
+		}
+		if err := record.Unblock(target, m.now()); err != nil {
+			return err
+		}
+		updated = *record
+		return nil
+	})
+	return updated, err
+}
+
 // Join adds a player to the persistent membership list. Invite/permission
 // policy is intentionally minimal for the first cooperative-world version.
 func (m *Manager) Join(actor identity.ID, worldID string) (world.Record, error) {
