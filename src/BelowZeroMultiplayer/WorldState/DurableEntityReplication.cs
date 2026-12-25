@@ -16,7 +16,8 @@ namespace BelowZeroMultiplayer.WorldState
     {
         private const int BaselineChunkEntities = 256;
         private const int DeferredLiveLimit = 4096;
-        private const int LiveApplyBudgetPerFrame = 8;
+        private const int MaxLiveAppliesPerFrame = 256;
+        private const float LiveApplyTimeBudgetSeconds = 0.002f;
         private readonly Plugin _plugin;
         private readonly UnityDurableEntityWorld _world;
         private readonly WorldLeaseReplication _leases;
@@ -69,9 +70,14 @@ namespace BelowZeroMultiplayer.WorldState
                 // A joining client can receive a catch-up burst as soon as it
                 // sends INWORLD. Apply a small budget per frame so Unity gets
                 // through its first gameplay ticks without a main-thread spike.
-                int budget = LiveApplyBudgetPerFrame;
+                int budget = MaxLiveAppliesPerFrame;
+                float started = UnityEngine.Time.realtimeSinceStartup;
                 while (budget-- > 0 && _deferredLive.Count > 0)
+                {
                     ApplyDeferredLive(_deferredLive.Dequeue());
+                    if (UnityEngine.Time.realtimeSinceStartup - started
+                        >= LiveApplyTimeBudgetSeconds) break;
+                }
             }
             if (!_plugin.IsWorldGameplayReady || _deferredLive.Count > 0)
             {
