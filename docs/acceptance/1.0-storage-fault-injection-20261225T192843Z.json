@@ -1,0 +1,30 @@
+{
+  "recorded_at": "2026-12-25T19:28:43Z",
+  "ok": true,
+  "tests": {
+    "journal_write_enospc": {
+      "failed_append_advanced_revision": false,
+      "failed_append_changed_materialized_state": false,
+      "reopened_revision": 1
+    },
+    "journal_fsync_eio": {
+      "failed_sync_advanced_revision": false,
+      "uncommitted_frame_replayed_after_reopen": false,
+      "reopened_revision": 1
+    },
+    "checkpoint_enospc": {
+      "durable_apply_succeeded": true,
+      "checkpoint_error_surfaced_separately": true,
+      "durable_journal_preserved_after_reopen": true
+    },
+    "journal_failure_server_surface": {
+      "client_received": "WORLD_ERROR sync state_write_failed",
+      "other_member_received_broadcast": false
+    },
+    "corrupt_latest_checkpoint": {
+      "fallback_used_previous_checkpoint_and_journal": true,
+      "restored_revision": 2,
+      "damaged_checkpoint_preserved_for_audit": true
+    }
+  }
+}

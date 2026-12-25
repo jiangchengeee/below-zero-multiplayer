@@ -191,6 +191,7 @@ func TestCorruptLatestCheckpointFallsBackToPreviousCheckpointAndJournal(t *testi
 		t.Fatal(err)
 	}
 	data[len(data)/2] ^= 0xff
+	damaged := append([]byte(nil), data...)
 	if err := os.WriteFile(latest, data, 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +205,13 @@ func TestCorruptLatestCheckpointFallsBackToPreviousCheckpointAndJournal(t *testi
 	if snapshot.Revision != 2 || snapshot.Entities["one"].Revision != 1 ||
 		snapshot.Entities["two"].Revision != 2 {
 		t.Fatalf("fallback snapshot = %#v", snapshot)
+	}
+	kept, err := os.ReadFile(latest)
+	if err != nil {
+		t.Fatalf("damaged checkpoint evidence was removed: %v", err)
+	}
+	if !bytes.Equal(kept, damaged) {
+		t.Fatal("damaged checkpoint evidence was modified during recovery")
 	}
 }
 
