@@ -3,7 +3,6 @@ package transport
 import (
 	"bufio"
 	"net"
-	"strings"
 )
 
 // ---------------- TCP 版的 Listener ----------------
@@ -49,13 +48,11 @@ func newTCPConn(c net.Conn) *tcpConn {
 
 // ReadMessage：读到 \n 为止，返回不含换行的内容。
 func (tc *tcpConn) ReadMessage() ([]byte, error) {
-	line, err := tc.r.ReadString('\n')
+	line, err := readBoundedLine(tc.r)
 	if err != nil {
 		return nil, err // 包括 io.EOF（对方正常关闭）
 	}
-	// 去掉 \n，也顺手兼容 Windows 客户端发的 \r\n
-	line = strings.TrimRight(line, "\r\n")
-	return []byte(line), nil
+	return line, nil
 }
 
 // WriteMessage：写一条消息，自动补上结尾的 \n。

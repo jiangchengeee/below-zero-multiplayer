@@ -16,7 +16,6 @@ import (
 	"bufio"
 	"errors"
 	"net"
-	"strings"
 	"time"
 
 	kcp "github.com/xtaci/kcp-go/v5"
@@ -125,12 +124,11 @@ func (c *kcpConn) ReadMessage() ([]byte, error) {
 	// 60 秒没收到任何东西 → 认为这条连接死了（客户端每 2 秒有 PING 心跳，不会误判）。
 	// 这样重连之后，旧的 KCP 会话/房间成员会被清掉。
 	_ = c.s.SetReadDeadline(time.Now().Add(60 * time.Second))
-	line, err := c.r.ReadString('\n')
+	line, err := readBoundedLine(c.r)
 	if err != nil {
 		return nil, err
 	}
-	line = strings.TrimRight(line, "\r\n")
-	return []byte(line), nil
+	return line, nil
 }
 
 func (c *kcpConn) WriteMessage(msg []byte) error {

@@ -30,6 +30,18 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 
 客户端同时校验 `WELCOME` 中的服务端版本；拒绝后停止重连并显示中英文错误，不把不兼容连接带进房间状态。
 
+### 入站协议 schema 与帧上限
+
+记录：[1.0-protocol-schema-20261225T132221Z.json](1.0-protocol-schema-20261225T132221Z.json)
+
+真实 Go 进程验证：
+
+- 参数不足 `POS`、未知消息、奇数字段 `ENTITY_FIELDS` 均返回 `ERROR protocol_invalid`；
+- 513 KiB 超限帧在进入 dispatch 前被传输层拒绝并关闭连接；
+- 协议审计覆盖 dispatcher 的全部入站类型，包括 exact、range 和 stride 三类 shape；
+- 合法空值（空手、空搜索、空 room 名称、空 container slot）仍保留；
+- 512 KiB 帧、384 KiB 单参数和 1200 B 裸 UDP 边界写入 [通信协议与边界](../18-通信协议与边界.md)。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

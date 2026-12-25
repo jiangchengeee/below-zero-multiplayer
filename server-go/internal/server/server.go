@@ -369,6 +369,13 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		log.Printf("[忽略] 连接 %d 发来解析不了的内容: %q", c.ID, raw)
 		return
 	}
+	if err := proto.ValidateClientMessage(msg); err != nil {
+		log.Printf("[协议] 拒绝连接 %d 的畸形消息: %v", c.ID, err)
+		if msg.Type != proto.TypeProtocolRejected {
+			c.SendMessage(proto.Build(proto.TypeError, "protocol_invalid"))
+		}
+		return
+	}
 
 	if s.verbose {
 		log.Printf("[收到] %s: %s", c.Name, raw)
@@ -663,6 +670,9 @@ func (s *Server) sendLossy(c *hub.Client, seq uint32, out []byte) {
 // 发送者身份用“源地址 → 连接”的映射（同一个 UDP socket，KCP 会话的 RemoteAddr 就是它），
 // **不是**包里的 playerId。
 func (s *Server) HandleRaw(addr net.Addr, data []byte) {
+	if len(data) > 1200 {
+		return
+	}
 	parts := strings.Split(string(data), " ")
 	if len(parts) < 4 || parts[0] != "U" {
 		return
@@ -693,6 +703,9 @@ func (s *Server) HandleRaw(addr net.Addr, data []byte) {
 	}
 
 	msg := proto.Message{Type: typ, Args: args}
+	if err := proto.ValidateClientMessage(msg); err != nil {
+		return
+	}
 	switch typ {
 	case proto.TypePos:
 		s.handlePos(c, msg, uint32(seq))

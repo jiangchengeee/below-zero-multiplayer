@@ -112,6 +112,13 @@ python3 server/protocol_version_e2e.py
 ```
 必须同时验证 matching、missing、malformed 和 mismatch；拒绝后不得收到 WELCOME。结果写入 `docs/acceptance/1.0-protocol-version-*.json`。
 
+1.0 协议 shape 与帧上限：
+```bash
+cd server-go && go test -race ./internal/proto ./internal/transport
+cd .. && python3 server/protocol_schema_e2e.py
+```
+真实脚本必须覆盖 too-few、unknown、uneven fields 和 513 KiB oversized frame；schema 单测会遍历所有入站类型。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

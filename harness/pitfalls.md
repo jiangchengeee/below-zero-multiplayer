@@ -637,3 +637,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 1.0 起 `HELLO` 第三参数必填版本；服务端匹配后才分配 playerId，并在 `WELCOME` 第四参数回传版本。不匹配发送 `PROTOCOL_REJECTED`。客户端同时校验服务端版本，拒绝后停止重连并在 UI 显示本地化原因。
 - **依据**: `server-go/internal/server/server.go:handleHello`；`src/BelowZeroMultiplayer/Net.cs:HandleIncomingLine`；`LobbyUI.ShowProtocolRejected`。
 - **验证**: `docs/acceptance/1.0-protocol-version-20261225T130117Z.json`：matching WELCOME version=1；missing/malformed → version_required；999 → version_mismatch；拒绝后无 WELCOME。
+
+**P-101 逐 handler 的 `len(msg.Args)` 不一致，且 `ReadString('\n')` 没有帧上限，未知消息会被静默忽略** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 入站协议 / TCP-KCP 分帧
+- **症状/风险**: 有的 handler 只检查最少参数，多余空参数可能被转发；有的完全没有上限；单条畸形超长行可让服务端无界分配；未知消息只在 verbose 下提示。
+- **修法**: `internal/proto/schema.go` 成为全部入站类型单一事实源，dispatch/Raw 前统一校验；共享 `readBoundedLine` 为 TCP/KCP 设 512 KiB 帧上限；单参数 384 KiB，裸 UDP 1200 B；错误返回 `ERROR protocol_invalid`；新增 `docs/18-通信协议与边界.md`。
+- **依据**: `server-go/internal/proto/schema.go`；`server-go/internal/transport/line.go`；`server-go/internal/server/server.go:dispatch/HandleRaw`。
+- **验证**: schema 测试遍历全部入站类型的最小值、缺参、多参、必填空值和超长参数；真实 Go 进程测试输出见 `docs/acceptance/1.0-protocol-schema-20261225T132221Z.json`。
