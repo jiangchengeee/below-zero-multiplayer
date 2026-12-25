@@ -120,3 +120,9 @@
   - 修复恢复后过早全量 baseline（pending 重建+3秒门闩）、RemoveItem bool/双发、computed TAKE、orphan Destroy 和容量目标选择；新增 R-46/P-93/P-94/D-44
   - 保留18份真实失败迭代；最终 `p1-spatial-passed-20261225T094638Z.json`：728.13s、Go RSS avg15.03/peak52.67MiB、CPU avg1.75/peak10.3%、0 write failure/panic
   - 客户端 DLL `9255399c…619b5`；云端备份 `20261225-094722-p1-complete`，发布 Linux binary `93c12f7d…47b43`；公网 TCP 权限与双 Unity KCP 冒烟通过
+- 2026-12-25 · commit `7769eec`：P2 状态覆盖第一阶段与长期数据
+  - PlayerState 向后兼容增加 OXYGEN/RESPAWN；真实双 Unity payload 逐字段一致，bed UID/坐标/氧气已记录；氧恢复走 AddOxygen
+  - base runtime 写回 hull/leaking；vehicle class/maxpower/docked；creature 协调者独占 pose/velocity，真实 37/37 样本带完整行为结果
+  - BreakableResource 四轮延迟扫描且只发布新增 UID；未知 basemodule 不制造默认值
+  - 100轮/10次真实进程重启通过 revision=checkpoint=100；15分钟16连接 soak：29,647 ack、379 restore、30,955 rev、RSS peak21.17MiB、CPU peak14.2%、0 error
+  - Windows amd64 server 交叉构建通过；新增 D-45/D-46、R-47、P-95；动态 SeaTruck 拓扑/高级基地机器/AI mind 深度列入待拍板
