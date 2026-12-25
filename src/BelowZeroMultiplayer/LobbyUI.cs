@@ -871,6 +871,23 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        public void ShowProtocolRejected(NetMessage msg)
+        {
+            string code = msg.Arg(0);
+            string client = msg.Arg(1);
+            string server = msg.Arg(2);
+            string text = code == "version_required"
+                ? Loc.T(
+                    "服务器要求新版协议，但客户端没有发送版本。请更新客户端。",
+                    "The server requires a protocol version, but this client did not send one. Update the client.")
+                : Loc.T(
+                    "协议版本不兼容：客户端 v" + client + "，服务器 v" + server
+                        + "。请让两端使用同一版本。",
+                    "Protocol mismatch: client v" + client + ", server v" + server
+                        + ". Use the same version on both ends.");
+            if (_hint != null) _hint.text = text;
+        }
+
         // ================= 房间列表 UI =================
 
         private void ClearRoomListUi()

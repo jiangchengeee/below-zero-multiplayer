@@ -134,7 +134,7 @@ class FakePlayer:
 
     def connect_and_join(self) -> None:
         self.connection = ProtocolConnection(self.args.host, self.args.port)
-        self.send("HELLO", self.args.name, self.args.identity)
+        self.send("HELLO", self.args.name, self.args.identity, 1)
         welcome = self.read_until({"WELCOME"}, 5.0)
         if welcome is None:
             raise RuntimeError("没有收到 WELCOME，服务器是否已启动？")

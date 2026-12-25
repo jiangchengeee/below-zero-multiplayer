@@ -275,10 +275,11 @@ func TestHelloAnonymousIdentityIsCanonicalAndCannotChange(t *testing.T) {
 	second := "anon:00000000000000000000000000000001"
 
 	srv.handleHello(client, proto.Message{
-		Args: []string{"Explorer-4C2A", first},
+		Args: []string{"Explorer-4C2A", first, strconv.Itoa(proto.ProtocolVersion)},
 	})
 	welcome := strings.Split(string(<-client.Send), " ")
-	if len(welcome) != 3 || welcome[0] != "WELCOME" || welcome[2] != first {
+	if len(welcome) != 4 || welcome[0] != "WELCOME" || welcome[2] != first ||
+		welcome[3] != strconv.Itoa(proto.ProtocolVersion) {
 		t.Fatalf("welcome = %v", welcome)
 	}
 	if !client.PersistentIDLocked {
@@ -294,7 +295,9 @@ func TestHelloAnonymousIdentityIsCanonicalAndCannotChange(t *testing.T) {
 func TestLegacyIdentityReportCanReplaceFallbackOnlyBeforeUse(t *testing.T) {
 	srv := New(false)
 	client := &hub.Client{Send: make(chan []byte, 4)}
-	srv.handleHello(client, proto.Message{Args: []string{"Legacy"}})
+	srv.handleHello(client, proto.Message{
+		Args: []string{"Legacy", "", strconv.Itoa(proto.ProtocolVersion)},
+	})
 	<-client.Send
 	if client.PersistentIDLocked || !strings.HasPrefix(client.PersistentID, "dev:") {
 		t.Fatalf("legacy fallback = %q locked=%v",
@@ -316,7 +319,9 @@ func TestLegacyIdentityReportCanReplaceFallbackOnlyBeforeUse(t *testing.T) {
 	}
 
 	used := &hub.Client{Send: make(chan []byte, 4)}
-	srv.handleHello(used, proto.Message{Args: []string{"Legacy world creator"}})
+	srv.handleHello(used, proto.Message{
+		Args: []string{"Legacy world creator", "", strconv.Itoa(proto.ProtocolVersion)},
+	})
 	<-used.Send
 	fallback, ok := persistentIdentity(used)
 	if !ok {

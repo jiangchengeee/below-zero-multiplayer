@@ -2240,6 +2240,12 @@ namespace BelowZeroMultiplayer
                             _ui.OnReconnected();
                         }
                         break;
+                    case "PROTOCOL_REJECTED":
+                        Log.LogError("BZM: 协议握手被拒绝 "
+                            + msg.Arg(0) + " client=" + msg.Arg(1)
+                            + " server=" + msg.Arg(2));
+                        if (_ui != null) _ui.ShowProtocolRejected(msg);
+                        break;
                     default:
                         // 有新人进来 → 清掉上次发的缓存，下一次会把全部参数重发一遍
                         // （不然新来的人只能收到之后变化的参数，看不到当前状态）

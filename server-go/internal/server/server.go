@@ -551,6 +551,23 @@ func (s *Server) handleHello(c *hub.Client, msg proto.Message) {
 		return // 已经报过名字了
 	}
 
+	clientVersionRaw := msg.Arg(2)
+	clientVersion, versionErr := strconv.Atoi(clientVersionRaw)
+	if versionErr != nil || clientVersion <= 0 {
+		c.SendMessage(proto.Build(proto.TypeProtocolRejected,
+			"version_required", "0", strconv.Itoa(proto.ProtocolVersion)))
+		log.Printf("[拒绝] 协议版本缺失或无效（连接 %d）", c.ID)
+		return
+	}
+	if clientVersion != proto.ProtocolVersion {
+		c.SendMessage(proto.Build(proto.TypeProtocolRejected,
+			"version_mismatch", strconv.Itoa(clientVersion),
+			strconv.Itoa(proto.ProtocolVersion)))
+		log.Printf("[拒绝] 协议版本不匹配 client=%d server=%d（连接 %d）",
+			clientVersion, proto.ProtocolVersion, c.ID)
+		return
+	}
+
 	name := msg.Arg(0)
 	if name == "" {
 		name = "Unnamed player"
@@ -578,7 +595,8 @@ func (s *Server) handleHello(c *hub.Client, msg proto.Message) {
 	c.PersistentID = string(persistentID)
 	c.PersistentIDLocked = idErr == nil
 
-	c.SendMessage(proto.Build(proto.TypeWelcome, strconv.Itoa(id), string(persistentID)))
+	c.SendMessage(proto.Build(proto.TypeWelcome,
+		strconv.Itoa(id), string(persistentID), strconv.Itoa(proto.ProtocolVersion)))
 	log.Printf("[上线] %s（playerId=%d）", name, id)
 }
 

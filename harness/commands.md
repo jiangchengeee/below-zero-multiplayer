@@ -106,6 +106,12 @@ python3 server/world_restart_e2e.py
 ```
 前者证明 Unity capture/Craft→Go→另一客户端线协议收到 recipe/in_progress/progress；后者证明机器/拓扑/creature 字段跨真实 Go 重启。完整双 Unity 机器回归仍可用 `run_container_e2e.py --scenario persistent-machines`，但测试机连续运行时较慢。
 
+1.0 协议版本握手（真实 Go 进程，秒级）：
+```bash
+python3 server/protocol_version_e2e.py
+```
+必须同时验证 matching、missing、malformed 和 mismatch；拒绝后不得收到 WELCOME。结果写入 `docs/acceptance/1.0-protocol-version-*.json`。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

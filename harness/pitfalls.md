@@ -628,3 +628,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 测试器 finally 仅删除名称为 `bzm_p<pid>_*` 且 `kill(pid,0)==ESRCH` 的目录；活 PID、普通 `slot*` 和玩家存档绝不动。
 - **依据**: `tools/run_container_e2e.py:cleanup_stale_process_saves`。
 - **验证**: 清理 232 个已退出 PID 目录 / 2.1GB；随后单 Unity host 恢复正常速度。
+
+**P-100 无版本 HELLO 在旧服务端会被忽略多余参数，新客户端可能先拿到 playerId 后在复杂功能中随机失败** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 连接握手 / 协议兼容
+- **症状/风险**: 新客户端连接旧服务端时，旧服务端可能忽略新增参数并照常 `WELCOME`，问题延后到某个 P2 消息才暴露；旧客户端缺版本时也没有明确拒绝。
+- **修法**: 1.0 起 `HELLO` 第三参数必填版本；服务端匹配后才分配 playerId，并在 `WELCOME` 第四参数回传版本。不匹配发送 `PROTOCOL_REJECTED`。客户端同时校验服务端版本，拒绝后停止重连并在 UI 显示本地化原因。
+- **依据**: `server-go/internal/server/server.go:handleHello`；`src/BelowZeroMultiplayer/Net.cs:HandleIncomingLine`；`LobbyUI.ShowProtocolRejected`。
+- **验证**: `docs/acceptance/1.0-protocol-version-20261225T130117Z.json`：matching WELCOME version=1；missing/malformed → version_required；999 → version_mismatch；拒绝后无 WELCOME。

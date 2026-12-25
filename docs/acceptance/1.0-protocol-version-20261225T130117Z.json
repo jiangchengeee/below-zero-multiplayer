@@ -1,0 +1,44 @@
+{
+  "ok": true,
+  "timestamp_utc": "2026-12-25T13:01:19.014016+00:00",
+  "duration_ms": 1237.15,
+  "client_protocol_version": 1,
+  "cases": [
+    {
+      "name": "matching",
+      "response": [
+        "WELCOME",
+        "1",
+        "anon:74f9c1a83bd47e2e9613a6f4d2e8c105",
+        "1"
+      ]
+    },
+    {
+      "name": "missing-version",
+      "response": [
+        "PROTOCOL_REJECTED",
+        "version_required",
+        "0",
+        "1"
+      ]
+    },
+    {
+      "name": "malformed-version",
+      "response": [
+        "PROTOCOL_REJECTED",
+        "version_required",
+        "0",
+        "1"
+      ]
+    },
+    {
+      "name": "newer-client",
+      "response": [
+        "PROTOCOL_REJECTED",
+        "version_mismatch",
+        "999",
+        "1"
+      ]
+    }
+  ]
+}

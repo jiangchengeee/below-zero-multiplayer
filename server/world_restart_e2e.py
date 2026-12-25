@@ -29,6 +29,7 @@ from fake_player import ProtocolConnection
 
 REPO = Path(__file__).resolve().parent.parent
 SERVER_DIR = REPO / "server-go"
+PROTOCOL_VERSION = 1
 
 
 class WorldClient:
@@ -39,7 +40,7 @@ class WorldClient:
         self.pending: list[list[str]] = []
         self.lease_sequence = 0
         self.simulation_sequence = 0
-        self.send("HELLO", name, identity)
+        self.send("HELLO", name, identity, PROTOCOL_VERSION)
         welcome = self.wait_for({"WELCOME"})
         self.player_id = int(welcome[1])
 

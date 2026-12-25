@@ -15,12 +15,18 @@ import (
 // 都可能有空格甚至换行，不编码就会把"空格分隔"的行格式撑破。
 // 两边用同一套：C# 是 Uri.EscapeDataString，Go 是 url.PathEscape。
 const (
+	// ProtocolVersion is bumped whenever a client/server wire contract changes
+	// incompatibly. Version 1.0 requires an exact match before a playerId is
+	// assigned or any room/world state can be read.
+	ProtocolVersion = 1
+
 	// 连接与身份
-	TypeHello    = "HELLO"    // C→S: HELLO <名字> [持久 identity]
-	TypeWelcome  = "WELCOME"  // S→C: WELCOME <临时 playerId> [服务器确认的持久 identity]
-	TypeRename   = "RENAME"   // C→S: RENAME <新名字>（Steam 昵称晚于插件加载才拿到时用）
-	TypeIdentity = "IDENTITY" // C→S：旧客户端在 HELLO 后补报稳定身份；新客户端联网前已选定
-	TypeError    = "ERROR"    // S→C: ERROR <原因>（给客户端看的）
+	TypeHello            = "HELLO"             // C→S: HELLO <名字> [持久 identity] <protocolVersion>
+	TypeWelcome          = "WELCOME"           // S→C: WELCOME <临时 playerId> [服务器确认的持久 identity] <protocolVersion>
+	TypeRename           = "RENAME"            // C→S: RENAME <新名字>（Steam 昵称晚于插件加载才拿到时用）
+	TypeIdentity         = "IDENTITY"          // C→S：旧客户端在 HELLO 后补报稳定身份；新客户端联网前已选定
+	TypeError            = "ERROR"             // S→C: ERROR <原因>（给客户端看的）
+	TypeProtocolRejected = "PROTOCOL_REJECTED" // S→C: <code> <clientVersion> <serverVersion>
 
 	// 位置
 	TypePos            = "POS"             // 双向: POS <playerId> <x> <y> <z> <yaw>

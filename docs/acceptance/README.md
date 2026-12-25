@@ -15,6 +15,21 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 - Unity report：容器、电池拓扑、base cell、个人库存和动作结果；
 - server log：连接、上线、handoff、lease denial、state failure。
 
+## 1.0.0 发布工程验收
+
+### 协议版本握手
+
+记录：[1.0-protocol-version-20261225T130117Z.json](1.0-protocol-version-20261225T130117Z.json)
+
+真实 Go 进程 1.24 秒完成四类握手：
+
+- 匹配版本 1：`WELCOME <playerId> <identity> 1`；
+- 缺版本和畸形版本：`PROTOCOL_REJECTED version_required 0 1`；
+- 客户端版本 999：`PROTOCOL_REJECTED version_mismatch 999 1`；
+- 被拒绝连接等待 150 ms 未收到迟到 `WELCOME`，不会先分配 playerId。
+
+客户端同时校验 `WELCOME` 中的服务端版本；拒绝后停止重连并显示中英文错误，不把不兼容连接带进房间状态。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

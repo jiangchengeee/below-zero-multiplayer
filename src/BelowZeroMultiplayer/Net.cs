@@ -90,6 +90,8 @@ namespace BelowZeroMultiplayer
     public class Net
     {
         // ---- 配置 ----
+        public const int ProtocolVersion = 1;
+
         public string Host = "127.0.0.1";
         public int Port = 7888;
         public string PlayerName = "玩家";
@@ -125,16 +127,22 @@ namespace BelowZeroMultiplayer
 
         private volatile int _playerId;
         private volatile bool _connected;
+        private volatile bool _protocolRejected;
+        private volatile string _protocolRejection = "";
         private long _session;
 
         /// <summary>服务器分配的玩家 id（0 = 还没拿到）。</summary>
         public int PlayerId { get { return _playerId; } }
 
         public bool Connected { get { return _connected; } }
+        public bool ProtocolRejected { get { return _protocolRejected; } }
+        public string ProtocolRejection { get { return _protocolRejection; } }
 
         public void Start()
         {
             _running = true;
+            _protocolRejected = false;
+            _protocolRejection = "";
             _kcpMode = Transport == "kcp";
             _recvThread = new Thread(_kcpMode ? (ThreadStart)KcpLoop : RecvLoop)
                 { IsBackground = true, Name = _kcpMode ? "BZM-Kcp" : "BZM-Net" };
@@ -258,7 +266,7 @@ namespace BelowZeroMultiplayer
 
         private void RecvLoop()
         {
-            while (_running)
+            while (_running && !_protocolRejected)
             {
                 try
                 {
@@ -279,7 +287,8 @@ namespace BelowZeroMultiplayer
                         Plugin.Log.LogInfo($"BZM: 已连接服务器 {Host}:{Port}");
 
                         // 先报名字，服务器回 WELCOME <playerId>
-                        Send("HELLO", PlayerName, PlayerIdentity);
+                        Send("HELLO", PlayerName, PlayerIdentity,
+                            ProtocolVersion.ToString(CultureInfo.InvariantCulture));
 
                         using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
                         {
@@ -287,6 +296,7 @@ namespace BelowZeroMultiplayer
                             while (_running && (line = reader.ReadLine()) != null)
                             {
                                 HandleIncomingLine(line);
+                                if (_protocolRejected) break;
                             }
                         }
                     }
@@ -308,7 +318,7 @@ namespace BelowZeroMultiplayer
                     }
                 }
 
-                if (_running)
+                if (_running && !_protocolRejected)
                 {
                     Thread.Sleep(2000);   // 2 秒后重连
                 }
@@ -321,12 +331,47 @@ namespace BelowZeroMultiplayer
         {
             NetMessage m = NetMessage.Parse(line);
             m.Session = Interlocked.Read(ref _session);
+            if (m.Type == "PROTOCOL_REJECTED")
+            {
+                MarkProtocolRejected(m.Arg(0), m.Arg(1), m.Arg(2));
+                return;
+            }
             if (m.Type == "WELCOME")
             {
+                int serverVersion = m.IntArg(2, -1);
+                if (serverVersion != ProtocolVersion)
+                {
+                    MarkProtocolRejected("version_mismatch",
+                        ProtocolVersion.ToString(CultureInfo.InvariantCulture),
+                        serverVersion > 0
+                            ? serverVersion.ToString(CultureInfo.InvariantCulture)
+                            : "unknown");
+                    return;
+                }
                 _playerId = m.IntArg(0);
                 Plugin.Log.LogInfo($"BZM: 服务器分配了 playerId = {PlayerId}（名字: {PlayerName}）");
             }
             _inbox.Enqueue(m);
+        }
+
+        private void MarkProtocolRejected(
+            string code, string clientVersion, string serverVersion)
+        {
+            if (_protocolRejected) return;
+            _protocolRejection = (code ?? "") + ":" + (clientVersion ?? "")
+                + ":" + (serverVersion ?? "");
+            _protocolRejected = true;
+            _playerId = 0;
+            _inbox.Enqueue(new NetMessage
+            {
+                Type = "PROTOCOL_REJECTED",
+                Args = new[]
+                {
+                    code ?? "", clientVersion ?? "", serverVersion ?? "",
+                },
+                Session = Interlocked.Read(ref _session),
+                RecvTime = Plugin.Clock.Elapsed.TotalSeconds,
+            });
         }
 
         private void KcpOutput(byte[] buffer, int size)
@@ -385,7 +430,7 @@ namespace BelowZeroMultiplayer
 
         private void KcpLoop()
         {
-            while (_running)
+            while (_running && !_protocolRejected)
             {
                 Socket sock = null;
                 try
@@ -417,14 +462,15 @@ namespace BelowZeroMultiplayer
                     _kcpLineBuf.Length = 0;
                     Plugin.Log.LogInfo("BZM: KCP 连接 " + Host + ":" + Port + " conv=" + conv);
 
-                    SendReliable("HELLO", PlayerName, PlayerIdentity);
+                    SendReliable("HELLO", PlayerName, PlayerIdentity,
+                        ProtocolVersion.ToString(CultureInfo.InvariantCulture));
 
                     byte[] dbuf = new byte[4096];
                     byte[] rbuf = new byte[65536];
                     long lastRecv = Environment.TickCount;
                     long lastPing = 0;
 
-                    while (_running)
+                    while (_running && !_protocolRejected)
                     {
                         if (sock.Available > 0)
                         {
@@ -451,6 +497,7 @@ namespace BelowZeroMultiplayer
                             if (n <= 0) break;
                             _kcpLineBuf.Append(Encoding.UTF8.GetString(rbuf, 0, n));
                             DrainKcpLines();
+                            if (_protocolRejected) break;
                         }
 
                         if (Environment.TickCount - lastPing > 2000)
@@ -484,7 +531,7 @@ namespace BelowZeroMultiplayer
                     _kcpSocket = null;
                 }
 
-                if (_running) Thread.Sleep(2000);
+                if (_running && !_protocolRejected) Thread.Sleep(2000);
             }
         }
 
