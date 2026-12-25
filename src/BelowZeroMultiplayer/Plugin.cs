@@ -53,7 +53,35 @@ namespace BelowZeroMultiplayer
         private bool _identityResolved;
         private bool _allowSteamNameRefresh;
         private bool _steamNameResolved;
+        private string _identitySource = "";
+        private string _localIdentityPath = "";
+        private string _localIdentityOutcome = "";
         private bool _uiPreviewShown;
+
+        internal string NetworkPlayerIdentity
+        {
+            get { return _playerIdentity; }
+        }
+
+        internal string NetworkPlayerName
+        {
+            get { return _playerName; }
+        }
+
+        internal string NetworkIdentitySourceForTest
+        {
+            get { return _identitySource; }
+        }
+
+        internal string LocalIdentityPathForTest
+        {
+            get { return _localIdentityPath; }
+        }
+
+        internal string LocalIdentityOutcomeForTest
+        {
+            get { return _localIdentityOutcome; }
+        }
 
         /// <summary>从 Steam 昵称拿一个默认名字。拿不到就回退。</summary>
         private static string TryGetSteamName()
@@ -1269,10 +1297,24 @@ namespace BelowZeroMultiplayer
             string profile = Environment.GetEnvironmentVariable("BZM_PROFILE") ?? "";
             string path = IdentityProfile.PathFor(Paths.ConfigPath, profile);
             LocalIdentityStore store = new LocalIdentityStore(path);
+            Func<string> steamIdentity = TryGetSteamIdentity;
+            Func<string> steamName = TryGetSteamName;
+            bool e2eRoleSet =
+                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BZM_E2E_ROLE"));
+            if (e2eRoleSet
+                && Environment.GetEnvironmentVariable("BZM_E2E_DISABLE_STEAM") == "1")
+            {
+                // Test-only provider stub. It uses the production identity
+                // selection, persistence, logging and networking path while
+                // making a Steam-enabled developer machine behave like a
+                // machine where Steamworks never becomes available.
+                steamIdentity = () => "";
+                steamName = () => "";
+            }
             _identityResolver = new PlayerIdentityResolver(
                 testIdentity,
-                TryGetSteamIdentity,
-                TryGetSteamName,
+                steamIdentity,
+                steamName,
                 store,
                 TimeSpan.FromSeconds(2));
             Log.LogInfo("BZM: 身份选择开始（Steam 优先，2 秒后回退本机匿名身份；档案文件="
@@ -1326,6 +1368,15 @@ namespace BelowZeroMultiplayer
                 case PlayerIdentitySource.LocalAnonymous: source = "本机匿名"; break;
                 default: source = "E2E 覆盖"; break;
             }
+            _identitySource = selected.Source == PlayerIdentitySource.Steam ? "steam"
+                : selected.Source == PlayerIdentitySource.LocalAnonymous ? "local"
+                : "explicit";
+            _localIdentityPath = selected.LocalRecord != null
+                ? selected.LocalRecord.FilePath
+                : "";
+            _localIdentityOutcome = selected.LocalRecord != null
+                ? selected.LocalRecord.Outcome.ToString()
+                : "";
             Log.LogInfo("BZM: 持久玩家身份 = " + selected.Identity
                 + "（来源=" + source + "）");
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -51,6 +52,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--keep-plugin", action="store_true")
     parser.add_argument("--allow-running", action="store_true")
+    parser.add_argument(
+        "--anonymous-identities",
+        action="store_true",
+        help="仅 E2E：禁用 Steam provider，每个角色用独立本机匿名 profile",
+    )
     parser.add_argument(
         "--external-host", default="",
         help="使用已部署服务器而不是启动本地服务器，例如 8.148.11.139")
@@ -153,6 +159,9 @@ def launch_game(
             else "none"
         )
         action_actor = args.actor
+    env.pop("BZM_E2E_IDENTITY", None)
+    env.pop("BZM_E2E_DISABLE_STEAM", None)
+    env.pop("BZM_PROFILE", None)
     env.update({
         "BZM_E2E_ROLE": role,
         "BZM_E2E_DIR": str(run_dir),
@@ -166,11 +175,16 @@ def launch_game(
         "BZM_E2E_TIMEOUT": str(max(30.0, args.timeout - 20.0)),
         "BZM_E2E_SERVER_HOST": server_host,
         "BZM_E2E_SERVER_PORT": str(port),
-        "BZM_E2E_IDENTITY": (
+    })
+    if args.anonymous_identities:
+        profile_role = "host" if role == "host" else "guest"
+        env["BZM_E2E_DISABLE_STEAM"] = "1"
+        env["BZM_PROFILE"] = f"bzm-e2e-{os.getpid()}-{profile_role}"
+    else:
+        env["BZM_E2E_IDENTITY"] = (
             "steam:76561199684220342" if role == "host"
             else "steam:76561199684220343"
-        ),
-    })
+        )
     stdout_path = run_dir / f"game-{role}.log"
     stdout_file = stdout_path.open("wb")
     process = subprocess.Popen(
@@ -413,6 +427,11 @@ def main() -> int:
     reopen_process: subprocess.Popen[bytes] | None = None
     plugin_target: Path | None = None
     plugin_backup: Path | None = None
+    anonymous_profiles = [
+        game_dir / "BepInEx" / "config"
+        / f"bzm-identity-bzm-e2e-{os.getpid()}-{role}.json"
+        for role in ("host", "guest")
+    ]
 
     try:
         if not args.skip_build:
@@ -584,6 +603,35 @@ def main() -> int:
                     ))
                     if guest_report.get("world_id") != reopen_report.get("world_id"):
                         errors.append("重启前后 world_id 不一致")
+            if args.anonymous_identities:
+                for report_name, report in (
+                    ("host", host_report),
+                    ("guest", guest_report),
+                    ("reopen", reopen_report),
+                ):
+                    if report is None:
+                        continue
+                    identity = str(report.get("identity", ""))
+                    if not re.fullmatch(r"anon:[0-9a-f]{32}", identity):
+                        errors.append(f"{report_name} 未使用规范匿名身份: {identity!r}")
+                    if report.get("identity_source") != "local":
+                        errors.append(
+                            f"{report_name} 身份来源不是本机匿名: "
+                            f"{report.get('identity_source')!r}"
+                        )
+                    if report.get("identity_outcome") != (
+                        "Loaded" if report_name == "reopen" else "Created"
+                    ):
+                        errors.append(
+                            f"{report_name} 匿名文件结果异常: "
+                            f"{report.get('identity_outcome')!r}"
+                        )
+                if host_report and guest_report:
+                    if host_report.get("identity") == guest_report.get("identity"):
+                        errors.append("host/guest 匿名 profile 发生了身份碰撞")
+                if guest_report and reopen_report:
+                    if guest_report.get("identity") != reopen_report.get("identity"):
+                        errors.append("reopen 没有复用 guest 的匿名身份")
 
         summary = {
             "ok": not errors,
@@ -593,6 +641,7 @@ def main() -> int:
             "port": port,
             "server_host": server_host,
             "external_server": bool(args.external_host),
+            "anonymous_identities": bool(args.anonymous_identities),
             "slot": args.slot,
             "run_dir": str(run_dir),
             "host": host_report,
@@ -625,6 +674,14 @@ def main() -> int:
         stop_process(server_process)
         if plugin_target is not None:
             restore_plugin(plugin_target, plugin_backup, args.keep_plugin)
+        for profile_file in anonymous_profiles:
+            try:
+                if profile_file.exists():
+                    profile_file.unlink()
+                for backup in profile_file.parent.glob(profile_file.name + ".corrupt-*"):
+                    backup.unlink()
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

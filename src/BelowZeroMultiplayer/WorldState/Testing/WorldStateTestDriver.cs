@@ -150,9 +150,19 @@ namespace BelowZeroMultiplayer.WorldState
 
         private void TickConnect()
         {
+            if (_plugin.NetworkPlayerId == 0) return;
+            if (_scenario == "identity")
+            {
+                // Identity acceptance only needs the real plugin to finish
+                // provider selection, persist/load its file and complete the
+                // server HELLO/WELCOME exchange. No story scene is required.
+                Advance(Phase.Done);
+                return;
+            }
+
             // Awake 比主菜单早得多。等 uGUI_MainMenu.main 真正创建后再建房，
             // 否则 ROOM_CREATED 会立即调用 SaveLoader.Load，但此时没有菜单可加载。
-            if (_plugin.NetworkPlayerId == 0 || !_plugin.IsMainMenuReadyForTest) return;
+            if (!_plugin.IsMainMenuReadyForTest) return;
             if (IsPersistentScenario)
             {
                 if (_role == "host") Advance(Phase.WorldCreate);
@@ -406,6 +416,24 @@ namespace BelowZeroMultiplayer.WorldState
             json.Append("  \"action\": ").Append(Quote(_action)).Append(",\n");
             json.Append("  \"action_result\": ").Append(Quote(_actionResult)).Append(",\n");
             json.Append("  \"lease_denials\": ").Append(_plugin.LeaseDenialCountForTest).Append(",\n");
+            json.Append("  \"identity\": ")
+                .Append(Quote(_plugin.NetworkPlayerIdentity)).Append(",\n");
+            json.Append("  \"display_name\": ")
+                .Append(Quote(_plugin.NetworkPlayerName)).Append(",\n");
+            json.Append("  \"identity_source\": ")
+                .Append(Quote(_plugin.NetworkIdentitySourceForTest)).Append(",\n");
+            json.Append("  \"identity_file\": ")
+                .Append(Quote(_plugin.LocalIdentityPathForTest)).Append(",\n");
+            json.Append("  \"identity_outcome\": ")
+                .Append(Quote(_plugin.LocalIdentityOutcomeForTest)).Append(",\n");
+            if (_scenario == "identity")
+            {
+                json.Append("  \"identity_only\": true\n}\n");
+                WriteAtomic(Path.Combine(_directory, "result-" + _role + ".json"),
+                    json.ToString());
+                Plugin.Log.LogInfo("BZM-E2E identity 结果已写入 result-identity.json");
+                return;
+            }
             json.Append("  \"containers\": [");
 
             List<SyncContainerSnapshot> containers = _containers.CaptureDebugState();
