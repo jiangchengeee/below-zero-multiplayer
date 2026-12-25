@@ -57,7 +57,7 @@ namespace BelowZeroMultiplayer.WorldState
             Component machine = Find(uid);
             if (machine == null) return false;
             string kind;
-            if (!fields.TryGetValue("kind", out kind)) return true;
+            fields.TryGetValue("kind", out kind);
             if (machine is FiltrationMachine)
             {
                 ApplyFloat(fields, "water_time", delegate(float value)
@@ -68,7 +68,7 @@ namespace BelowZeroMultiplayer.WorldState
                 {
                     ((FiltrationMachine)machine).timeRemainingSalt = value;
                 });
-                return kind == "filtration";
+                return string.IsNullOrEmpty(kind) || kind == "filtration";
             }
             if (machine is BaseBioReactor)
             {
@@ -76,7 +76,7 @@ namespace BelowZeroMultiplayer.WorldState
                 {
                     ((BaseBioReactor)machine)._toConsume = value;
                 });
-                return kind == "bioreactor";
+                return string.IsNullOrEmpty(kind) || kind == "bioreactor";
             }
             if (machine is BaseNuclearReactor)
             {
@@ -84,7 +84,7 @@ namespace BelowZeroMultiplayer.WorldState
                 {
                     ((BaseNuclearReactor)machine)._toConsume = value;
                 });
-                return kind == "nuclearreactor";
+                return string.IsNullOrEmpty(kind) || kind == "nuclearreactor";
             }
             Fabricator fabricator = machine as Fabricator;
             if (fabricator != null) return ApplyFabricator(fabricator, fields);
@@ -217,7 +217,8 @@ namespace BelowZeroMultiplayer.WorldState
             logic.numCrafted = Mathf.Max(0, crafted);
             float worldTime = DayNightCycle.main != null
                 ? DayNightCycle.main.timePassedAsFloat : Time.time;
-            logic.timeCraftingBegin = worldTime;
+            logic.timeCraftingBegin = worldTime
+                - Mathf.Clamp01(progress) * duration;
             logic.timeCraftingEnd = worldTime + remaining;
             if (CraftLastTime != null)
                 CraftLastTime.SetValue(logic,
