@@ -10,19 +10,32 @@ namespace BelowZeroMultiplayer.WorldState
     {
         private readonly Plugin _plugin;
         private readonly SimulationOwnershipReplication _simulations;
+        private readonly UnityBaseMachineWorld _baseMachines;
 
         public UnityDurableEntityWorld(
             Plugin plugin, SimulationOwnershipReplication simulations)
         {
             _plugin = plugin;
             _simulations = simulations;
+            _baseMachines = new UnityBaseMachineWorld(simulations);
         }
 
         public List<DurableEntityObservation> CaptureAll()
         {
+            return CaptureAll(true);
+        }
+
+        public List<DurableEntityObservation> CaptureDebug()
+        {
+            return CaptureAll(false);
+        }
+
+        private List<DurableEntityObservation> CaptureAll(bool forReplication)
+        {
             List<DurableEntityObservation> result = new List<DurableEntityObservation>();
             CaptureBaseRuntime(result);
             CaptureBaseModules(result);
+            _baseMachines.Capture(result, forReplication);
             CaptureFires(result);
             CaptureCreatures(result);
             CaptureVehicles(result);
@@ -46,6 +59,8 @@ namespace BelowZeroMultiplayer.WorldState
                 {
                     case "baseruntime": return ApplyBaseRuntime(uid, fields, present);
                     case "basemodule": return ApplyBaseModule(uid, fields, present);
+                    case "basemachine":
+                        return _baseMachines.Apply(uid, fields, present);
                     case "fire": return ApplyFire(uid, fields, present);
                     case "creature": return ApplyCreature(uid, fields, present);
                     case "vehicle":
@@ -156,6 +171,12 @@ namespace BelowZeroMultiplayer.WorldState
 
         private static string BaseModuleKey(Component component, string type)
         {
+            return BaseComponentKey(component, "basemodule", type);
+        }
+
+        internal static string BaseComponentKey(
+            Component component, string prefix, string type)
+        {
             Base root = component.GetComponentInParent<Base>();
             if (root == null) return "";
             string baseKey = UnityBaseWorld.BaseKey(root);
@@ -170,7 +191,7 @@ namespace BelowZeroMultiplayer.WorldState
                     CultureInfo.InvariantCulture));
                 current = current.parent;
             }
-            return "basemodule:" + type + ":" + baseKey + ":" + path;
+            return prefix + ":" + type + ":" + baseKey + ":" + path;
         }
 
         private static Component FindBaseModule(string uid)

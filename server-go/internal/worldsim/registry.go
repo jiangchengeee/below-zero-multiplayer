@@ -81,6 +81,35 @@ func (r *Registry) Acquire(
 	return lease, nil
 }
 
+// AcquireExclusive is reserved for interactive machine ownership changes.
+// A player starting a craft may take the machine away from an idle simulator
+// so two clients never advance and complete the same recipe.
+func (r *Registry) AcquireExclusive(
+	entity, holder string, playerID int, ttl time.Duration,
+) (Lease, error) {
+	if entity == "" || holder == "" || playerID <= 0 ||
+		ttl < MinTTL || ttl > MaxTTL {
+		return Lease{}, ErrInvalid
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	current, exists := r.leases[entity]
+	if exists && !current.ExpiresAt.After(now) {
+		exists = false
+	}
+	epoch := uint64(1)
+	if exists {
+		epoch = current.Epoch + 1
+	}
+	lease := Lease{
+		Entity: entity, Holder: holder, PlayerID: playerID,
+		Kind: Exclusive, Epoch: epoch, ExpiresAt: now.Add(ttl),
+	}
+	r.leases[entity] = lease
+	return lease, nil
+}
+
 func (r *Registry) Renew(
 	entity, holder string, ttl time.Duration,
 ) (Lease, error) {

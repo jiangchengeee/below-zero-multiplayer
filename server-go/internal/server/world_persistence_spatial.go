@@ -282,7 +282,7 @@ func (p *worldPersistence) shouldDeliverEntity(
 func loadedEntityPrefix(kind string) string {
 	switch kind {
 	case "container", "energy", "base", "ghost",
-		"fire", "creature", "baseruntime", "vehicle", "worlditem":
+		"fire", "creature", "baseruntime", "vehicle", "worlditem", "basemachine":
 		return kind + ":"
 	default:
 		return ""
@@ -498,7 +498,7 @@ func (p *worldPersistence) reportEntityCells(
 			energyUpdates[sample.UID] = cell
 		case "base":
 			artifactUpdates["base:"+sample.UID] = cell
-		case "fire", "creature", "baseruntime", "vehicle", "worlditem":
+		case "fire", "creature", "baseruntime", "vehicle", "worlditem", "basemachine":
 			durableUpdates[sample.Kind+":"+sample.UID] = cell
 		}
 	}

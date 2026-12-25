@@ -14,7 +14,8 @@ import (
 
 func simulationEntity(value string) bool {
 	return strings.HasPrefix(value, "creature:") ||
-		strings.HasPrefix(value, "vehicle:")
+		strings.HasPrefix(value, "vehicle:") ||
+		strings.HasPrefix(value, "basemachine:")
 }
 
 func (s *Server) simulationActor(c *hub.Client) (identity.ID, bool) {
@@ -33,15 +34,23 @@ func (s *Server) handleSimAcquire(c *hub.Client, msg proto.Message) {
 		s.simDeny(c, requestID, entity, "invalid_request")
 		return
 	}
-	ttlMillis, err := strconv.ParseInt(msg.Arg(3), 10, 64)
-	if err != nil || ttlMillis < 1000 || ttlMillis > 30000 {
+	ttlMillis, ttlErr := strconv.ParseInt(msg.Arg(3), 10, 64)
+	if ttlErr != nil || ttlMillis < 1000 || ttlMillis > 30000 {
 		s.simDeny(c, requestID, entity, "invalid_ttl")
 		return
 	}
-	lease, err := s.worldSimulations.Acquire(
-		scopedLeaseEntity(c.Room.ID, entity), string(actor), c.PlayerID,
-		worldsim.Kind(msg.Arg(2)), time.Duration(ttlMillis)*time.Millisecond,
-	)
+	key := scopedLeaseEntity(c.Room.ID, entity)
+	ttl := time.Duration(ttlMillis) * time.Millisecond
+	var lease worldsim.Lease
+	var err error
+	if msg.Arg(2) == string(worldsim.Exclusive) &&
+		strings.HasPrefix(entity, "basemachine:") {
+		lease, err = s.worldSimulations.AcquireExclusive(
+			key, string(actor), c.PlayerID, ttl)
+	} else {
+		lease, err = s.worldSimulations.Acquire(
+			key, string(actor), c.PlayerID, worldsim.Kind(msg.Arg(2)), ttl)
+	}
 	if err != nil {
 		code := "invalid_request"
 		if errors.Is(err, worldsim.ErrBusy) {

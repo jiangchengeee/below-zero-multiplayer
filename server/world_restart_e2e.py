@@ -382,6 +382,9 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             raise RuntimeError(f"join failed: {joined[1:]}")
         if int(opened[5]) != host.player_id or int(joined[5]) != host.player_id:
             raise RuntimeError("runtime host id mismatch")
+        guest.send("WORLD_RESTORE_REQ", world_id)
+        if collect_restore(guest, world_id).revision != 0:
+            raise RuntimeError("joined guest restore revision should be zero")
 
         host.send("POS", "0", "0", "0", "0", "0")
         guest.send("POS", "0", "0", "0", "0", "0")
@@ -497,6 +500,65 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.send("GHOST", *second_ghost)
         host.send("GHOSTGONE", "ghost-b")
         host.release_lease("ghost:ghost-b")
+
+        topology_chain = "MgpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdlCUEJLQltYWluOkEK"
+        topology_split = "MgpTCUEJbWFpbgktCS0JbWFpbjpBClMJQglzdG9yYWdlCS0JLQltb2Q6Qgo"
+        topology_split_snapshot = "MgpTCUEJbWFpbgktCS0JbWFpbjpBClMJQglzdG9yYWdlCS0JLQltb2Q6Qgo"
+        guest.acquire_lease("seatrucktopology:world")
+        denied_topology = host.acquire_lease(
+            "seatrucktopology:world", expect_granted=False)
+        if denied_topology[3] != "busy":
+            raise RuntimeError(f"topology lease did not serialize: {denied_topology}")
+        guest.send(
+            "ENTITY_FIELDS", "seatrucktopology", "world",
+            "delta", topology_chain)
+        guest.wait_for(
+            {"ENTITY_FIELDS"},
+            predicate=lambda message: len(message) >= 7
+            and message[2] == "seatrucktopology" and message[3] == "world"
+            and message[4] == "generation" and message[5] == "1")
+        host.wait_for(
+            {"ENTITY_FIELDS"},
+            predicate=lambda message: len(message) >= 7
+            and message[2] == "seatrucktopology" and message[3] == "world"
+            and message[4] == "generation" and message[5] == "1")
+        guest.release_lease("seatrucktopology:world")
+        time.sleep(0.05)
+
+        host.acquire_lease("seatrucktopology:world")
+        host.send(
+            "ENTITY_FIELDS", "seatrucktopology", "world",
+            "delta", topology_split)
+        host.wait_for(
+            {"ENTITY_FIELDS"},
+            predicate=lambda message: len(message) >= 7
+            and message[2] == "seatrucktopology" and message[3] == "world"
+            and message[4] == "generation" and message[5] == "2")
+        guest.wait_for(
+            {"ENTITY_FIELDS"},
+            predicate=lambda message: len(message) >= 7
+            and message[2] == "seatrucktopology" and message[3] == "world"
+            and message[4] == "generation" and message[5] == "2")
+        host.release_lease("seatrucktopology:world")
+
+        machine_entity = "basemachine:basemachine:filtration:test"
+        guest.acquire_simulation(machine_entity)
+        guest.acquire_lease(machine_entity)
+        guest.send(
+            "ENTITY_FIELDS", "basemachine", "basemachine:filtration:test",
+            "kind", "filtration", "water_time", "547", "salt_time", "126")
+        guest.wait_for(
+            {"ENTITY_FIELDS"},
+            predicate=lambda message: len(message) >= 9
+            and message[2] == "basemachine"
+            and message[3] == "basemachine:filtration:test")
+        host.wait_for(
+            {"ENTITY_FIELDS"},
+            predicate=lambda message: len(message) >= 9
+            and message[2] == "basemachine"
+            and message[3] == "basemachine:filtration:test")
+        guest.release_lease(machine_entity)
+        guest.release_simulation(machine_entity)
         time.sleep(0.1)
 
         # Abrupt coordinator loss hands ACTIVE authority to the connected
@@ -521,7 +583,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text())
     if manifest["creator"] != host_identity:
         raise RuntimeError(f"anonymous creator identity changed: {manifest}")
-    if manifest["latest_revision"] != 19 or manifest["checkpoint_revision"] != 19:
+    if manifest["latest_revision"] != 22 or manifest["checkpoint_revision"] != 22:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
     server = start_server(binary, root, port, work_dir / "server-2.log")
@@ -575,7 +637,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         )
         restored.consume(entered_source)
         expected = {
-            "revision": 19,
+            "revision": 22,
             "containers": {
                 "destination": [["item-a", 42, ""]],
                 "far-box": [["far-item", 43, ""]],
@@ -596,6 +658,11 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
                 "base-structured": base_delta_args("base-structured"),
             },
             "durable_entities": {
+                "basemachine|basemachine:filtration:test": {
+                    "kind": "filtration",
+                    "salt_time": "126",
+                    "water_time": "547",
+                },
                 "creature|fish-e2e": {
                     "action": "attack",
                     "aggression": "0.75",
@@ -612,6 +679,10 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
                 "fire|fire-e2e": {
                     "active": "1",
                     "health": "0.75",
+                },
+                "seatrucktopology|world": {
+                    "generation": "2",
+                    "snapshot": topology_split_snapshot,
                 },
                 "worlditem|drop-e2e": {
                     "kind": "drop",

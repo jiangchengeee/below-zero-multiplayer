@@ -45,6 +45,7 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly double _afterActionSeconds;
         private readonly double _timeoutSeconds;
         private readonly double _startedAt;
+        private readonly bool _singleClient;
 
         private Phase _phase = Phase.Connect;
         private double _phaseAt;
@@ -93,6 +94,7 @@ namespace BelowZeroMultiplayer.WorldState
             _settleSeconds = EnvDouble("BZM_E2E_SETTLE", 4.0);
             _afterActionSeconds = EnvDouble("BZM_E2E_AFTER_ACTION", 3.0);
             _timeoutSeconds = EnvDouble("BZM_E2E_TIMEOUT", 900.0);
+            _singleClient = Env("BZM_E2E_SINGLE", "") == "1";
             _startedAt = Plugin.Clock.Elapsed.TotalSeconds;
             _phaseAt = _startedAt;
         }
@@ -272,7 +274,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || !File.Exists(Path.Combine(_directory, "ready-member3.txt")))
                     return;
             }
-            if (_role != "reopen"
+            if (!_singleClient && _role != "reopen"
                 && (!File.Exists(Path.Combine(_directory, "ready-host.txt"))
                     || !File.Exists(Path.Combine(_directory, "ready-guest.txt")))) return;
             Advance(Phase.Settle);
@@ -700,6 +702,30 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "seatruckdetach")
+            {
+                _actionResult = _plugin.DetachSeaTruckTailForTest();
+                if (string.IsNullOrEmpty(_actionResult))
+                {
+                    Fail("没有找到可拆分的海蛟号车厢链");
+                    return;
+                }
+                Plugin.Log.LogInfo("BZM-E2E 已拆分海蛟号: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "machinecraft")
+            {
+                _actionResult = _plugin.StartFabricatorCraftForTest();
+                if (string.IsNullOrEmpty(_actionResult))
+                {
+                    Fail("没有找到可制造且材料满足的基地制造机配方");
+                    return;
+                }
+                Plugin.Log.LogInfo("BZM-E2E 已开始制造: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
             if (_action == "runtime")
             {
                 string time = _runtime.DebugAdvanceTime(30);
@@ -735,7 +761,9 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-p1"
                     || _scenario == "persistent-spatial"
                     || _scenario == "persistent-playerstate"
-                    || _scenario == "persistent-ai";
+                    || _scenario == "persistent-ai"
+                    || _scenario == "persistent-seatruck"
+                    || _scenario == "persistent-machines";
             }
         }
 
@@ -788,6 +816,12 @@ namespace BelowZeroMultiplayer.WorldState
             }
             json.Append("],\n");
             AppendSimulationOwnership(json);
+            json.Append("  \"seatruck_topology_generation\": ")
+                .Append(_plugin.SeaTruckTopologyGenerationForTest).Append(",\n");
+            json.Append("  \"seatruck_topology_groups\": ")
+                .Append(_plugin.SeaTruckTopologyGroupCountForTest).Append(",\n");
+            json.Append("  \"seatruck_topology\": ")
+                .Append(Quote(_plugin.CaptureSeaTruckTopologyForTest())).Append(",\n");
             json.Append("  \"lease_denials\": ").Append(_plugin.LeaseDenialCountForTest).Append(",\n");
             json.Append("  \"identity\": ")
                 .Append(Quote(_plugin.NetworkPlayerIdentity)).Append(",\n");

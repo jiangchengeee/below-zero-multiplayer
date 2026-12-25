@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "errors": [],
+  "world_id": "world_97fa75e68660b429",
+  "restore_revision": 0,
+  "host_action": "basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0|Pipe|120",
+  "observer_live_fabricator": {
+    "uid": "basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0",
+    "recipe": "515",
+    "in_progress": "1",
+    "progress": "0.005135804"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "world_id": "world_f3bf07c50980feac",
+  "revision": 43,
+  "machine_entities": {
+    "basemachine|basemachine:bioreactor:78e711d4-c71b-415b-8f9b-35e7841982dc:6": {
+      "consume": "154.428",
+      "kind": "bioreactor"
+    },
+    "basemachine|basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0": {
+      "craft_duration": "120.101563",
+      "in_progress": "1",
+      "kind": "fabricator",
+      "num_crafted": "5",
+      "progress": "0.08978172",
+      "recipe": "515"
+    },
+    "basemachine|basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:7": {
+      "in_progress": "0",
+      "kind": "fabricator",
+      "recipe": "-1"
+    },
+    "basemachine|basemachine:filtration:25c462f5-137b-4ae1-8563-3d2ef6a4583f:10": {
+      "kind": "filtration",
+      "salt_time": "116",
+      "water_time": "537"
+    },
+    "basemachine|basemachine:nuclearreactor:25c462f5-137b-4ae1-8563-3d2ef6a4583f:6": {
+      "consume": "16124.45",
+      "kind": "nuclearreactor"
+    }
+  },
+  "pipe_running": true
+}

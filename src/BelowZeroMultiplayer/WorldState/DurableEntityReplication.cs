@@ -55,12 +55,25 @@ namespace BelowZeroMultiplayer.WorldState
             _scanTimer = 0f;
             FlushPending();
 
-            List<DurableEntityObservation> current = _world.CaptureAll();
+            // Presence includes every loaded machine so simulation ownership
+            // can be claimed. Field replication is filtered separately below:
+            // a follower must not baseline or mutate a machine it does not own.
+            List<DurableEntityObservation> current = _world.CaptureDebug();
             if (!_baselineSent)
             {
-                SendBaseline(current);
+                List<DurableEntityObservation> baseline =
+                    new List<DurableEntityObservation>();
                 for (int i = 0; i < current.Count; i++)
+                {
+                    if (!CanReplicate(current[i]))
+                    {
+                        _last.Remove(current[i].Key);
+                        continue;
+                    }
+                    baseline.Add(current[i]);
                     _last[current[i].Key] = current[i].Clone();
+                }
+                SendBaseline(baseline);
                 _baselineSent = true;
                 ReportPresence(current);
                 return;
@@ -69,6 +82,11 @@ namespace BelowZeroMultiplayer.WorldState
             for (int i = 0; i < current.Count; i++)
             {
                 DurableEntityObservation observation = current[i];
+                if (!CanReplicate(observation))
+                {
+                    _last.Remove(observation.Key);
+                    continue;
+                }
                 DurableEntityObservation previous;
                 _last.TryGetValue(observation.Key, out previous);
                 Dictionary<string, string> changed = ChangedFields(previous, observation);
@@ -90,6 +108,14 @@ namespace BelowZeroMultiplayer.WorldState
                 _presenceTicks = 0;
                 ReportPresence(current);
             }
+        }
+
+        private bool CanReplicate(DurableEntityObservation observation)
+        {
+            if (observation == null) return false;
+            if (observation.Kind != "basemachine") return true;
+            return _simulations.CanAuthor(
+                "basemachine:" + observation.Uid);
         }
 
         public bool HandleNetworkMessage(NetMessage msg)
@@ -122,7 +148,7 @@ namespace BelowZeroMultiplayer.WorldState
 
         public List<DurableEntityObservation> CaptureDebug()
         {
-            return _world.CaptureAll();
+            return _world.CaptureDebug();
         }
 
         private bool ApplyIncoming(
@@ -242,7 +268,9 @@ namespace BelowZeroMultiplayer.WorldState
             if (fields == null || fields.Count == 0) return;
             List<string> keys = new List<string>(fields.Keys);
             keys.Sort(StringComparer.Ordinal);
-            string[] args = new string[3 + keys.Count * 2];
+            // Type is passed separately to SendWorldState; each field adds
+            // two args (name/value) after kind and uid.
+            string[] args = new string[2 + keys.Count * 2];
             args[0] = kind;
             args[1] = uid;
             int index = 2;

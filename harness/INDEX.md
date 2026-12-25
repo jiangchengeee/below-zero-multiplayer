@@ -218,3 +218,9 @@
 | P-96 | BZ AI 私有成员/只读属性需字符串 patch 与 backing-field 反射 | ✅ 已修 |
 | D-47 | B2 动态 Simulation Ownership + B-lite；独立实现，不改 GPL | ✅ |
 | D-48 | SeaTruck 实时拓扑与基地完整机器状态的产品范围 | ✅ 已拍板 |
+| R-49 | 动态实体字段参数数组必须精确，必须用独立观察者验线协议 | ✅ |
+| P-97 | SendFields 多分配槽导致所有 ENTITY_FIELDS 增量被静默丢弃 | ✅ 已修 |
+| P-98 | restore 前抑制机器 Update 会卡住 WorldOpen 初始化 | ✅ 已修 |
+| P-99 | 232 个残留 bzm_p 临时存档拖慢 Unity 注册扫描 | ✅ 测试环境已修 |
+| D-49 | basemachine 独立运行态；月池/控制室复用组合权威 | ✅ |
+| D-50 | 一个 Unity + 协议观察者做高频真实域验收；双 Unity 保留高风险场景 | ✅ |

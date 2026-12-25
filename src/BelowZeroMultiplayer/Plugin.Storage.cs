@@ -22,6 +22,7 @@ namespace BelowZeroMultiplayer
         private WorldRuntimeReplication _worldRuntimeReplication;
         private WorldLeaseReplication _worldLeaseReplication;
         private SimulationOwnershipReplication _simulationOwnership;
+        private SeaTruckTopologyReplication _seaTruckTopology;
         private WorldStateTestDriver _worldStateTestDriver;
         private readonly Dictionary<string, string> _lastLoadedPresence =
             new Dictionary<string, string>(StringComparer.Ordinal);
@@ -108,6 +109,26 @@ namespace BelowZeroMultiplayer
                 return true;
             return _instance.CanAuthorSimulationEntity(
                 "creature:" + creatureUid);
+        }
+
+        internal static bool CanRunNativeMachineAI(string entity)
+        {
+            if (_instance == null || string.IsNullOrEmpty(entity)
+                || !_instance.IsPersistentWorldSession)
+                return true;
+            // Unity uses these Update methods during load/prefab
+            // initialization. Suppression starts only once the materialized
+            // restore is complete and ownership has real state to arbitrate.
+            if (!_instance.IsWorldRestoreReady) return true;
+            return _instance.CanAuthorSimulationEntity(entity);
+        }
+
+        internal static void ClaimMachineSimulation(string entity)
+        {
+            if (_instance == null || _instance._simulationOwnership == null
+                || !_instance.IsPersistentWorldSession)
+                return;
+            _instance._simulationOwnership.ClaimExclusive(entity);
         }
 
         internal bool TryResolveSimulationTarget(
@@ -235,6 +256,98 @@ namespace BelowZeroMultiplayer
             return _simulationOwnership != null
                 ? _simulationOwnership.CaptureDebug()
                 : new List<SimulationOwnershipSnapshot>();
+        }
+
+        internal string CaptureSeaTruckTopologyForTest()
+        {
+            return _seaTruckTopology != null
+                ? _seaTruckTopology.CaptureSnapshotForTest()
+                : "";
+        }
+
+        internal ulong SeaTruckTopologyGenerationForTest
+        {
+            get
+            {
+                return _seaTruckTopology != null
+                    ? _seaTruckTopology.GenerationForTest : 0;
+            }
+        }
+
+        internal int SeaTruckTopologyGroupCountForTest
+        {
+            get
+            {
+                return _seaTruckTopology != null
+                    ? _seaTruckTopology.GroupCountForTest : 0;
+            }
+        }
+
+        internal static void NotifySeaTruckTopologyChanged()
+        {
+            if (_instance == null || _instance._seaTruckTopology == null) return;
+            _instance._seaTruckTopology.OnNativeTopologyChanged();
+        }
+
+        internal string DetachSeaTruckTailForTest()
+        {
+            SeaTruckSegment[] segments =
+                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            for (int i = 0; i < segments.Length; i++)
+            {
+                SeaTruckSegment head = segments[i];
+                if (head == null || !head.isMainCab
+                    || head.rearConnection == null
+                    || head.rearConnection.GetConnection() == null)
+                    continue;
+                SeaTruckSegment tail = head.rearConnection.GetConnection().truckSegment;
+                string headUid = UidOf(head.transform);
+                string tailUid = tail != null ? UidOf(tail.transform) : "";
+                head.OnClickDetachLever(null);
+                if (head.rearConnection.GetConnection() != null)
+                    return "";
+                if (tail != null)
+                {
+                    UnityEngine.Vector3 away =
+                        tail.transform.position - head.transform.position;
+                    if (away.sqrMagnitude < 0.01f)
+                        away = -head.transform.forward;
+                    away.Normalize();
+                    UnityEngine.Vector3 separated =
+                        tail.transform.position + away * 6f;
+                    if (tail.rb != null) tail.rb.position = separated;
+                    else tail.transform.position = separated;
+                }
+                return headUid + "->" + tailUid;
+            }
+            return "";
+        }
+
+        internal string StartFabricatorCraftForTest()
+        {
+            Fabricator[] fabricators =
+                UnityEngine.Object.FindObjectsOfType<Fabricator>();
+            Array candidates = Enum.GetValues(typeof(TechType));
+            for (int i = 0; i < fabricators.Length; i++)
+            {
+                Fabricator fabricator = fabricators[i];
+                if (fabricator == null || fabricator.crafterLogic == null
+                    || fabricator.crafterLogic.inProgress) continue;
+                string uid = UnityBaseMachineWorld.CrafterUid(
+                    fabricator.crafterLogic);
+                if (string.IsNullOrEmpty(uid)) continue;
+                for (int t = 0; t < candidates.Length; t++)
+                {
+                    TechType recipe = (TechType)candidates.GetValue(t);
+                    if (recipe == TechType.None) continue;
+                    if (!CrafterLogic.IsCraftRecipeUnlocked(recipe)
+                        || !CrafterLogic.IsCraftRecipeFulfilled(recipe))
+                        continue;
+                    if (!fabricator.crafterLogic.Craft(recipe, 120f)) continue;
+                    return uid + "|" + recipe + "|120";
+                }
+            }
+            return "";
         }
 
         internal void RequestMaterializedWorldResync()
@@ -370,7 +483,8 @@ namespace BelowZeroMultiplayer
                 return;
             if (kind != "container" && kind != "energy" && kind != "base"
                 && kind != "ghost" && kind != "baseruntime" && kind != "fire"
-                && kind != "creature" && kind != "vehicle" && kind != "worlditem")
+                && kind != "creature" && kind != "vehicle" && kind != "worlditem"
+                && kind != "basemachine")
                 throw new ArgumentException("Unsupported loaded entity kind.", nameof(kind));
 
             SortedSet<string> active = new SortedSet<string>(StringComparer.Ordinal);

@@ -174,3 +174,6 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 
 **R-48 模拟权与资源编辑权是两道独立授权。**
 组件/API 对 Unity 对象的当前修改仍要资源 lease；AI 连续结果还要 simulation ownership。清理顺序必须先撤销该 identity 的模拟权，再销毁 room/session scope；不能靠资源 lease 自动推断 AI owner（D-47）。
+
+**R-49 客户端构造 `ENTITY_FIELDS` 参数必须精确为 `2 + 2*字段数`，并用独立观察者验收线协议。**
+`params` 的类型名不占数组槽；多一个 `null` 会变成末尾空字段，被服务端偶数校验静默丢弃。除单测外，至少用真实 Unity 发送 + 独立协议客户端接收证明增量确实到达服务器并广播（P-97）。

@@ -233,3 +233,13 @@ ANIM 节流也 0.033s。
 背景：会话内冻结 SeaTruck 虽简单，但限制玩家实时拆装；只同步门/窗又无法覆盖制造机、过滤机等持续运行状态。
 决定：SeaTruck 采用专用 topology lease，实时同步拼接/断开与连接方向，并保留失败回滚；基地机器采用稳定模块 UID + 配方/运行/进度/开关的独立 reducer，库存继续复用容器层。所有字段仍遵守 D-46，只有真实 Unity 样本确认能捕获/写回后才进入 schema。
 后果：P2 不再是“有字段就算完成”；每个领域必须有 Go 协议、Unity 捕获/应用、真实重启数据和失败回滚证据。
+
+**D-49 基地机器独立运行态与组合权威边界**
+背景：过滤机/反应堆/制造机有可持续推进的计时、消耗与配方；月池与控制室的主要状态已经由载具 docked、基地 runtime/cell 和结构几何表达，再建一份会产生双权威。
+决定：`basemachine` 只为 filtration、fabricator、bioreactor、nuclearreactor 建稳定 UID 和运行字段。连续计时/消耗/进度用 2 秒 dirty batch；配方开始/切换与 crafting 状态切换立即提交。制造机由 simulation owner 唯一推进，`Craft` 发起者用 exclusive claim 抢占旧 owner；跟随端应用 recipe/progress 但不运行完成逻辑。月池与控制室不发送重复 basemachine，分别复用 vehicle.docked 与 baseruntime/basecell。
+后果：真实成熟存档发现 5 台机器并由 host 发布；真实协议观察者收到 Pipe 运行增量，Go checkpoint 重启后仍恢复 recipe=515/in_progress=1。特殊机器若未来出现不能由上述状态表达的新持久字段，再单独加入 schema。
+
+**D-50 高频真实域验收使用“一个 Unity + 协议观察者”，双 Unity 保留给适配器/交接风险**
+背景：成熟存档双 Unity 加载成本高且多次运行会累积临时存档；纯协议测试又无法证明 Unity 的真正 capture/apply。
+决定：机器/线协议增量验收启动一个真实 Unity 捕获、执行和持久化，第二个客户端使用真实 Go 线协议观察者接收；涉及同时运行两份 Unity AI/碰撞/拓扑应用时仍使用双 Unity。测试器自动保存每进程 BepInEx 日志并清理已退出 PID 的 `bzm_p*` 临时存档，不触碰 `slot*`。
+后果：机器真实 capture→Go→观察者广播在约一分钟内可重复完成；SeaTruck/B2 的双 Unity 实机证据仍独立保留。

@@ -66,3 +66,29 @@ func TestReleaseHolderOnlyTouchesOneWorld(t *testing.T) {
 		t.Fatal("scope release touched another world")
 	}
 }
+
+func TestExclusiveClaimPreemptsIdleMachineOwnerAndAdvancesEpoch(t *testing.T) {
+	registry := New()
+	now := time.Unix(100, 0)
+	registry.now = func() time.Time { return now }
+	first, err := registry.Acquire(
+		"world\x00basemachine:fabricator:base:path",
+		"player-a", 1, Transient, 12*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := registry.AcquireExclusive(
+		"world\x00basemachine:fabricator:base:path",
+		"player-b", 2, 12*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Epoch != first.Epoch+1 || second.Kind != Exclusive ||
+		second.PlayerID != 2 {
+		t.Fatalf("exclusive claim = %#v, first = %#v", second, first)
+	}
+	current, ok := registry.Get(second.Entity)
+	if !ok || current.Holder != "player-b" {
+		t.Fatalf("current owner = %#v, %v", current, ok)
+	}
+}

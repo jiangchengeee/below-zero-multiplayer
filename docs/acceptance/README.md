@@ -324,6 +324,64 @@ manifest=697 B, journal=445 B, checkpoint=4978 B
 - B2 只持久化粗粒度语义，不持久化完整 AI brain；跟随端不会启动远端攻击
   组件，避免双伤害。
 
+### SeaTruck 实时动态拓扑
+
+成功记录：
+[p2-seatruck-20261225T113709Z.json](p2-seatruck-20261225T113709Z.json)
+
+- guest 调游戏原生 `SeaTruckSegment.OnClickDetachLever`，6 节海蛟号拆成
+  `main:4b21582c-...`（1 节主舱）与 `mod:2ac72f67-...`（5 节模块链）；
+- host、guest、reopen 的 `seatruck_topology_generation=2`、
+  `seatruck_topology_groups=2`，完整规范快照逐字节一致；
+- 快照保留 5 节模块链内部的前后方向，仅删除主舱到首个模块的方向边；
+- Go 与 Unity 全停后重新打开，reopen 仍恢复相同 generation/拓扑。
+
+快速协议记录：
+[p2-seatruck-protocol-20261225T113712Z.json](p2-seatruck-protocol-20261225T113712Z.json)
+
+保留 3 份真实失败迭代 `p2-seatruck-failed-*`：新 capture 无 group 标签被
+规范化器误拒；同步回显把刚分离的链重新接回；原地合成动作会被原版
+FixedUpdate 自动重连。最终用 Harmony postfix 同步捕获原生连接事件，并让
+新 intent 在 own echo 中优先，修复后通过。
+
+### 基地机器运行态
+
+真实成熟存档发现 5 台机器：2 台制造机、过滤机、生物反应堆、核反应堆。
+字段按稳定 base/component path 标识，连续水/盐计时、反应堆消耗与制作进度
+进入 2 秒 dirty batch，配方开始/切换与制作状态切换立即提交。
+
+真实快速闭环：
+[p2-machines-live-20261225T205100Z.json](p2-machines-live-20261225T205100Z.json)
+
+- 真实 Unity host 用游戏 `CrafterLogic.Craft` 启动 Pipe（TechType 515），
+  时长 120 秒；
+- 独立真实协议客户端加入同一 World 并完成 restore 后，在线收到
+  `basemachine` 增量：`recipe=515`、`in_progress=1`、
+  `progress=0.005135804`；
+- host 本地报告同为同一 fabricator UID 与 Pipe 配方，证明不是只跑在
+  客户端日志里的假广播。
+
+真实 Unity checkpoint → Go 重启：
+[p2-machines-host-checkpoint-20261225T204500Z.json](p2-machines-host-checkpoint-20261225T204500Z.json)
+
+- host 写出 checkpoint 后 revision=43，状态为
+  `craft_duration=120.101563`、`recipe=515`、`in_progress=1`；
+- 新 Go 进程从同一 world-root materialized restore，制造机仍运行，
+  progress 从 `0.0669` 自然推进到 `0.0898`；
+- 结论是“制造中状态确实由 Unity 捕获、落盘并跨 Go 重启恢复”，不是仅凭
+  baseline 或内存本地状态判断。
+
+协议重启记录：
+[p2-machines-protocol-20261225T124628Z.json](p2-machines-protocol-20261225T124628Z.json)
+
+- 过滤机 water/salt 字段经真实 Go 进程重启逐字段保持，revision/checkpoint
+  均为 22；
+- 机器测试暴露并修复 `ENTITY_FIELDS` 客户端数组多一个空参数的问题；此前
+  所有动态实体增量都会被服务端严格校验静默丢弃，baseline 掩盖了该 bug；
+- 机器运行抑制只在 restore ready 后生效，避免阻塞 `WorldOpen` 初始化；
+- 测试器清理 232 个已退出 PID 的 `bzm_p*` 临时目录（2.1GB），不触碰普通
+  `slot*` 或活进程存档。
+
 ### 域覆盖真实样本
 
 记录：[p2-domain-coverage-20261225T180912Z.json](p2-domain-coverage-20261225T180912Z.json)

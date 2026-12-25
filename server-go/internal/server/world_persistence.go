@@ -263,6 +263,19 @@ func (p *worldPersistence) finish(worldID string) {
 	}
 }
 
+func (p *worldPersistence) currentDurableEntity(
+	worldID, kind, uid string,
+) (persistedDurableEntity, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return persistedDurableEntity{}, false
+	}
+	entity, ok := state.durableEntities[durableEntityKey(kind, uid)]
+	return entity, ok
+}
+
 // handoff checkpoints the outgoing coordinator's state and advances the
 // simulation epoch without tearing down the live materialized session.
 func (p *worldPersistence) handoff(

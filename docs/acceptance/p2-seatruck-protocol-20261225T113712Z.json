@@ -1,0 +1,136 @@
+{
+  "ok": true,
+  "world_id": "world_e1bd1890ca210b9b",
+  "revision": 21,
+  "restored": {
+    "revision": 21,
+    "containers": {
+      "destination": [
+        [
+          "item-a",
+          42,
+          ""
+        ]
+      ],
+      "far-box": [
+        [
+          "far-item",
+          43,
+          ""
+        ]
+      ],
+      "source": []
+    },
+    "runtime": {
+      "time|cycle": [
+        true,
+        "43"
+      ]
+    },
+    "energy": {
+      "owner-1|0": [
+        true,
+        "battery-b",
+        43,
+        0.9
+      ]
+    },
+    "bases": {
+      "base-a": [
+        "1",
+        "2",
+        "3",
+        "0",
+        "0",
+        "0",
+        "1",
+        "cHJvdG9idWYtYmFzZS1maXh0dXJl"
+      ],
+      "base-b": null,
+      "base-far": [
+        "500",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "1",
+        "cHJvdG9idWYtYmFzZS1maXh0dXJl"
+      ]
+    },
+    "ghosts": {
+      "ghost-a": [
+        "42",
+        "0.5",
+        "10",
+        "20",
+        "30",
+        "0",
+        "0",
+        "0",
+        "1",
+        "",
+        "Z2hvc3QtYQ==",
+        "Z2hvc3QtYmFzZQ=="
+      ],
+      "ghost-b": null
+    },
+    "base_deltas": {
+      "base-structured": [
+        "base-structured",
+        "5",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "1",
+        "4",
+        "2",
+        "4",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "AQIAAAAAAAAAAAAAAAAAAAABAAAAAQEBAQEBAQAAAAAAAAAAAAAABAMAAAICAAAAAA"
+      ]
+    },
+    "durable_entities": {
+      "creature|fish-e2e": {
+        "action": "attack",
+        "aggression": "0.75",
+        "dead": "1",
+        "health": "0",
+        "home_x": "10",
+        "home_y": "-2",
+        "home_z": "3.5",
+        "maxhealth": "100",
+        "target_kind": "player",
+        "target_locked": "1",
+        "target_uid": "2"
+      },
+      "fire|fire-e2e": {
+        "active": "1",
+        "health": "0.75"
+      },
+      "seatrucktopology|world": {
+        "generation": "2",
+        "snapshot": "MgpTCUEJbWFpbgktCS0JbWFpbjpBClMJQglzdG9yYWdlCS0JLQltb2Q6Qgo"
+      },
+      "worlditem|drop-e2e": {
+        "kind": "drop",
+        "qw": "1",
+        "qx": "0",
+        "qy": "0",
+        "qz": "0",
+        "tech": "42",
+        "x": "3",
+        "y": "4",
+        "z": "5"
+      }
+    },
+    "player_state": "MQpJTlYJcGxheWVyLWl0ZW0tMQk0MgpFUVVJUAlwbGF5ZXItdGFuay0xCTQzCVRhbmsKUVVJQ0sJMAlwbGF5ZXItaXRlbS0xClZJVEFMUwkwLjgJNTAJNDUJMzcJNDAK"
+  }
+}

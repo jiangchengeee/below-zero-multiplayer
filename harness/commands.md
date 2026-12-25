@@ -93,6 +93,19 @@ python3 tools/run_container_e2e.py \
 ```
 协议脚本必须保留 `SIM_GRANTED/DENIED/CHANGED`、busy 冲突、释放后再取得以及 Go 重启后的 target/action/home 字段；真实脚本记录 host/guest/reopen 的 owner、完整位姿和重复 owner 检查到 `summary.json`。
 
+P2 SeaTruck 实时拓扑（真实双 Unity + Go/Unity 重启）：
+```bash
+python3 tools/run_container_e2e.py --scenario persistent-seatruck --timeout 1200
+```
+要求 guest 真实拆分车厢、host 收到并应用、reopen 拓扑快照/revision 一致；失败迭代 JSON 保留在 `docs/acceptance/p2-seatruck-failed-*`。
+
+P2 基地机器（推荐快速真实域验收：一个 Unity + 真实协议观察者）：
+```bash
+python3 tools/run_machine_bot_e2e.py --timeout 600
+python3 server/world_restart_e2e.py
+```
+前者证明 Unity capture/Craft→Go→另一客户端线协议收到 recipe/in_progress/progress；后者证明机器/拓扑/creature 字段跨真实 Go 重启。完整双 Unity 机器回归仍可用 `run_container_e2e.py --scenario persistent-machines`，但测试机连续运行时较慢。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

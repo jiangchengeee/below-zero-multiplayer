@@ -316,6 +316,8 @@ namespace BelowZeroMultiplayer
             _instance = this;
             Log = Logger;
             _worldLeaseReplication = new WorldLeaseReplication(this);
+            _seaTruckTopology =
+                new SeaTruckTopologyReplication(this, _worldLeaseReplication);
             _simulationOwnership = new SimulationOwnershipReplication(this);
             _containerReplication = new ContainerReplication(this, _worldLeaseReplication);
             _energyReplication = new EnergyReplication(this);
@@ -906,8 +908,11 @@ namespace BelowZeroMultiplayer
                     _instance._containerReplication.ResetSession();
                 if (_instance._worldLeaseReplication != null)
                     _instance._worldLeaseReplication.ResetSession();
+                if (_instance._seaTruckTopology != null)
+                    _instance._seaTruckTopology.ResetSession();
                 if (_instance._simulationOwnership != null)
                     _instance._simulationOwnership.ResetSession();
+                WorldState.Patches.BaseMachineActivity.ResetSession();
                 if (_instance._energyReplication != null)
                     _instance._energyReplication.ResetSession();
                 if (_instance._baseReplication != null)
@@ -950,6 +955,8 @@ namespace BelowZeroMultiplayer
             if (_instance._worldLeaseReplication != null)
                 _instance._worldLeaseReplication.ResetSession();
             _instance._worldRestoreReady = true;
+            if (_instance._seaTruckTopology != null)
+                _instance._seaTruckTopology.OnRestoreComplete();
             _instance._worldRestoreLoadedAt = Time.unscaledTime;
             _instance._inWorldAnnounced = false;
             if (_instance._containerReplication != null)
@@ -1038,18 +1045,10 @@ namespace BelowZeroMultiplayer
         }
 
 
-        // ---------------- 海蛟号“车里有人”状态（车厢拼接/分离/引导 的操作锁） ----------------
-        //
-        // 海蛟号是按车厢拼起来的：引导一节车厢（坐到它的驾驶位）会把它和前面断开，
-        // 拉分离杆会把车拆开。如果这时别的玩家正坐在车厢里（乘客），他会被卡住/掉出来。
-        // → 每个客户端每秒广播一次“我在哪节车厢里”（uid 或 "-"），
-        //   其它人要做拼接/分离/引导之前，先看这列海蛟号里有没有别人。
-
-        private float _seatruckLockAfter;
+        // 玩家在哪个车厢里会影响出生点和远程座位 IK；拓扑本身由
+        // SeaTruckTopologyReplication 经专用 lease 实时同步，不再冻结结构。
         private readonly Dictionary<int, string> _remoteTruckIn = new Dictionary<int, string>();
-        private readonly Dictionary<int, float> _remoteTruckInAt = new Dictionary<int, float>();
         private float _truckInSendAt;
-        private static float _lastTruckOpWarn = -999f;
 
         private string GetLocalTruckInUid()
         {
@@ -1090,49 +1089,6 @@ namespace BelowZeroMultiplayer
             {
                 _remoteTruckIn[id] = uid;
             }
-            _remoteTruckInAt[id] = Time.unscaledTime;
-        }
-
-        private bool IsRemoteInTruckChain(SeaTruckSegment seg)
-        {
-            if (seg == null || _remoteTruckIn.Count == 0) return false;
-            SeaTruckSegment[] group = CollectSeatruckGroup(seg);
-            for (int i = 0; i < group.Length; i++)
-            {
-                if (group[i] == null) continue;
-                string gu = UidOf(group[i].transform);
-                if (string.IsNullOrEmpty(gu)) continue;
-                foreach (KeyValuePair<int, string> kv in _remoteTruckIn)
-                {
-                    if (kv.Value != gu) continue;
-                    float at;
-                    if (_remoteTruckInAt.TryGetValue(kv.Key, out at) && Time.unscaledTime - at > 5f) continue;
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>要改海蛟号的结构（拼接 / 分离 / 引导车厢）之前先问这里。
-        /// 别人还坐在这列海蛟号里 → false（提示 + 日志）。</summary>
-        public static bool AllowSeatruckStructureChange(SeaTruckSegment seg)
-        {
-            Plugin inst = _instance;
-            if (inst == null) return true;
-            // 刚切场景 / 还在读档（加载页面）：游戏自己在恢复 SeaTruckConnection；
-            // 这时别拦，也不要弹提示（之前玩家2在加载页面就弹了“还有人在海蛟号里”）
-            if (Time.unscaledTime < inst._seatruckLockAfter) return true;
-            if (Player.main == null) return true;
-            if (WaitScreen.IsWaiting) return true;   // 加载页面/等待界面：不拦（读档时游戏在自己恢复连接）
-            if (!inst.IsRemoteInTruckChain(seg)) return true;
-            if (Time.unscaledTime - _lastTruckOpWarn > 1f)
-            {
-                _lastTruckOpWarn = Time.unscaledTime;
-                ErrorMessage.AddMessage(Loc.T("还有人在海蛟号里，让他先下来再操作车厢",
-                    "Someone is still inside the Seatruck — let them get out first"));
-                Log.LogInfo("BZM: 海蛟号里还有人 → 禁止拼接/分离/引导车厢");
-            }
-            return false;
         }
 
         // ---------------- 物品 / 库存同步（拾取 / 掉落） ----------------
@@ -1486,6 +1442,7 @@ namespace BelowZeroMultiplayer
             PumpNetwork();
             _containerReplication.Update();
             _worldLeaseReplication.Update();
+            _seaTruckTopology.Update();
             _simulationOwnership.Update();
             _energyReplication.Update();
             _baseReplication.Update();
@@ -1958,8 +1915,6 @@ namespace BelowZeroMultiplayer
             _entCacheTimer = 0f;
             _entTracks.Clear();
             _remoteTruckIn.Clear();
-            _seatruckLockAfter = Time.unscaledTime + 30f;
-            _remoteTruckInAt.Clear();
             _remoteVitals.Clear();
             _remoteRespawn.Clear();
             _remoteRespawnAt.Clear();
@@ -2180,7 +2135,10 @@ namespace BelowZeroMultiplayer
                         break;
                     case "WORLD_RESTORE_ENTITY":
                         if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
-                            _durableEntityReplication.HandleNetworkMessage(msg);
+                        {
+                            if (!_seaTruckTopology.HandleNetworkMessage(msg))
+                                _durableEntityReplication.HandleNetworkMessage(msg);
+                        }
                         break;
                     case "WORLD_RESTORE_PLAYER_STATE":
                         if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
@@ -2232,7 +2190,8 @@ namespace BelowZeroMultiplayer
                         break;
                     case "ENTITY_FIELDS":
                     case "ENTITY_REMOVE":
-                        _durableEntityReplication.HandleNetworkMessage(msg);
+                        if (!_seaTruckTopology.HandleNetworkMessage(msg))
+                            _durableEntityReplication.HandleNetworkMessage(msg);
                         break;
                     case "BASEGONE":
                         if (IsPersistentWorldSession)
@@ -2270,7 +2229,9 @@ namespace BelowZeroMultiplayer
                         // 清掉本地残留的房间状态，不然 Ctrl+R 打开的是早就没了的旧房间。
                         _containerReplication.ResetSession();
                         _worldLeaseReplication.ResetSession();
+                        _seaTruckTopology.ResetSession();
                         _simulationOwnership.ResetSession();
+                        WorldState.Patches.BaseMachineActivity.ResetSession();
                         _baseReplication.ResetSession();
                         _durableEntityReplication.ResetSession();
                         _playerStateReplication.ResetSession();

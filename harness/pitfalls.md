@@ -598,3 +598,33 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: Harmony patch 名固定用真实 BZ 字符串；跨版本对象状态经 `AccessTools.Field` 缓存后读取，写回 LastTarget 使用 backing field；先用真实 `Assembly-CSharp.dll` 编译并在双 Unity 里跑通。
 - **依据**: `WorldState/Patches/CreatureSimulationPatches.cs`；`WorldState/UnityCreatureSemantics.cs`。
 - **验证**: 真实双 Unity `persistent-ai`：guest 7 只、host 40 只、无重复 owner；guest 7/7 有完整位姿和 B-lite 语义；重启后 reopen 48 只接管，0 error。
+
+**P-97 `DurableEntityReplication.SendFields` 参数数组多分配 1 槽，所有动态实体增量末尾带空参数并被服务端静默丢弃** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: durable entity 线协议 / 客户端发送
+- **症状**: 客户端日志显示机器/动态字段已发送、lease 也 GRANTED，但服务端 reducer、journal 和另一客户端都看不到增量；host 一直保持旧状态。
+- **原因**: 数组按 `3 + 2*fields` 分配，但 `type` 是 `SendWorldState` 的独立参数，不占数组槽；末尾 `null` 被编码成空 arg，服务端 `(len-2)%2` 校验拒绝。旧实机报告主要看到 baseline/本地 capture，掩盖了问题。
+- **修法**: 改为 `2 + 2*fields`；新增 Unity host + 真实 Go + Python 协议观察者验收，要求观察者实际收到目标 `ENTITY_FIELDS`。
+- **依据**: `WorldState/DurableEntityReplication.cs:SendFields`；`server-go/internal/server/durable_entity.go:handleEntityFields`。
+- **验证**: 真实 host 启动 Pipe 配方，观察者在同一 World 收到 `recipe=515/in_progress=1/progress=0.005135804`；服务端 checkpoint 重启恢复仍为运行态并自然推进。
+
+**P-98 机器运行抑制在持久恢复完成前生效，会卡住 Below Zero 的 `WorldOpen` 初始化** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: base machine Harmony / world restore 生命周期
+- **症状**: 后续真实双 Unity 机器测试中 guest 长时间停在 `WorldOpen`，CPU 活跃、无异常栈；单机 host 可恢复。
+- **原因**: `FiltrationMachine.Update` / reactor `Update` 在加载阶段被 simulation owner 规则提前 prefix=false，而 prefab/场景初始化仍依赖原版 Update。
+- **修法**: `CanRunNativeMachineAI` 在 `!IsWorldRestoreReady` 时返回 true；materialized restore 完成后才开始单 owner 准入。
+- **依据**: `Plugin.Storage.cs:CanRunNativeMachineAI`；`BaseMachineSimulationPatches.cs`。
+- **验证**: 修订后单 Unity host 在正常时间内恢复、执行 Pipe 制作并由协议观察者实时收到；不再阻塞加载初始化。
+
+**P-99 连续真实 Unity 测试累积 232 个 `bzm_p<pid>_*` 临时存档（2.1GB），游戏注册扫描拖慢到分钟级** — ✅ 测试环境已修
+
+- 日期: 2026-12-25
+- 模块: 真实 Unity E2E 环境清理
+- **症状**: 多轮后 host 可恢复，但后续 Unity 在 `WorldOpen` 原生加载阶段越来越慢；日志列出大量旧 `bzm_p*`。
+- **原因**: 中断/失败迭代留下已退出 PID 的临时存档，测试器只清理本轮目录；Below Zero 启动时会注册全部槽。
+- **修法**: 测试器 finally 仅删除名称为 `bzm_p<pid>_*` 且 `kill(pid,0)==ESRCH` 的目录；活 PID、普通 `slot*` 和玩家存档绝不动。
+- **依据**: `tools/run_container_e2e.py:cleanup_stale_process_saves`。
+- **验证**: 清理 232 个已退出 PID 目录 / 2.1GB；随后单 Unity host 恢复正常速度。

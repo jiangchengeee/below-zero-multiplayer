@@ -12,6 +12,7 @@ BelowZeroMultiplayer.dll，结束后恢复原插件；--keep-plugin 可保留新
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -40,6 +41,7 @@ def parse_args() -> argparse.Namespace:
             "snapshot", "move", "battery", "runtime",
             "persistent-world", "persistent-newgame", "persistent-handoff",
             "persistent-conflict", "persistent-playerstate", "persistent-ai",
+            "persistent-seatruck", "persistent-machines",
         ],
         default="snapshot",
     )
@@ -64,7 +66,11 @@ def parse_args() -> argparse.Namespace:
         "--game-dir",
         default=str(Path.home() / "Library/Application Support/Steam/steamapps/common/SubnauticaZero"),
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    # Internal launch flag only; the public two-client orchestrator always
+    # launches guest. Dedicated single-host tools can construct their own args.
+    args.single_client = False
+    return args
 
 
 def choose_port(requested: int) -> int:
@@ -156,6 +162,7 @@ def launch_game(
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
         "persistent-conflict", "persistent-playerstate", "persistent-ai",
+        "persistent-seatruck", "persistent-machines",
     }
     if args.scenario == "persistent-newgame":
         action = "runtime" if role == "host" else "none"
@@ -166,6 +173,16 @@ def launch_game(
     elif args.scenario == "persistent-playerstate":
         action = "oxygen" if role == "guest" else "none"
         action_actor = "guest"
+    elif args.scenario == "persistent-seatruck":
+        action = "seatruckdetach" if role == "guest" else "none"
+        action_actor = "guest"
+    elif args.scenario == "persistent-machines":
+        if args.single_client:
+            action = "machinecraft" if role == "host" else "none"
+            action_actor = "host"
+        else:
+            action = "machinecraft" if role == "guest" else "none"
+            action_actor = "guest"
     else:
         action = (
             "move" if args.scenario in {"persistent-world", "persistent-handoff"}
@@ -188,6 +205,7 @@ def launch_game(
         "BZM_E2E_SETTLE": str(args.settle),
         "BZM_E2E_AFTER_ACTION": str(args.after_action),
         "BZM_E2E_TIMEOUT": str(max(30.0, args.timeout - 20.0)),
+        "BZM_E2E_SINGLE": "1" if args.single_client else "",
         "BZM_E2E_SERVER_HOST": server_host,
         "BZM_E2E_SERVER_PORT": str(port),
     })
@@ -255,6 +273,39 @@ def read_json(path: Path) -> dict[str, Any] | None:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+
+
+def preserve_bepinex_log(game_dir: Path, run_dir: Path, role: str) -> None:
+    source = game_dir / "BepInEx" / "LogOutput.log"
+    target = run_dir / f"bepinex-{role}.log"
+    try:
+        if source.exists():
+            shutil.copy2(source, target)
+    except OSError as exc:
+        print(f"警告：保存 {role} BepInEx 日志失败：{exc}", file=sys.stderr)
+
+
+def cleanup_stale_process_saves(game_dir: Path) -> int:
+    """Remove only bzm_p<pid>_* directories whose test PID no longer exists."""
+    saved = game_dir / "SubnauticaZero.app" / "SNAppData" / "SavedGames"
+    removed = 0
+    if not saved.is_dir():
+        return 0
+    for entry in saved.iterdir():
+        match = re.fullmatch(r"bzm_p(\d+)_.*", entry.name)
+        if entry.is_dir() and match:
+            pid = int(match.group(1))
+            try:
+                os.kill(pid, 0)
+                continue
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                continue
+            shutil.rmtree(entry, ignore_errors=True)
+            if not entry.exists():
+                removed += 1
+    return removed
 
 
 def canonical_containers(report: dict[str, Any]) -> dict[str, dict[str, tuple[int, str]]]:
@@ -519,6 +570,115 @@ def compare_simulation_acceptance(
     return errors
 
 
+def decode_topology_text(encoded: str) -> list[str]:
+    padded = encoded + "=" * (-len(encoded) % 4)
+    return base64.urlsafe_b64decode(padded).decode("utf-8").splitlines()
+
+
+def compare_seatruck_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["SeaTruck 验收缺少 host/guest/reopen 报告"]
+    if not guest.get("action_result"):
+        errors.append("guest 没有执行真实 SeaTruck 分离动作")
+    snapshots = {
+        "host": str(host.get("seatruck_topology", "")),
+        "guest": str(guest.get("seatruck_topology", "")),
+        "reopen": str(reopen.get("seatruck_topology", "")),
+    }
+    if not snapshots["guest"]:
+        errors.append("SeaTruck 权威拓扑为空")
+    if len(set(snapshots.values())) != 1:
+        errors.append(f"host/guest/reopen SeaTruck 拓扑不一致: {snapshots}")
+    generations = {
+        role: int(report.get("seatruck_topology_generation", 0))
+        for role, report in (
+            ("host", host), ("guest", guest), ("reopen", reopen))
+    }
+    if len(set(generations.values())) != 1 or generations["guest"] < 2:
+        errors.append(f"SeaTruck 拓扑 generation 未收敛: {generations}")
+    if snapshots["guest"]:
+        try:
+            lines = decode_topology_text(snapshots["guest"])
+        except Exception as exc:
+            errors.append(f"SeaTruck 权威拓扑无法解码: {exc}")
+        else:
+            if not lines or lines[0] != "2":
+                errors.append("SeaTruck 权威拓扑版本不是 2")
+            groups = {line.split("\t")[-1] for line in lines[1:] if line}
+            if not any(group.startswith("main:") for group in groups):
+                errors.append("SeaTruck 拓扑缺少主舱组")
+            if not any(group.startswith("mod:") for group in groups):
+                errors.append("SeaTruck 分离后没有独立模块组")
+    return errors
+
+
+def machine_entities(report: dict[str, Any]) -> dict[str, dict[str, str]]:
+    result: dict[str, dict[str, str]] = {}
+    for entity in report.get("durable_entities", []):
+        if entity.get("kind") != "basemachine":
+            continue
+        result[str(entity.get("uid", ""))] = {
+            str(name): str(value)
+            for name, value in entity.get("fields", {}).items()
+        }
+    return result
+
+
+def compare_machine_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["基地机器验收缺少 host/guest/reopen 报告"]
+    if not guest.get("action_result"):
+        errors.append("guest 没有开始真实制造机配方")
+    host_machines = machine_entities(host)
+    guest_machines = machine_entities(guest)
+    reopen_machines = machine_entities(reopen)
+    if not guest_machines:
+        errors.append("真实基地没有捕获任何 basemachine")
+        return errors
+    running_guest = {
+        uid: fields for uid, fields in guest_machines.items()
+        if fields.get("kind") == "fabricator"
+        and fields.get("recipe", "-1") != "-1"
+        and fields.get("in_progress") == "1"
+    }
+    if not running_guest:
+        errors.append("guest 制造机没有进入 in_progress=1 的配方状态")
+        return errors
+    for uid, guest_fields in running_guest.items():
+        for role, other in (
+            ("host", host_machines), ("reopen", reopen_machines)
+        ):
+            fields = other.get(uid)
+            if fields is None:
+                errors.append(f"{role} 缺少运行中的制造机 {uid}")
+                continue
+            for key in ("kind", "recipe", "in_progress",
+                        "craft_duration", "num_crafted"):
+                if fields.get(key) != guest_fields.get(key):
+                    errors.append(
+                        f"{role} 制造机 {uid} {key} 不一致: "
+                        f"{fields.get(key)!r} != {guest_fields.get(key)!r}")
+            try:
+                left = float(fields.get("progress", "nan"))
+                right = float(guest_fields.get("progress", "nan"))
+                if not (left == left and right == right and abs(left - right) <= 0.25):
+                    errors.append(
+                        f"{role} 制造机 {uid} 进度分叉: {left} vs {right}")
+            except ValueError:
+                errors.append(f"{role} 制造机 {uid} 进度格式无效")
+    return errors
+
+
 def tail(path: Path, lines: int = 60) -> str:
     try:
         content = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -532,6 +692,7 @@ def main() -> int:
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
         "persistent-conflict", "persistent-playerstate", "persistent-ai",
+        "persistent-seatruck", "persistent-machines",
     }
     game_dir = Path(args.game_dir).expanduser()
     if plugin_processes_running() and not args.allow_running:
@@ -613,9 +774,11 @@ def main() -> int:
             persistent and not host_ready.exists()
         ):
             raise RuntimeError("等待房主准备世界超时")
+        preserve_bepinex_log(game_dir, run_dir, "host")
         print(f"房主已建房：{room_file.read_text().strip()}", flush=True)
 
-        guest_process = launch_game(game_dir, run_dir, "guest", args, server_host, port)
+        guest_process = launch_game(
+            game_dir, run_dir, "guest", args, server_host, port)
         if args.scenario == "persistent-handoff":
             guest_ready = run_dir / "ready-guest.txt"
             ready_deadline = time.monotonic() + args.timeout + 60.0
@@ -660,6 +823,7 @@ def main() -> int:
         ):
             # Stop both clients, restart the durable server on the same root,
             # then launch one fresh Unity process to verify actual restoration.
+            preserve_bepinex_log(game_dir, run_dir, "guest")
             stop_process(guest_process)
             guest_process = None
             if host_process is not None:
@@ -693,6 +857,7 @@ def main() -> int:
                     raise RuntimeError("重启后的 Unity 实例提前退出")
                 time.sleep(0.5)
             reopen_report = read_json(reopen_result)
+            preserve_bepinex_log(game_dir, run_dir, "reopen")
             stop_process(reopen_process)
             reopen_process = None
 
@@ -733,6 +898,12 @@ def main() -> int:
                         errors.append("重启前后 world_id 不一致")
                     if args.scenario == "persistent-ai":
                         errors.extend(compare_simulation_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-seatruck":
+                        errors.extend(compare_seatruck_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-machines":
+                        errors.extend(compare_machine_acceptance(
                             host_report, guest_report, reopen_report))
             if args.anonymous_identities:
                 for report_name, report in (
@@ -803,6 +974,9 @@ def main() -> int:
         stop_process(guest_process)
         stop_process(host_process)
         stop_process(server_process)
+        removed_saves = cleanup_stale_process_saves(game_dir)
+        if removed_saves:
+            print(f"已清理 {removed_saves} 个已退出 PID 的临时测试存档", flush=True)
         if plugin_target is not None:
             restore_plugin(plugin_target, plugin_backup, args.keep_plugin)
         for profile_file in anonymous_profiles:

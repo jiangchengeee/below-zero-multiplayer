@@ -36,6 +36,13 @@ var durableFields = map[string]map[string]string{
 	"basemodule": {
 		"open": "bool", "sealed": "bool",
 	},
+	"basemachine": {
+		"kind": "machinekind", "water_time": "nonnegative",
+		"salt_time": "nonnegative", "consume": "nonnegative",
+		"recipe": "recipe", "num_crafted": "uint32",
+		"progress": "fraction", "in_progress": "bool",
+		"craft_duration": "nonnegative",
+	},
 	"fire": {
 		"health": "fraction", "active": "bool",
 	},
@@ -60,6 +67,9 @@ var durableFields = map[string]map[string]string{
 		"x": "coord", "y": "coord", "z": "coord",
 		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
 	},
+	"seatrucktopology": {
+		"generation": "uint64", "snapshot": "topology", "delta": "topology",
+	},
 }
 
 func validDurableKind(kind string) bool {
@@ -77,7 +87,11 @@ func validDurableField(kind, field, value string) bool {
 		return false
 	}
 	fieldType, ok := schema[field]
-	if !ok || len(value) > 64 {
+	maxLength := 64
+	if fieldType == "topology" {
+		maxLength = 32 * 1024
+	}
+	if !ok || len(value) > maxLength {
 		return false
 	}
 	switch fieldType {
@@ -87,6 +101,9 @@ func validDurableField(kind, field, value string) bool {
 		return value == "drop" || value == "resource"
 	case "vehiclekind":
 		return value == "seatruck" || value == "exosuit" || value == "hoverbike"
+	case "machinekind":
+		return value == "filtration" || value == "fabricator" ||
+			value == "bioreactor" || value == "nuclearreactor"
 	case "tech":
 		number, err := strconv.Atoi(value)
 		return err == nil && number >= 0
@@ -121,6 +138,27 @@ func validDurableField(kind, field, value string) bool {
 			value == "hunt" || value == "flee" ||
 			value == "follow" || value == "patrol" ||
 			value == "leash" || value == "idle"
+	case "uint64":
+		_, err := strconv.ParseUint(value, 10, 64)
+		return err == nil
+	case "uint32":
+		number, err := strconv.ParseUint(value, 10, 32)
+		return err == nil && number <= 1_000_000
+	case "recipe":
+		number, err := strconv.ParseInt(value, 10, 32)
+		return err == nil && number >= -1 && number <= 1_000_000
+	case "topology":
+		for index := 0; index < len(value); index++ {
+			character := value[index]
+			if (character >= 'a' && character <= 'z') ||
+				(character >= 'A' && character <= 'Z') ||
+				(character >= '0' && character <= '9') ||
+				character == '-' || character == '_' {
+				continue
+			}
+			return false
+		}
+		return value != ""
 	default:
 		return false
 	}
@@ -182,6 +220,12 @@ func mergeDurableEntity(
 		if oldClass, ok := current.Fields["class"]; ok &&
 			incoming["class"] != "" && incoming["class"] != oldClass {
 			return persistedDurableEntity{}, nil, errors.New("vehicle class is immutable")
+		}
+	}
+	if current.Present && kind == "basemachine" {
+		if oldKind, ok := current.Fields["kind"]; ok &&
+			incoming["kind"] != "" && incoming["kind"] != oldKind {
+			return persistedDurableEntity{}, nil, errors.New("base machine kind is immutable")
 		}
 	}
 
@@ -306,6 +350,14 @@ func durableFieldCoalesces(
 	case "baseruntime":
 		_, leakChanged := changed["leaking"]
 		return !leakChanged
+	case "basemachine":
+		_, recipeChanged := changed["recipe"]
+		_, stateChanged := changed["in_progress"]
+		// Recipe start and craft completion are immediate. Water/salt timers,
+		// reactor fuel accumulators and in-flight progress use the 2-second
+		// dirty window so three continuously running machines do not fsync
+		// every visual polling tick.
+		return !recipeChanged && !stateChanged
 	default:
 		return false
 	}
@@ -516,6 +568,10 @@ func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
 			"entity", "simulation_not_owned"))
 		return
 	}
+	if kind == "seatrucktopology" {
+		s.handleSeaTruckTopologyFields(c, actor, uid, fields)
+		return
+	}
 	changed, err := s.worldPersistence.applyDurableEntity(
 		c.Room.ID, actor, kind, uid, fields, false,
 	)
@@ -539,7 +595,15 @@ func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
 }
 
 func requiresSimulationAuthority(kind string, fields map[string]string) bool {
-	if kind != "creature" && kind != "vehicle" {
+	if kind != "creature" && kind != "vehicle" && kind != "basemachine" {
+		return false
+	}
+	if kind == "basemachine" {
+		for field := range fields {
+			if field != "kind" {
+				return true
+			}
+		}
 		return false
 	}
 	keys := []string{"x", "y", "z", "qx", "qy", "qz", "qw", "vx", "vy", "vz"}

@@ -72,7 +72,8 @@ namespace BelowZeroMultiplayer.WorldState
         public void ObserveLoaded(
             string kind, IList<WorldEntityPosition> positions)
         {
-            if (kind != "creature" && kind != "vehicle") return;
+            if (kind != "creature" && kind != "vehicle"
+                && kind != "basemachine") return;
             HashSet<string> active = new HashSet<string>(StringComparer.Ordinal);
             if (positions != null)
             {
@@ -133,6 +134,25 @@ namespace BelowZeroMultiplayer.WorldState
             if (msg.Type == Denied) return OnDenied(msg);
             if (msg.Type == Changed) return OnChanged(msg);
             return false;
+        }
+
+        public void ClaimExclusive(string entity)
+        {
+            if (!_plugin.IsPersistentWorldSession || string.IsNullOrEmpty(entity))
+                return;
+            if (HasFreshLocalOwner(entity)) return;
+            List<string> cancel = new List<string>();
+            foreach (KeyValuePair<string, Request> pair in _requests)
+                if (pair.Value.Entity == entity) cancel.Add(pair.Key);
+            for (int i = 0; i < cancel.Count; i++)
+                _requests.Remove(cancel[i]);
+            _pendingEntities.Remove(entity);
+            _retryAfter.Remove(entity);
+            string requestId = NextRequestId();
+            _requests[requestId] = new Request { Entity = entity };
+            _pendingEntities.Add(entity);
+            _plugin.SendWorldState(Acquire, requestId, entity,
+                "exclusive", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
         }
 
         public List<SimulationOwnershipSnapshot> CaptureDebug()
@@ -343,9 +363,13 @@ namespace BelowZeroMultiplayer.WorldState
                 && _loaded.TryGetValue("creature", out creatures))
                 return creatures.Contains(entity);
             HashSet<string> vehicles;
-            return entity.StartsWith("vehicle:", StringComparison.Ordinal)
-                && _loaded.TryGetValue("vehicle", out vehicles)
-                && vehicles.Contains(entity);
+            if (entity.StartsWith("vehicle:", StringComparison.Ordinal))
+                return _loaded.TryGetValue("vehicle", out vehicles)
+                    && vehicles.Contains(entity);
+            HashSet<string> machines;
+            return entity.StartsWith("basemachine:", StringComparison.Ordinal)
+                && _loaded.TryGetValue("basemachine", out machines)
+                && machines.Contains(entity);
         }
 
         private static bool IsFresh(Owner owner)
