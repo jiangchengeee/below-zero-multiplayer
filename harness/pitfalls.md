@@ -442,7 +442,7 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **原因**: Steam 初始化较晚被当成暂时状态，没有明确的兜底截止点，也没有独立的本机匿名身份；身份生命周期散落在 `Plugin.Awake/Update`。
 - **修法**: `PlayerIdentityResolver` 给 Steam 一个 2 秒启动优先窗口；超时后由 `LocalIdentityStore` 从 `BepInEx/config/bzm-identity.json` 读取或首次生成 128-bit 匿名 ID，选定后才调用 `StartNetworking()`。一旦选定，进程内不改号（commit `c81a825`）。
 - **依据**: `src/WorldSync.Core/PlayerIdentityResolver.cs`、`LocalIdentityStore.cs`；`Plugin.ConfigureIdentityResolution/TryResolveIdentity`。
-- **验证**: Core 测试 `SteamWinsDuringGraceButLateSteamCannotReplaceChosenAnonymousIdentity`、`SteamBeforeDeadlineAvoidsCreatingAnonymousFile`；插件 Release 构建通过。
+- **验证**: Core 测试 `SteamWinsDuringGraceButLateSteamCannotReplaceChosenAnonymousIdentity`、`SteamBeforeDeadlineAvoidsCreatingAnonymousFile`；插件 Release 构建通过。commit `718ec69` 增加仅 E2E 的 Steam provider stub，真实 Unity 5 次启动验证 Created/Loaded/profile/损坏恢复/删除换号，并用两个匿名 profile 完成 persistent-newgame 的首存、成员、交接、重启和 reopen。
 
 **P-80 空身份先 `HELLO` 会先占到一个回退号，晚到的真实身份再改号会孤立 World 归属** — ✅ 协议约束
 

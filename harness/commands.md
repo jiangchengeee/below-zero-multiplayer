@@ -16,6 +16,13 @@ cd server && python3 -m unittest -v test_fake_player.py test_world_restart_e2e.p
 cd .. && python3 harness/check.py
 ```
 
+身份发布验收（会启动真实 Unity；结束自动恢复插件与原有身份文件）：
+```bash
+python3 tools/run_identity_e2e.py
+python3 tools/run_container_e2e.py \
+  --scenario persistent-newgame --anonymous-identities --timeout 900
+```
+
 ## 环境变量（每开一个 shell 都要）
 ```bash
 unset GIT_CONFIG_COUNT
@@ -43,7 +50,7 @@ cp src/BelowZeroMultiplayer/bin/Release/BelowZeroMultiplayer.dll \
    "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero/BepInEx/plugins/"
 ```
 
-当前已复制身份版 DLL，SHA-256 `8603db9dd98414315668b3ff554cb0d253ae1f440dc8c9ab065cf5364eb85cdc`。
+当前已复制身份验收版 DLL，SHA-256 `ef854edb7180d6b34a03b4c7238f31b33b96f2bd7baebf98a2ba1fd0bd14ce26`。
 默认匿名档案是 `BepInEx/config/bzm-identity.json`；同一台机器无 Steam 多开时使用
 `BZM_PROFILE=player2 ./run_bepinex.sh ...`，对应 `bzm-identity-player2.json`。
 

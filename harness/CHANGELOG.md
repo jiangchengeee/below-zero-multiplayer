@@ -73,3 +73,8 @@
   - `PlayerIdentityResolver` 在联网前完成 Steam 2 秒优先/匿名兜底选择；服务端 HELLO 或首次 World 使用后锁号
   - 新增 P-79..P-81、R-40、D-35；Core 27 项、Go race/vet、真实进程匿名交接/reopen revision 14 全通过
   - 云端发布 `2b091fac…b29e0`，备份 stamp `20261225-033621-identity`；公网匿名 HELLO 回显一致，本机 DLL `8603db9d…5cdc`
+- 2026-12-25 · commit `718ec69`：真实 Unity 匿名身份验收
+  - 新增仅 `BZM_E2E_ROLE` 生效的 Steam provider stub，不改变生产身份路径
+  - `run_identity_e2e.py` 真实 Unity 5 次启动通过：Created→Loaded、profile 隔离、损坏 `.corrupt-*`、删除换号
+  - 匿名 `persistent-newgame` 通过：host/guest 不同匿名 ID，真实首存/成员/交接/重启，reopen 复用 guest ID；World ID `world_0930d7f075e66500` 三端一致
+  - 本机插件 DLL 更新为 `ef854edb…ce26`；工具退出后真实身份 profile 已清理，正式目录没有遗留测试身份
