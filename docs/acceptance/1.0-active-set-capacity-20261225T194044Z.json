@@ -1,0 +1,38 @@
+{
+  "recorded_at": "2026-12-25T19:40:44Z",
+  "scenario": "persistent-ai",
+  "ok": true,
+  "errors": [],
+  "observed": {
+    "host": {
+      "creatures": 43,
+      "machines": 5,
+      "vehicles": 7,
+      "local_creature_owners": 29,
+      "topology_generation": 1,
+      "topology_groups": 1
+    },
+    "guest": {
+      "creatures": 44,
+      "machines": 5,
+      "vehicles": 7,
+      "local_creature_owners": 15,
+      "topology_generation": 1,
+      "topology_groups": 1
+    },
+    "reopen": {
+      "creatures": 40,
+      "machines": 5,
+      "vehicles": 7,
+      "local_creature_owners": 41,
+      "topology_generation": 1,
+      "topology_groups": 1
+    }
+  },
+  "checks": [
+    "44 loaded creatures were split 29 host and 15 guest with no duplicate UID owner",
+    "all local creature owners published pose and B-lite semantics",
+    "five machines and seven vehicles remained loaded with the single SeaTruck main group",
+    "Go and Unity restart plus reopen elected 41 local owners without stalling loading"
+  ]
+}
