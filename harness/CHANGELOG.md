@@ -126,3 +126,14 @@
   - BreakableResource 四轮延迟扫描且只发布新增 UID；未知 basemodule 不制造默认值
   - 100轮/10次真实进程重启通过 revision=checkpoint=100；15分钟16连接 soak：29,647 ack、379 restore、30,955 rev、RSS peak21.17MiB、CPU peak14.2%、0 error
   - Windows amd64 server 交叉构建通过；新增 D-45/D-46、R-47、P-95；动态 SeaTruck 拓扑/高级基地机器/AI mind 深度列入待拍板
+- 2026-12-25 · commit `15477b5`：B2 动态 Simulation Ownership 与 B-lite
+  - 服务端独立 simulation registry：TTL/epoch/busy、断线/关服清理、跨 World scope；资源 lease 与 AI ownership 分离
+  - Unity 只让当前 owner 运行原版 AI，Harmony 抑制非 owner 决策/动作；B-lite 持久化 target/lock/aggression/action/home 与 pose/velocity
+  - 真实双 Unity：guest 7 只、host 40 只、无重复 owner；Go/Unity 重启后 reopen 接管 48 只，0 error
+  - 协议重启 E2E：busy→release→新 owner，target/action/home 与跨 Go 重启一致；新增 D-47/D-48、R-48、P-96
+- 2026-12-25 · commit `7626f44`：SeaTruck 实时拓扑与基地机器运行态
+  - SeaTruck 专用 topology lease、Go/C# 共享规范图、delta merge；原生连接事件同步、失败回滚；真实 6 节链拆成 1+5，三端 generation=2/2 组逐字节一致
+  - `basemachine` 覆盖 2 制造机、过滤机、生物/核反应堆；连续值 2 秒 dirty batch，配方/状态切换立即提交
+  - 真实 Unity checkpoint revision43 跨 Go 重启恢复 Pipe(recipe=515)/in_progress=1；真实协议观察者在线收到同一 Pipe 增量
+  - 修复所有动态实体 `ENTITY_FIELDS` 末尾多空参数的线协议 off-by-one；机器 suppression 延迟到 restore ready；测试器清理 232 个/2.1GB 已退出 PID 临时存档
+  - 新增 D-49/D-50、R-49、P-97/P-98/P-99；真实/协议/失败迭代数据全部保存在 `docs/acceptance/`
