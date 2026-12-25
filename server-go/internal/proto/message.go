@@ -182,8 +182,8 @@ const (
 	// S→C 前面加 <playerId>
 	TypePStat = "PSTAT"
 
-	// 玩家死亡后的复活点（GetRespawnPosition）：C→S: RESPAWN <x> <y> <z>
-	// S→C 前面加 <playerId>
+	// 玩家死亡后的复活点（GetRespawnPosition）：C→S: RESPAWN <x> <y> <z> <hasBed>
+	// S→C 前面加 <playerId>；hasBed 沿用客户端已发布的 0/1 参数。
 	TypeRespawn = "RESPAWN"
 
 	// 房间

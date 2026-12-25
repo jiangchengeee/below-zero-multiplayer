@@ -119,7 +119,7 @@ var clientMessageShapes = map[string]clientShape{
 	TypeItemDrop:  exactArgs(9, 0),
 	TypeTruckIn:   exactArgs(1, 0),
 	TypePStat:     exactArgs(8),
-	TypeRespawn:   exactArgs(3),
+	TypeRespawn:   exactArgs(4),
 
 	TypeRoomCreate:   exactArgs(6, 1),
 	TypeRoomList:     exactArgs(1),

@@ -73,6 +73,7 @@ namespace BelowZeroMultiplayer.WorldState
         private string _attackPrepare = "";
         private string _attackBefore = "";
         private double _attackWaitingSince;
+        private double _waitDiagAt;
 
         private sealed class SpatialTarget
         {
@@ -262,8 +263,21 @@ namespace BelowZeroMultiplayer.WorldState
                 _worldID = ReadTextIfExists(Path.Combine(_directory, "world.txt")).Trim();
             if (!_openSent && !string.IsNullOrEmpty(_worldID))
                 _openSent = _ui.OpenWorldForTest(_worldID);
-            if (!_plugin.IsWorldReadyForTest) return;
+            if (!_plugin.IsWorldReadyForTest)
+            {
+                WriteWaitDiag();
+                return;
+            }
             OnWorldReady();
+        }
+
+        private void WriteWaitDiag()
+        {
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (now < _waitDiagAt) return;
+            _waitDiagAt = now + 5.0;
+            WriteAtomic(Path.Combine(_directory, "wait-" + _role + ".txt"),
+                _plugin.WorldReadinessForTest);
         }
 
         private void OnWorldReady()
@@ -321,7 +335,11 @@ namespace BelowZeroMultiplayer.WorldState
 
         private void TickWorld()
         {
-            if (!_plugin.IsWorldReadyForTest) return;
+            if (!_plugin.IsWorldReadyForTest)
+            {
+                WriteWaitDiag();
+                return;
+            }
             if (IsPersistentScenario) OnWorldReady();
             else
             {

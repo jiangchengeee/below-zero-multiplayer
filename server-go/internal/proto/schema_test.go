@@ -140,6 +140,24 @@ func TestLegitimateOptionalEmptyArgumentsRemainAllowed(t *testing.T) {
 	}
 }
 
+func TestRespawnSchemaMatchesPublishedHasBedFlag(t *testing.T) {
+	valid := Message{
+		Type: TypeRespawn,
+		Args: []string{"-176.9", "-5.9", "-489.1", "1"},
+	}
+	if err := ValidateClientMessage(valid); err != nil {
+		t.Fatalf("published RESPAWN wire shape rejected: %v", err)
+	}
+
+	legacy := Message{
+		Type: TypeRespawn,
+		Args: []string{"-176.9", "-5.9", "-489.1"},
+	}
+	if err := ValidateClientMessage(legacy); !errors.Is(err, ErrInvalidArgumentCount) {
+		t.Fatalf("legacy three-arg RESPAWN error = %v", err)
+	}
+}
+
 func TestUnknownClientTypeIsRejected(t *testing.T) {
 	if err := ValidateClientMessage(Message{Type: "NOT_A_MESSAGE"}); !errors.Is(err, ErrUnknownClientMessage) {
 		t.Fatalf("unknown error = %v", err)

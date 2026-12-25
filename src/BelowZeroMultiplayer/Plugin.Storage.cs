@@ -89,6 +89,16 @@ namespace BelowZeroMultiplayer
 
         internal bool IsWorldRestoreReady { get { return _worldRestoreReady; } }
 
+        internal bool IsWorldGameplayReady
+        {
+            get
+            {
+                return _worldRestoreReady
+                    && _inWorldAnnounced
+                    && !WaitScreen.IsWaiting;
+            }
+        }
+
         internal bool IsWorldCoordinator
         {
             get
@@ -120,10 +130,10 @@ namespace BelowZeroMultiplayer
             if (_instance == null || string.IsNullOrEmpty(entity)
                 || !_instance.IsPersistentWorldSession)
                 return true;
-            // Unity uses these Update methods during load/prefab
-            // initialization. Suppression starts only once the materialized
-            // restore is complete and ownership has real state to arbitrate.
-            if (!_instance.IsWorldRestoreReady) return true;
+            // Unity also uses these Update methods after materialized restore
+            // while WorldOpen/WaitScreen is finishing initialization. Only
+            // suppress once this client has actually entered gameplay.
+            if (!_instance.IsWorldGameplayReady) return true;
             return _instance.CanAuthorSimulationEntity(entity);
         }
 
@@ -422,13 +432,28 @@ namespace BelowZeroMultiplayer
         }
 
 #if BZM_E2E
+        internal string WorldReadinessForTest
+        {
+            get
+            {
+                return "restore=" + (_worldRestoreReady ? "1" : "0")
+                    + ";announced=" + (_inWorldAnnounced ? "1" : "0")
+                    + ";waiting=" + (WaitScreen.IsWaiting ? "1" : "0")
+                    + ";player=" + (Player.main != null ? "1" : "0")
+                    + ";active_session="
+                    + (_ui != null && _ui.HasActiveSession ? "1" : "0")
+                    + ";in_world_session="
+                    + (_ui != null && _ui.IsInWorldSession ? "1" : "0")
+                    + ";spawn=" + (_spawnNearHost ? "1" : "0")
+                    + ";player_id=" + (_net != null ? _net.PlayerId : 0);
+            }
+        }
+
         internal bool IsWorldReadyForTest
         {
             get
             {
-                return _inWorldAnnounced
-                    && Player.main != null
-                    && !WaitScreen.IsWaiting;
+                return IsWorldGameplayReady && Player.main != null;
             }
         }
 
