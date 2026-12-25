@@ -361,7 +361,7 @@ namespace BelowZeroMultiplayer
             ConfigureIdentityResolution(testIdentity);
 
             // 启动时把上次留下的"临时房间存档"清掉（bzm_*）
-            // —— 那是房主存档的副本，用完就扔；想留的玩家要点"保存到本地"另存
+            // 联机世界不再提供保存到本地单机存档的入口。
             int cleaned = SaveFiles.CleanRoomSaves();
             if (cleaned > 0)
             {

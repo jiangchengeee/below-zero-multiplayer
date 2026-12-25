@@ -433,7 +433,7 @@ namespace BelowZeroMultiplayer
 
         /// <summary>
         /// 启动时清掉"临时房间存档"（bzm_*）。
-        /// 玩家自己的 slot* 和另存出来的 saved_* 都不动。
+        /// 玩家自己的 slot* 不动；旧版本遗留的 saved_* 也不在启动时删除。
         /// 返回删了几个。
         /// </summary>
         public static int CleanRoomSaves()
@@ -482,28 +482,6 @@ namespace BelowZeroMultiplayer
             try { pid = System.Diagnostics.Process.GetCurrentProcess().Id; }
             catch { }
             return "bzm_p" + pid + "_" + tag;
-        }
-
-        /// <summary>
-        /// 把房间的临时存档另存成一个**永久**存档（saved_&lt;房间id&gt;）。
-        /// 玩家主动点"保存到本地"才会调这个。
-        /// 返回新槽位名；失败返回 null。
-        /// </summary>
-        public static string SaveCopy(string roomId)
-        {
-            string from = NewSlotName(roomId);   // bzm_<房间id>
-
-            List<string> paths;
-            List<int> sizes;
-            byte[] blob;
-            if (!ReadSlot(from, out paths, out sizes, out blob))
-            {
-                return null;
-            }
-
-            // 固定写 saved_<房间id>，每次覆盖（不然存一次多一个副本，越堆越多）
-            string name = "saved_" + roomId;
-            return WriteSlot(name, paths, sizes, blob) ? name : null;
         }
 
         /// <summary>

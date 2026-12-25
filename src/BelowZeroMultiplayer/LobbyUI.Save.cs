@@ -32,10 +32,6 @@ namespace BelowZeroMultiplayer
         private readonly List<int> _downSizes = new List<int>();
         private string _downloadedRoom;
 
-        // 盯着"临时房间存档"有没有被游戏保存过（ESC → 保存游戏 会写这个槽）
-        private long _roomSlotFingerprint;
-        private float _roomSlotCheckTimer;
-
         // ---- 存档选择 ----
         private string _saveSlot;
 
@@ -690,8 +686,6 @@ namespace BelowZeroMultiplayer
 
             _downloadedRoom = _roomId;
             _downBuf = null;
-            _roomSlotFingerprint = SaveFiles.Fingerprint(slot);
-            _roomSlotCheckTimer = 0f;
 
             _hint.text = "";
             Plugin.Log.LogInfo("BZM: 存档已下载并写入 " + slot);
@@ -713,55 +707,7 @@ namespace BelowZeroMultiplayer
             {
                 TickDownload();
             }
-            WatchRoomSlot();
             WatchHostSlot();
-        }
-
-        /// <summary>
-        /// 盯着临时房间存档：游戏里按"保存游戏"会写到 bzm_&lt;房间id&gt;，
-        /// 而它是用完即弃的（下次启动就删）—— 所以一发现被保存过，
-        /// 就自动同步一份到永久槽 saved_&lt;房间id&gt;。
-        /// </summary>
-        private void WatchRoomSlot()
-        {
-            if (string.IsNullOrEmpty(_roomId) || _downloadedRoom != _roomId)
-            {
-                return;
-            }
-
-            _roomSlotCheckTimer += Time.unscaledDeltaTime;
-            if (_roomSlotCheckTimer < 2f)
-            {
-                return;
-            }
-            _roomSlotCheckTimer = 0f;
-
-            long fp = SaveFiles.Fingerprint("bzm_" + _roomId);
-            if (fp == 0)
-            {
-                return;
-            }
-
-            if (_roomSlotFingerprint == 0)
-            {
-                _roomSlotFingerprint = fp;   // 第一次：只记基线
-                return;
-            }
-
-            if (fp == _roomSlotFingerprint)
-            {
-                return;
-            }
-
-            _roomSlotFingerprint = fp;
-
-            string slot = SaveFiles.SaveCopy(_roomId);
-            if (slot != null)
-            {
-                _hint.text = Loc.T("检测到保存 → 已同步到本地存档：「", "Save detected → synced to local save: “") + slot + "」";
-                Toast(Loc.T("已保存到本地存档：", "Saved to local save: ") + slot);
-                Plugin.Log.LogInfo("BZM: 游戏内保存 → 自动同步到 " + slot);
-            }
         }
     }
 }

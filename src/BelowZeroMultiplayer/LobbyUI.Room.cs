@@ -35,7 +35,6 @@ namespace BelowZeroMultiplayer
         private Text _roomInfoText;
         private Text _roomIdText;
         private string _pendingUploadSlot;
-        private Button _saveLocalBtn;
         private Button _dissolveBtn;
         private Text _vitalsToggleText;
         private Text _roomMembersText;
@@ -208,11 +207,6 @@ namespace BelowZeroMultiplayer
 
             _dissolveBtn = MakeButton(_roomPage.transform, Loc.T("解散房间", "Dissolve room"), new Vector2(-200f, -270f), new Vector2(160f, 44f),
                 () => { if (Sender != null) Sender("ROOM_DISSOLVE", new string[0]); }, BtnKind.Danger);
-
-            // 只有"加入别人房间"的人才有这份临时存档，才需要这个按钮
-            _saveLocalBtn = MakeButton(_roomPage.transform, Loc.T("保存到本地", "Save locally"), new Vector2(-20f, -270f),
-                new Vector2(170f, 44f), DoSaveLocal);
-            _saveLocalBtn.gameObject.SetActive(false);
 
             // 队友头顶状态显示 开关（Ctrl+R 房间页里）
             Button vb = MakeButton(_roomPage.transform, "", new Vector2(180f, -270f), new Vector2(210f, 44f),
@@ -525,11 +519,6 @@ namespace BelowZeroMultiplayer
             {
                 _dissolveBtn.gameObject.SetActive(MyId == _roomHostId);   // 只有房主能解散
             }
-            if (_saveLocalBtn != null)
-            {
-                // 只有"从别人那儿下载来的"存档才需要另存
-                _saveLocalBtn.gameObject.SetActive(_downloadedRoom == _roomId);
-            }
             _title.text = Loc.T("房间 · ", "Room · ") + _roomId;
 
             // 成员列表
@@ -622,26 +611,6 @@ namespace BelowZeroMultiplayer
                 sb.Append(_chatLines[i]).Append('\n');
             }
             _chatText.text = sb.ToString();
-        }
-
-        /// <summary>把房间的临时存档另存一份到自己本地（永久）。</summary>
-        private void DoSaveLocal()
-        {
-            if (string.IsNullOrEmpty(_roomId))
-            {
-                return;
-            }
-
-            string slot = SaveFiles.SaveCopy(_roomId);
-            if (slot == null)
-            {
-                _hint.text = Loc.T("保存失败（临时存档读不出来）", "Save failed (can't read temp save)");
-                return;
-            }
-
-            _hint.text = Loc.T("已另存到本地存档：「", "Saved to local save: “") + slot + Loc.T("」—— 主菜单里能看到它", "” — you can see it in the main menu");
-            Toast(Loc.T("已保存为本地存档：", "Saved as local save: ") + slot);
-            Plugin.Log.LogInfo("BZM: 临时存档另存为 " + slot);
         }
 
         // ================= 房主：保存后重传 =================
