@@ -67,3 +67,4 @@
 - 2026-12-25 · 生产停机可靠性：
   - 新增 Server.Shutdown + SIGTERM/SIGINT；阻断 dispatch→冻结 ACTIVE→checkpoint→manifest
   - 新增 P-78、R-39、D-34；Go race/vet + Linux cross-build
+  - 已部署最终版 `6d56d1f1…9192c`；systemd restart 实测“开始优雅停机 / 已安全停止”
