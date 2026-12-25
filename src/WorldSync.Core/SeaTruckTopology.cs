@@ -525,6 +525,12 @@ namespace BelowZeroMultiplayer.WorldSync.Core
             }
             encoded = Convert.ToBase64String(raw).TrimEnd('=')
                 .Replace('+', '-').Replace('/', '_');
+            if (encoded.Length > MaxEncodedBytes)
+            {
+                encoded = "";
+                error = "encoded topology payload is too large";
+                return false;
+            }
             return true;
         }
 
