@@ -102,6 +102,10 @@ cd server-go
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build \
   -o /tmp/bzm-server-linux ./cmd/bzm-server
 sha256sum /tmp/bzm-server-linux
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build \
+  -o /tmp/bzm-server-windows-amd64.exe ./cmd/bzm-server
+file /tmp/bzm-server-windows-amd64.exe
+sha256sum /tmp/bzm-server-windows-amd64.exe
 ```
 
 服务器 `8.148.11.139` 的生产参数是 `-port 7888 -world-root /srv/bzm/worlds`。替换前备份 `/opt/bzm/bzm-server`、systemd unit 和 world-root；先 `systemctl stop bzm-server` 再替换，随后启动并检查：

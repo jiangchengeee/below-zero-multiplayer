@@ -1,0 +1,21 @@
+{
+  "recorded_at": "2026-12-25T19:31:21Z",
+  "ok": true,
+  "source_commit": "7d9dcc7f7377416c8d2ef8995149f94ef1eea9e5",
+  "target": {
+    "goos": "windows",
+    "goarch": "amd64",
+    "cgo_enabled": false
+  },
+  "artifact": {
+    "file": "bzm-server-windows-amd64.exe",
+    "format": "PE32+ executable (console) x86-64, for MS Windows",
+    "bytes": 9956864,
+    "sha256": "1b555df9a40237b64ee45cfaf4c145bad943af16f76700da2a5be965b1782719"
+  },
+  "checks": [
+    "go test -race ./... and go vet ./... passed",
+    "cross-build completed from the recorded source commit",
+    "file identified a PE32+ x86-64 Windows executable"
+  ]
+}
