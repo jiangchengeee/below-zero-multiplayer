@@ -187,3 +187,13 @@
 | P-84 | 容器/电池共享“全 kind”上报互相清零 → 每适配器唯一 kind | ✅ 已修 |
 | R-41 | 空间兴趣显式激活集合为权威；cell 仅旧客户端兜底 | ✅ |
 | D-36 | 恢复前+每 5 秒 `ENTITY_LOADED`，重激活立即补 materialized 状态 | ✅ |
+| P-85 | 逐条 WORLD_SET/动态字段 fsync → 700+ revision → WORLD_BATCH + dirty batch | ✅ 已修 |
+| P-86 | 测试 server 非独立 PGID，killpg 未杀旧进程导致假重启 | ✅ 已修 |
+| P-87 | base-save 资源首次移除无 tombstone 会复活；Breakable 掉落未持久 | ✅ 已修 |
+| P-88 | 不同角色继承同 base save 个人 UID → identity 稳定重键 | ✅ 已修 |
+| R-42 | BASE cell 级合并、lease/tombstone；GHOST 固定身份+max 进度 | ✅ |
+| R-43 | durable 字段 lease/字段 merge；连续值合并，进展 batch，不逐条 fsync | ✅ |
+| R-44 | personal state identity-scoped；物品 UUID 重键；等 worlditem lease 后快照 | ✅ |
+| D-37 | BASE=meta+stable cell；旧整 protobuf 仅兼容 | ✅ |
+| D-38 | fire/creature/baseruntime/vehicle/worlditem 统一 durable field 层 | ✅ |
+| D-39 | private Inventory/Equipment/QuickSlots/vitals 按 identity 持久 | ✅ |

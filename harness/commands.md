@@ -38,10 +38,9 @@ ssh root@8.148.11.139 "systemctl start bzm-server && systemctl is-active bzm-ser
 # 日志: ssh root@8.148.11.139 "journalctl -u bzm-server -n 20 --no-pager"
 ```
 
-2026-12-25 12:16 已部署空间激活集合版：systemd `ExecStart=/opt/bzm/bzm-server -port 7888 -world-root /srv/bzm/worlds`，
-备份保留 `20261224-233458`、`20261225-000851`、`20261225-111525`、`20261225-033621-identity`、presence 前
-`20261225-041650-entity-presence`，服务端 SHA-256
-`60a92a8835ae2d447f2516fb47771a47d02b5b6c8966ab83de6120bbc396136a`。
+2026-12-25 13:01 已部署 P0 durable 版：systemd `ExecStart=/opt/bzm/bzm-server -port 7888 -world-root /srv/bzm/worlds`，
+备份保留此前各 stamp 与 P0 前 `20261225-050136-p0-durable`，服务端 SHA-256
+`1e6e3b1053c6128483ad56c8960e4c94c325f2a3af013ed455485d97b7dff0ca`。
 以后发布仍须先备份二进制、unit 和 world-root；客户端/服务端协议要配套升级。
 
 ## 客户端 DLL
@@ -51,9 +50,18 @@ cp src/BelowZeroMultiplayer/bin/Release/BelowZeroMultiplayer.dll \
    "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero/BepInEx/plugins/"
 ```
 
-当前已复制空间 presence 版 DLL，SHA-256 `475573dc8c50c8df345a204687b224846ca5d10ebcc6d1e791be5208e8d08776`。
+当前已复制 P0 durable 版 DLL，SHA-256 `cf6443ba611aee4b6e4c13e3a6306207acc9b463827b11ef7be0026ad7664c66`。
 默认匿名档案是 `BepInEx/config/bzm-identity.json`；同一台机器无 Steam 多开时使用
 `BZM_PROFILE=player2 ./run_bepinex.sh ...`，对应 `bzm-identity-player2.json`。
+
+P0 验收优先运行真实场景：
+```bash
+python3 tools/run_container_e2e.py --scenario persistent-world --timeout 900
+python3 tools/run_container_e2e.py --scenario persistent-newgame --timeout 900
+python3 tools/run_container_e2e.py --scenario persistent-handoff --timeout 900
+python3 tools/run_container_e2e.py --scenario persistent-conflict --timeout 900
+```
+测试脚本会给 Go server 独立 session，并在重启前等待端口真正关闭；不要退回旧 `killpg(pid)` 假定。
 
 ## 启动两个实例（窗口模式 960x600）
 ```bash

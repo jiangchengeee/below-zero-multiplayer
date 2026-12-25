@@ -84,3 +84,10 @@
   - 修复双适配器“全 kind”上报互相清零导致的真实搬运分叉；新增 P-83/P-84、R-41、D-36
   - 真实 `persistent-world` 三端 33 基础/30 active 容器 + 6/5 电池通过；协议 E2E revision 14，Go race/vet、Core 27 通过
   - 云端发布 `60a92a88…136a`，备份 `20261225-041650-entity-presence`；本机 DLL `475573dc…8776`
+- 2026-12-25 · commit `b9497fc`：P0 实体级持久同步
+  - `BASE_DELTA`：world-grid cell 实体合并/tombstone/full restore；GHOST 固定身份、max 进度和 finished tombstone
+  - `ENTITY_FIELDS/REMOVE`：fire/creature/baseruntime/vehicle/worlditem durable 字段、lease、baseline、restore
+  - personal state：Inventory/Equipment/QuickSlots/vitals 按 identity 私有保存；首次按 identity 重键 UUID，世界物品 tombstone 先于库存快照
+  - 性能：`WORLD_BATCH` 单 revision 保存约700条 progress；动态 dirty batch 2秒 flush；真实 revision 从 714/2117 降到约129
+  - 测试：修复 server 独立 PGID/端口关闭；真实 persistent-world/newgame/handoff/conflict、协议 revision 19、Go race/vet、Core 30 全通过
+  - 云端发布 `1e6e3b10…f0ca`，备份 `20261225-050136-p0-durable`；本机 DLL `cf6443ba…4c66`

@@ -146,3 +146,17 @@ Steam 玩家优先用 SteamID；无名玩家用 CSPRNG 生成 `anon:<32 lowercas
 Unity 的 `EntityCell` 是多级流式 cell，实际活跃对象可距玩家约 779m；不能用固定 64m/3×3×3 猜加载状态（P-83）。
 客户端恢复前和每 5 秒按 `container|energy|base|ghost` 分别发送完整 `ENTITY_LOADED` 集合；每个适配器只能替换自己的 kind，禁止携带其他 kind 的空集合（P-84）。
 对象重新激活时，服务端立即补当前 materialized 状态；显式集合存在后，缺席对象不再因距离近而被推送。旧客户端未上报该 kind 时才回退 `ENTITY_CELLS`/邻域。
+
+**R-42 持久基地按稳定 world-grid cell 合并，禁止新客户端再发整 Base last-write-wins。**
+新持久客户端走 `BASE_DELTA`：grid = 本地 cell + 当前 `cellOffset`，服务端按 base metadata + per-cell entity 原子落盘；旧 `BASE` 只保留给旧客户端兼容。
+任何 cell 变化都必须在 `base:<key>` lease 下提交；删除写 `Present=false` tombstone，重放/旧快照不能把 tombstone 复活。
+GHOST 的 TechType/坐标/旋转/targetBase 是不可变身份，进度只允许单调最大；完成/拆除只能走 tombstone。
+
+**R-43 durable 动态字段只在 lease 内按字段合并；高频连续值必须合并，不能逐消息 fsync。**
+fire/creature/baseruntime/vehicle/worlditem 走 `ENTITY_FIELDS/REMOVE`；死亡、熄灭、拾取/拆除、掉落实例立即提交。
+存活 creature/fire/baseruntime 的连续 health/power 与未驾驶 vehicle 的位姿进入 2 秒 dirty batch；关闭/交接必须强制 flush（P-85）。
+主机全局 time/progress 表按 `WORLD_BATCH` 批量提交并分批广播，禁止把几百条 encyclopedia 再拆成几百个持久 revision。
+
+**R-44 私人库存/装备/快捷栏/生存状态只能按 identity 存取，不能广播或混入共享容器。**
+首次没有服务器私人状态时，按 `identity + 原物品 UID` 稳定重键个人物品，再发布 baseline，避免两个玩家从同一 base save 得到相同 UID 的复制装备（P-88）。
+私人状态更新要等 worlditem lease 队列清空，确保“世界物品 tombstone/掉落实例”先于个人库存快照；重连只恢复同一 identity（P-87）。

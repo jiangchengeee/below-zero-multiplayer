@@ -482,3 +482,41 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: API 改为 `ReportLoadedEntities(kind, positions)`，每个适配器只拥有并替换一个 kind；空集合仍可表示该 kind 当前无激活对象，但不会触碰另一类。服务端保留变化日志用于发现集合抖动（commit `8019f06`）。
 - **依据**: `Plugin.Storage.cs:ReportLoadedEntities`；`ContainerReplication/EnergyReplication.ReportEntityCells`。
 - **验证**: 修复后服务端日志每种 kind 只出现稳定 30/5，不再翻转；真实 `persistent-world` 三阶段 host/guest/reopen 通过，两个搬运容器内容一致。
+
+**P-85 全局进度逐条 WORLD_SET + 动态实体逐消息写盘，一次进入世界产生 700+ revision** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 持久 World 写入路径 / 性能
+- **症状**: 真实 `persistent-world` 两分钟内 manifest revision 达 2117；checkpoint 里 661 条 `world.set` 每项 revision 都不同，约 50 个 creature 每秒 health 变化也各写一次 fsync。
+- **原因**: `ReplicatedMapSyncCore` 把 encyclopedia 等进度基线每条发成独立 `WORLD_SET`；durable entity 初版每次字段变化直接 `Store.Apply`。单条 fsync 在几十实体×每秒下形成写放大。
+- **修法**: progress/time 基线改 `WORLD_BATCH`（最多 256 条/包，服务端一个 worlddelta action 原子写，再逐条广播）；creature/fire/baseruntime/vehicle 的连续字段进入 2 秒 dirty 集合，以单 action 批量 flush；死亡/熄灭/拾取/掉落/私人状态仍立即落盘（commit `b9497fc`）。
+- **依据**: `ReplicatedMapSyncCore.SendBatch`；`server/world_batch.go`；`durable_entity.go:applyDurableEntity/flushDirtyDurableLocked`。
+- **验证**: 同一真实场景 revision 从 714/2117 降至约 129；700 条 progress 只占 1 个 action；`TestWorldBatchPersistsInOneRevision...`、`TestDurableVolatileFieldsCoalesceButFlushOnClose` 通过。
+
+**P-86 测试服务器不是独立进程组，`killpg` 没杀到旧服务，restart E2E 出现假重启/端口占用** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 真实三进程 E2E 编排
+- **症状**: `server-restart.log` 出现 `bind: address already in use`，reopen 实际仍连旧进程；manifest 仍有 2117 revision。停止 Python 时 `process.wait` 又超时。
+- **原因**: `run_container_e2e.py` 启动 Go server 时未设 `start_new_session=True`，server PID 不是自己的 PGID，`os.killpg(pid)` 返回 ESRCH 被忽略；后续 `wait_port` 只验证“有东西可连”，没有验证新进程存活。
+- **修法**: 所有 test server 都独立 session；stop 在 killpg 失败时回退 terminate/kill 并 wait；重启前等端口真正关闭，启动后检查 `process.poll()`；身份 E2E server 同样修复。
+- **依据**: `tools/run_container_e2e.py:stop_process/wait_port_closed`；`tools/run_identity_e2e.py`。
+- **验证**: 最新 `persistent-world` 的 `server-restart.log` 明确监听新端口，旧/新服务都记录“收到 terminated / 已安全停止”，reopen 通过。
+
+**P-87 base-save 里的世界物品没有 materialized entity，首次拾取若直接 no-op 会跨重启复活** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: worlditem tombstone / 资源采集
+- **症状/风险**: 原资源来自 base save，`durableEntities` 中没有 `worlditem:<uid>`；旧 remove 逻辑在 current 不存在时返回“无变化”，所以拾取/打碎后不会留 tombstone，重进世界会从 base save 重新出现。
+- **修法**: 首次 remove 也写 `Present=false` tombstone；tombstone 不可被延迟 drop/nearby loot 扫描复活。`Inventory.Pickup`、海虾号拾取、`BreakableResource.BreakIntoResources` 都把来源 UID 放入 worlditem lease 队列；打碎资源后延迟扫描附近新 Pickupable 并发布 `kind=resource`（commit `b9497fc`）。
+- **依据**: `durable_entity.go:mergeDurableEntity`；`Plugin.WorldItems.cs`；`BreakableResourcePatch.cs`。
+- **验证**: `TestRemovingBaseSaveWorldItemCreatesDurableTombstone`、`TestDurableBaselineNeverOverwritesAuthorityOrResurrectsTombstone`；真实 checkpoint 出现 `entity.worlditem`。
+
+**P-88 不同玩家从同一 base save 继承相同个人物品 UID，造成跨角色复制装备** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 私人库存 baseline
+- **症状**: host 和 guest 首次私人快照都含同一批 UID/装备，虽然各存 `playerstate:<identity>`，但物品身份在角色间重复；以后掉到共享世界时无法区分来源。
+- **修法**: 仅首次无服务器私人状态时，对 Inventory/Equipment 每个 Pickupable 计算 `UUID = SHA256(identity + '\0' + oldUid)` 的前 16 字节并覆盖 `UniqueIdentifier.Id`；快捷栏继续绑定同一对象，随后发布 baseline。已有私人状态重连时直接恢复，不再次重键（commit `b9497fc`）。
+- **依据**: `UnityPlayerStateWorld.RekeyPersonalItems`；`PlayerStateReplication.OnWorldRestoreComplete`。
+- **验证**: 真实 `persistent-world` 报告 host/guest 个人 INV+EQUIP+QUICK 行交集为 0；guest 与 reopen 的库存、6 个装备槽和 5 个快捷栏逐行完全一致。

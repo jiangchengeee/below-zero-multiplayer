@@ -172,3 +172,18 @@ ANIM 节流也 0.033s。
 背景：真实成熟存档证明 Unity 会把 500–779m 外的基地/时间胶囊相关对象保持 active；固定 64m 几何同时会漏掉远处激活对象、又可能投递近处 inactive 对象。BZ 自身使用多级 EntityCell，单一距离阈值无法表达真实加载状态。
 决定：客户端按 `container/energy/base/ghost` 上报完整 `ENTITY_LOADED`。恢复前先报一次，运行中每 5 秒刷新；每个 kind 由唯一适配器拥有，全量替换。服务端对已上报 kind 以集合为权威：不在集合中不投递，重新加入立即补 materialized 状态；未上报 kind 才继续使用 `ENTITY_CELLS` + 64m/邻域兜底。`ENTITY_CELLS` 继续周期性提供精确位置，用于移动载具/旧客户端/空间兜底。
 后果：远距离激活对象与 inactive 对象不再被错误裁剪，也不需要把几何半径粗略扩大到 800m；代价是每玩家每 5 秒扫描一次已加载对象并发送一条 presence/坐标元数据，当前成熟存档约 30 个容器 + 5 个电池。集合上限 512/kind；超过时客户端拒绝发送并记录告警，后续若真实存档超过上限需要改成分块 generation 协议。
+
+**D-37 BASE/GHOST 持久化的最小正确单位**
+背景：整 Base protobuf last-write-wins 会出现两个玩家修改不同模块，后到完整快照覆盖先到变化；BZ 的 `Base` 实际持久字段是 `cells/faces/links/masks/isGlass/unpowered` 网格和 shape/offset/anchor/placement。
+决定：world-grid 坐标取 `local cell + cellOffset`，保持基地扩容重排后身份稳定；meta 写 `basemeta:<key>`，每 cell 写 `basecell:<key>:x,y,z`，一个 `BASE_DELTA` 的所有变化在单 action 落盘。完整恢复携带全部 materialized cells 并清空本地旧网格，再按 cell 应用/Rebuild。旧 `BASE` 仅兼容旧客户端。GHOST 固定 key/TechType/位置/旋转/targetBase，进度取 max，完成/拆除写 tombstone。
+后果：不同 cell 可被多人顺序合并，删除只影响对应 tombstone；旧客户端的整对象协议仍存在但不能与新协议混用写同一 World。Base 派生数组由游戏 `RebuildGeometry` 重建；真实 checkpoint 已验证 2 个基地共 69 个 cell 实体。
+
+**D-38 动态世界对象统一进入 durable entity 字段表**
+背景：火、生物、基地运行、载具和掉落物如果继续各做一套协议/持久 map，会重复 interest、lease、restore、tombstone 和冲突代码。
+决定：统一 `ENTITY_FIELDS/REMOVE` + `WORLD_RESTORE_ENTITY`；kind-specific 字段 schema 在服务端校验，实体级 lease 串行写，恢复按 kind 的 loaded presence。server 只广播真正变化的字段。死亡/熄灭/拆拾取立即提交；存活 creature/fire/base 运行连续值和未驾驶 vehicle pose 走 2 秒 dirty batch，正常关闭/交接 flush。世界进度/time 仍走 `WORLD_BATCH`，但不与实体状态混用。
+后果：新增动态对象只需实现 Unity capture/apply + 服务端字段 schema；不再改恢复主循环。连续字段在 kill -9 下最多损失约 2 秒尾差，与电池尾差语义一致；`ENTITY_BASELINE` 只填服务端缺失字段，不覆盖已有权威值。
+
+**D-39 私人状态属于 identity，不属于空间世界**
+背景：游戏是单机存档，同一 base save 携带一套玩家 Inventory/Equipment。多人直接加载会让角色拥有相同 UID 的“个人物品”，而 shared container 又不能承载私人背包。
+决定：每 World 以 `playerstate:<identity>` 保存个人 Inventory/Equipment/QuickSlots/Health/Food/Water/Heat，只在本 identity 的 WORLD_RESTORE 中下发，不进入广播/space interest。首次无此 identity 状态时按 `identity + oldUid` 派生 UUID 重键本人物品后发 baseline；后续重连按服务器状态恢复。Personal source updates wait for all worlditem lease queue empty，确保“先世界 tombstone/drop，后个人快照”。
+后果：同一角色重连库存/6 个装备槽/5 个快捷栏保持一致，不同角色不再共享 item UID；氧量、床/复活点仍是实时/本地状态，不在这一版私人快照内。共享容器中的物品仍走共享容器 UID/lease，不因离开持有 playerstate 而消失。
