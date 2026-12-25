@@ -105,5 +105,5 @@
 - 2026-12-25 · commit `3c63364`：World 成员角色、只读与踢出
   - manifest 持久 creator/admin/readonly/blocked；管理员只能管理普通/只读成员，owner 才能任免管理员/解封
   - 只读统一拒绝 lease/容器/实体 baseline/私人状态；活动协调者不可降级/踢出，handoff 跳过只读
-  - World UI 新增成员页、在线状态、角色操作和解封；踢出立即撤 lease 并阻止重新加入
+  - World UI 在 commit `16f0027` 新增成员页、在线状态、角色操作和解封；踢出立即撤 lease 并阻止重新加入
   - 真实进程 E2E + Go race/vet + Core30 + Release build 通过；新增 D-42
