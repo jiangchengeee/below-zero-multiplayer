@@ -165,3 +165,7 @@
   - World/durable/player_state 新写显式版本 1；未知字段、尾随 JSON、未来版本与非法字段 fail closed
   - World prepare 改按 `entity.*` wrapper 全量加载，修复新领域重启遗漏；player fingerprint 重算校验
   - 104 个 Go race 测试、真实 Go 重启 revision 22、Release 0 警告；新增 R-56/P-106/P-107/D-56
+- 2026-12-25 · commit `708ff97`：写权限退出清理顺序（PTC-10）
+  - `worldlease` 也绑定 identity+playerID，普通清理按 World/连接，管理员撤销按 identity scope
+  - 断开/踢出/只读/交接/关世界/停机统一先撤销 simulation 再清资源与 SeaTruck topology lease
+  - 110 个 Go race 测试、7 个生命周期场景；真实 TCP E2E 0.647 秒通过只读/踢出/交接/关世界/SIGTERM/重启；新增 R-57/P-108/P-109/D-57
