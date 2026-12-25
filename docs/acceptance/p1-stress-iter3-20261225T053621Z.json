@@ -1,0 +1,103 @@
+{
+  "scenario": "p1-four-player-fault-stress",
+  "timestamp_utc": "2026-12-25T05:36:21.040500+00:00",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "commit": "a672dbb1c8e3ffbbb65625c2512adbfb8283d363",
+  "ok": false,
+  "errors": [
+    "member3: 电池槽 54003be8-b0a2-4928-968a-d57b5af19828|0 状态不一致",
+    "member3: 电池槽 99a0603d-5368-4d0c-920b-4ef8f2007097|0 状态不一致"
+  ],
+  "elapsed_seconds": 436.6,
+  "timings_seconds": {
+    "host_ready": 52.39,
+    "guest_ready": 112.16,
+    "four_ready": 340.85,
+    "phase1_complete": 367.18,
+    "member3_reconnected": 369.53,
+    "handoff": 369.95,
+    "server_sigkill": 373.4,
+    "reopen_complete": 436.47
+  },
+  "checks": {
+    "four_clients_online": true,
+    "handoff_seen": true,
+    "server_sigkill_recovered": true,
+    "private_inventory_reused": true,
+    "zero_personal_uid_overlap_host_guest": true
+  },
+  "event_counts": {
+    "connections": 13,
+    "logins": 5,
+    "handoffs": 1,
+    "lease_denials": 2,
+    "state_failures": 0,
+    "server_errors": 2,
+    "graceful_stop_lines": 0
+  },
+  "metrics": {
+    "samples": 713,
+    "duration_seconds": 371.05,
+    "rss_mb_avg": 16.15,
+    "rss_mb_max": 47.75,
+    "cpu_percent_avg": 1.65,
+    "cpu_percent_max": 8.3,
+    "revision_max": 437,
+    "checkpoint_max": 428,
+    "world_bytes_max": 10479782,
+    "journal_bytes_max": 565134,
+    "checkpoint_bytes_max": 425930
+  },
+  "reopen_battery_charge_drift": {
+    "37684bdf-58b1-4362-afdb-62593c50977a|0": 2.1e-05,
+    "4b21582c-ecfc-49f7-bd94-cacf07e78edb|0": 0.0,
+    "4b21582c-ecfc-49f7-bd94-cacf07e78edb|1": 0.0,
+    "54003be8-b0a2-4928-968a-d57b5af19828|0": 0.0197,
+    "99a0603d-5368-4d0c-920b-4ef8f2007097|0": 0.2303,
+    "cba4e9f4-e868-40b8-8146-574f2ec8db5d|0": 0.0
+  },
+  "world_id": "world_d65926cf9dabf896",
+  "phase1_counts": {
+    "host": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 32,
+        "vehicle": 7
+      }
+    },
+    "guest": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 33,
+        "vehicle": 7
+      }
+    },
+    "member2": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 42,
+        "vehicle": 7
+      }
+    },
+    "member3": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 42,
+        "vehicle": 7
+      }
+    }
+  },
+  "run_dir": "/var/folders/9g/8c2c_wk52jx7ck9db9rwz3xw0000gn/T/bzm-p1-stress-q27vd07p"
+}

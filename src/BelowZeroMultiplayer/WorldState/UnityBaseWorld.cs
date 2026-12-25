@@ -250,7 +250,8 @@ namespace BelowZeroMultiplayer.WorldState
                 }
                 b.cells[index] = (Base.CellType)cell.CellType;
                 if (index < b.links.Length) b.links[index] = cell.Link;
-                if (index < b.masks.Length) b.masks[index] = cell.Mask;
+                if (b.masks != null && index < b.masks.Length)
+                    b.masks[index] = cell.Mask;
                 if (index < b.isGlass.Length) b.isGlass[index] = cell.IsGlass;
                 if (index < b.unpowered.Length) b.unpowered[index] = cell.Unpowered;
                 for (int face = 0; face < 6 && faceBase + face < b.faces.Length; face++)

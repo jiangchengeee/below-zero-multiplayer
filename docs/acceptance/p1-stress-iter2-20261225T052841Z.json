@@ -1,0 +1,95 @@
+{
+  "scenario": "p1-four-player-fault-stress",
+  "timestamp_utc": "2026-12-25T05:28:41.656448+00:00",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "commit": "a672dbb1c8e3ffbbb65625c2512adbfb8283d363",
+  "ok": false,
+  "errors": [
+    "reopen: 电池槽 54003be8-b0a2-4928-968a-d57b5af19828|0 状态不一致",
+    "reopen: 电池槽 99a0603d-5368-4d0c-920b-4ef8f2007097|0 状态不一致"
+  ],
+  "elapsed_seconds": 424.01,
+  "timings_seconds": {
+    "host_ready": 52.12,
+    "guest_ready": 110.65,
+    "four_ready": 316.25,
+    "phase1_complete": 354.76,
+    "member3_reconnected": 357.04,
+    "handoff": 357.45,
+    "server_sigkill": 360.77,
+    "reopen_complete": 423.83
+  },
+  "checks": {
+    "four_clients_online": true,
+    "handoff_seen": true,
+    "server_sigkill_recovered": false,
+    "private_inventory_reused": true,
+    "zero_personal_uid_overlap_host_guest": true
+  },
+  "event_counts": {
+    "connections": 13,
+    "logins": 5,
+    "handoffs": 1,
+    "lease_denials": 1,
+    "state_failures": 0,
+    "server_errors": 2,
+    "graceful_stop_lines": 0
+  },
+  "metrics": {
+    "samples": 688,
+    "duration_seconds": 358.389,
+    "rss_mb_avg": 15.39,
+    "rss_mb_max": 47.83,
+    "cpu_percent_avg": 1.68,
+    "cpu_percent_max": 19.0,
+    "revision_max": 408,
+    "checkpoint_max": 401,
+    "world_bytes_max": 10371875,
+    "journal_bytes_max": 471109,
+    "checkpoint_bytes_max": 423940
+  },
+  "world_id": "world_d0128ab4569d384f",
+  "phase1_counts": {
+    "host": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 32,
+        "vehicle": 7
+      }
+    },
+    "guest": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 33,
+        "vehicle": 7
+      }
+    },
+    "member2": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 43,
+        "vehicle": 7
+      }
+    },
+    "member3": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 41,
+        "vehicle": 7
+      }
+    }
+  },
+  "run_dir": "/var/folders/9g/8c2c_wk52jx7ck9db9rwz3xw0000gn/T/bzm-p1-stress-mdkc96ns"
+}

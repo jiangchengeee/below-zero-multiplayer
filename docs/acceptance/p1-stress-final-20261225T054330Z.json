@@ -1,0 +1,134 @@
+{
+  "scenario": "p1-four-player-fault-stress",
+  "timestamp_utc": "2026-12-25T05:43:30.644317+00:00",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "commit": "a672dbb1c8e3ffbbb65625c2512adbfb8283d363",
+  "ok": true,
+  "errors": [],
+  "elapsed_seconds": 419.22,
+  "timings_seconds": {
+    "host_ready": 52.41,
+    "guest_ready": 111.75,
+    "four_ready": 334.49,
+    "phase1_complete": 349.91,
+    "member3_reconnected": 352.19,
+    "handoff": 352.62,
+    "server_sigkill": 356.0,
+    "reopen_complete": 419.09
+  },
+  "checks": {
+    "four_clients_online": true,
+    "handoff_seen": true,
+    "server_sigkill_recovered": true,
+    "private_inventory_reused": true,
+    "zero_personal_uid_overlap_host_guest": true
+  },
+  "event_counts": {
+    "connections": 13,
+    "logins": 5,
+    "handoffs": 1,
+    "lease_denials": 3,
+    "state_failures": 0,
+    "server_errors": 2,
+    "graceful_stop_lines": 0
+  },
+  "metrics": {
+    "samples": 679,
+    "duration_seconds": 353.276,
+    "rss_mb_avg": 17.02,
+    "rss_mb_max": 52.83,
+    "cpu_percent_avg": 1.59,
+    "cpu_percent_max": 8.0,
+    "revision_max": 405,
+    "checkpoint_max": 397,
+    "world_bytes_max": 10593243,
+    "journal_bytes_max": 692239,
+    "checkpoint_bytes_max": 423181
+  },
+  "phase1_battery_charge_drift": {
+    "guest": {
+      "37684bdf-58b1-4362-afdb-62593c50977a|0": -2.1e-05,
+      "4b21582c-ecfc-49f7-bd94-cacf07e78edb|0": 0.0,
+      "4b21582c-ecfc-49f7-bd94-cacf07e78edb|1": 0.0,
+      "54003be8-b0a2-4928-968a-d57b5af19828|0": 0.0,
+      "99a0603d-5368-4d0c-920b-4ef8f2007097|0": 0.0,
+      "cba4e9f4-e868-40b8-8146-574f2ec8db5d|0": 0.0
+    },
+    "member2": {
+      "37684bdf-58b1-4362-afdb-62593c50977a|0": -2.1e-05,
+      "4b21582c-ecfc-49f7-bd94-cacf07e78edb|0": 0.0,
+      "4b21582c-ecfc-49f7-bd94-cacf07e78edb|1": 0.0,
+      "54003be8-b0a2-4928-968a-d57b5af19828|0": 0.0,
+      "99a0603d-5368-4d0c-920b-4ef8f2007097|0": 0.0,
+      "cba4e9f4-e868-40b8-8146-574f2ec8db5d|0": 0.0
+    },
+    "member3": {
+      "37684bdf-58b1-4362-afdb-62593c50977a|0": -2.1e-05,
+      "4b21582c-ecfc-49f7-bd94-cacf07e78edb|0": 0.0,
+      "4b21582c-ecfc-49f7-bd94-cacf07e78edb|1": 0.0,
+      "54003be8-b0a2-4928-968a-d57b5af19828|0": 0.0,
+      "99a0603d-5368-4d0c-920b-4ef8f2007097|0": 0.0,
+      "cba4e9f4-e868-40b8-8146-574f2ec8db5d|0": 0.0
+    }
+  },
+  "reconnect_battery_charge_drift": {
+    "37684bdf-58b1-4362-afdb-62593c50977a|0": 0.0,
+    "4b21582c-ecfc-49f7-bd94-cacf07e78edb|0": 0.0,
+    "4b21582c-ecfc-49f7-bd94-cacf07e78edb|1": 0.0,
+    "54003be8-b0a2-4928-968a-d57b5af19828|0": 0.0,
+    "99a0603d-5368-4d0c-920b-4ef8f2007097|0": 0.0,
+    "cba4e9f4-e868-40b8-8146-574f2ec8db5d|0": 0.0
+  },
+  "reopen_battery_charge_drift": {
+    "37684bdf-58b1-4362-afdb-62593c50977a|0": 2.1e-05,
+    "4b21582c-ecfc-49f7-bd94-cacf07e78edb|0": 0.0,
+    "4b21582c-ecfc-49f7-bd94-cacf07e78edb|1": 0.0,
+    "54003be8-b0a2-4928-968a-d57b5af19828|0": 0.0197,
+    "99a0603d-5368-4d0c-920b-4ef8f2007097|0": 0.125,
+    "cba4e9f4-e868-40b8-8146-574f2ec8db5d|0": 0.0
+  },
+  "world_id": "world_73e969c41f3d3f09",
+  "phase1_counts": {
+    "host": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 32,
+        "vehicle": 7
+      }
+    },
+    "guest": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 31,
+        "vehicle": 7
+      }
+    },
+    "member2": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 43,
+        "vehicle": 7
+      }
+    },
+    "member3": {
+      "containers": 33,
+      "energy": 6,
+      "base_cells": 69,
+      "durable": {
+        "baseruntime": 2,
+        "creature": 49,
+        "vehicle": 7
+      }
+    }
+  },
+  "run_dir": "/var/folders/9g/8c2c_wk52jx7ck9db9rwz3xw0000gn/T/bzm-p1-stress-asg5l3k8"
+}

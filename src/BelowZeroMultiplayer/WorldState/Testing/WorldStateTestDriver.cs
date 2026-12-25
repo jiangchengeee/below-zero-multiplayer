@@ -167,6 +167,8 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 if (_role == "host") Advance(Phase.WorldCreate);
                 else if (_role == "guest") Advance(Phase.WorldJoin);
+                else if (_role == "member2") Advance(Phase.WorldJoin);
+                else if (_role == "member3") Advance(Phase.WorldJoin);
                 else if (_role == "reopen") Advance(Phase.WorldOpen);
                 else Fail("未知 BZM_E2E_ROLE: " + _role);
                 return;
@@ -238,6 +240,17 @@ namespace BelowZeroMultiplayer.WorldState
         private void OnWorldReady()
         {
             WriteAtomic(Path.Combine(_directory, "ready-" + _role + ".txt"), "1");
+            if (_scenario == "persistent-p1")
+            {
+                // Four-player stress compares one common materialized point.
+                // Do not let early loaders finish settle/action reports while
+                // slower peers are still restoring their base save.
+                if (!File.Exists(Path.Combine(_directory, "ready-host.txt"))
+                    || !File.Exists(Path.Combine(_directory, "ready-guest.txt"))
+                    || !File.Exists(Path.Combine(_directory, "ready-member2.txt"))
+                    || !File.Exists(Path.Combine(_directory, "ready-member3.txt")))
+                    return;
+            }
             if (_role != "reopen"
                 && (!File.Exists(Path.Combine(_directory, "ready-host.txt"))
                     || !File.Exists(Path.Combine(_directory, "ready-guest.txt")))) return;
@@ -388,7 +401,8 @@ namespace BelowZeroMultiplayer.WorldState
                 return _scenario == "persistent-world"
                     || _scenario == "persistent-newgame"
                     || _scenario == "persistent-handoff"
-                    || _scenario == "persistent-conflict";
+                    || _scenario == "persistent-conflict"
+                    || _scenario == "persistent-p1";
             }
         }
 
