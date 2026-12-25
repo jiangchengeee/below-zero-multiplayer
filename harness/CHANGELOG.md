@@ -97,3 +97,8 @@
   - 最终 `p1-stress-final-20261225T054330Z.json`：0 error；RSS avg17.02/peak52.83MiB，CPU avg1.59/peak8%，rev405/cp397，world10.10MiB，journal0.66MiB，checkpoint0.40MiB
   - 保留 iter1..3 真实失败数据；新增 P-89/P-90、R-45、D-40
   - 本机 DLL 更新为 `e6d43ae5…16fe`（包含四端 Base.masks 修复与 P1 barrier）
+- 2026-12-25 · commit `47b6bb2`：P1 多 World 机器人长跑与磁盘/网络故障
+  - 4 World × 4 机器人保持单 World 4 人上限；第 5 人加入 4/4 拒绝；180 秒真实运行 6144 次 mutation、74 次同 identity restore
+  - 真实注入 153 丢行 / 4190 重复 / 549 对乱序 / 59340 延迟 / 76 断线；峰值 6399 revision、Go RSS 16.52MiB、CPU 12.5%，0 write failure/panic
+  - `worlddelta` 增加文件系统边界及 journal ENOSPC/EIO、checkpoint ENOSPC/rename 故障测试；handler 写失败不广播
+  - 修复测试代理控制行越序和无界持有、机器人 lease key 前缀；新增 P-91/P-92、D-41

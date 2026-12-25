@@ -192,3 +192,8 @@ ANIM 节流也 0.033s。
 背景：真实 4 个 Unity 同机并发加载 9.5MB base 约需5.5分钟，主要消耗在本机 Unity/streaming；同期 Go RSS 仅17–53MiB、CPU 1.6–8%，服务端远未饱和。继续增加 Unity 会先压垮测试机，测不到服务器容量。
 决定：4 个真实 Unity 作为 adapter/Session/故障验收上限；8–16 在线容量和长时间压力用真实 KCP/TCP 协议机器人扩展，真实 Unity 保留4个。所有 P1 结果写 JSON，保留失败迭代。当前不扩大2秒 dirty 窗口，因为 journal 峰值约0.69MiB、checkpoint约0.42MiB，不值得用更大 kill-9 尾差换微小写盘收益。
 后果：四玩家真实压测已证明容量、重连、handoff 和 SIGKILL/reopen；下一步瓶颈是网络/磁盘故障注入与机器人规模，不是增加本机游戏窗口。
+
+**D-41 worlddelta 在持久化包内部保留文件系统边界，故障注入不进入 handler**
+背景：journal/checkpoint 的磁盘失败语义集中在 Append、fsync、原子 rename 和回退；若在 server handler 或测试里逐个加故障分支，会复制同一套状态规则并污染生产路径。
+决定：`worlddelta.Store` 持有小型 `fileSystem/deltaFile` 适配器；生产固定使用 `osFileSystem`，包内测试可注入 ENOSPC/EIO/EACCES。提交语义仍是“journal fsync 成功才算 committed”；checkpoint 写/rename 失败只作为独立 checkpoint error，不撤销已提交 mutation。
+后果：磁盘故障可确定复现，新增测试无需改 server；文件操作仍只存在于 `worlddelta` 持久化边界。协议机器人只验证状态机与规模，磁盘注入位于更靠近真实写入点的包内测试。

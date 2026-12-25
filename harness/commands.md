@@ -70,6 +70,16 @@ ls -lt docs/acceptance/p1-stress-*.json
 ```
 脚本真实运行 host/guest/member2/member3，覆盖 member3 同 identity 重连、host 协调者交接、Go SIGKILL、reopen；停止后自动恢复插件。真实数据必须提交到 `docs/acceptance/`。
 
+P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
+```bash
+python3 tools/run_p1_bot_stress.py \
+  --worlds 4 --bots-per-world 4 --duration 180 \
+  --mutation-interval 0.4 --position-interval 0.2 \
+  --record-dir docs/acceptance
+cd server && python3 -m unittest -v test_fault_proxy.py
+```
+每个 World 仍最多 4 个成员；故障代理只在客户端加入/恢复完成后 arm，不得放宽成员上限或把测试代理代码放进生产插件。
+
 ## 启动两个实例（窗口模式 960x600）
 ```bash
 cd "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero"

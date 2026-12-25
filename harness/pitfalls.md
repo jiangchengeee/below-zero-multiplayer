@@ -539,3 +539,23 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **原因**: 旧 driver 只等 ready-host/guest；真实 charge/运行状态随时间变化，跨分钟报告不能直接 equality。
 - **修法**: `persistent-p1` 等四端 ready 后才统一 settle/action；容器/base 精确比较，电池比较拓扑并记录 charge drift。最终记录保留失败迭代和最终通过数据（commit `28779d3`）。
 - **验证**: `docs/acceptance/p1-stress-final-20261225T054330Z.json` 为 0 error；phase1 drift 最大 `0.000021`，reopen 两个充电槽 drift `+0.0197/+0.125`，其余 0。
+
+**P-91 行级故障代理把 `LEASE_RELEASE` 越过被延迟的 `CONT_MOVE`，或把孤立 mutation 挂到租约超时** — ✅ 测试代理修正
+
+- 日期: 2026-12-25
+- 模块: P1 网络故障注入
+- **症状**: 并发机器人首轮全部收到 `lease container:...: player does not own` 或等待 `CONT_MOVE` 超时并重连；直接单连接却正常。后来乱序统计为 0，或只在连接结束时才放行被持有行。
+- **原因**: 重排缓冲只在下一个“命中过滤类型且计数整除”的行到来时刷新；`LEASE_RELEASE` 等未命中控制行会直接越过 pending。之后又改成命中后立即持有、只等下一条匹配行，但孤立 `CONT_MOVE` 后面没有匹配行，最终在 8 秒后由客户端释放租约才触发 flush。
+- **修法**: 命中计划外的控制行必须先 flush pending 再按原流顺序发送；重排等待改成基于 `select` 的有界时间（正式场景 0.35 秒），无后继匹配行时按时放行。新增“控制行必须排在被持有行之后”的回归单测（commit `47b6bb2`）。
+- **依据**: `server/fault_proxy.py:_LinePump._forward/run`；`server/test_fault_proxy.py:test_nonmatching_control_line_flushes_held_matching_line`。
+- **验证**: 正式 180 秒运行真实注入 549 对乱序、153 次丢行且 0 state write failure；重连后的物化容器全部一致。
+
+**P-92 机器人申请短 lease 名，mutation 却按 `container:` scope 鉴权，导致并发长跑全部假拒绝** — ✅ 测试工具修正
+
+- 日期: 2026-12-25
+- 模块: P1 协议机器人
+- **症状**: 4/16 机器人并发首轮 mutation 都记录 `lease container:bot-N-b: player does not own`，manifest revision 一直是 0；早先同步单客户端脚本使用正确的 `container:source` 所以可正常移动。
+- **原因**: `BotRuntime` 申请和释放 `bot-N-a/b`，但服务端容器 reducer 的权威 lease key 是 `container:<uid>`；握手本身没有报错，日志又缺少 actor，表面上像并发释放。
+- **修法**: 机器人统一申请/释放 `container:<uid>`；容器写失败日志补 actor。验收同时比较重启后的真实容器，不能只看“代理前后端行数”（commit `47b6bb2`）。
+- **依据**: `tools/run_p1_bot_stress.py:BotRuntime._mutate`；`server-go/internal/server/server.go` 容器失败日志。
+- **验证**: 同版本短跑和 180 秒正式长跑均确认 6,144 次 mutation，4 个 World 重启后 16 个物品各只存在一个副本。

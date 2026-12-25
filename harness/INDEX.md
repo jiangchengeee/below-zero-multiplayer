@@ -201,3 +201,6 @@
 | P-90 | 异步四端 report/电池充电误判分叉 → 统一 barrier + charge drift | ✅ 判定修正 |
 | R-45 | 四玩家统一 barrier；拓扑比较；必须覆盖重连/handoff/SIGKILL/指标 | ✅ |
 | D-40 | 4 真实 Unity 为上限，8–16 容量用协议机器人；当前不扩大2秒窗口 | ✅ |
+| P-91 | 行级代理控制行越过延迟 mutation / 乱序无限持有 → 顺序 flush + 有界等待 | ✅ 已修 |
+| P-92 | 机器人 lease key 缺 `container:` 前缀造成并发假拒绝 | ✅ 已修 |
+| D-41 | worlddelta 文件系统边界；ENOSPC/EIO/EACCES 注入不污染 handler | ✅ |
