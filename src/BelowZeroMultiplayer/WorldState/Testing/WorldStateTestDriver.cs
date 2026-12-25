@@ -734,7 +734,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-conflict"
                     || _scenario == "persistent-p1"
                     || _scenario == "persistent-spatial"
-                    || _scenario == "persistent-playerstate";
+                    || _scenario == "persistent-playerstate"
+                    || _scenario == "persistent-ai";
             }
         }
 
@@ -786,6 +787,7 @@ namespace BelowZeroMultiplayer.WorldState
                 json.Append(Quote(_spatialChecks[i]));
             }
             json.Append("],\n");
+            AppendSimulationOwnership(json);
             json.Append("  \"lease_denials\": ").Append(_plugin.LeaseDenialCountForTest).Append(",\n");
             json.Append("  \"identity\": ")
                 .Append(Quote(_plugin.NetworkPlayerIdentity)).Append(",\n");
@@ -973,6 +975,28 @@ namespace BelowZeroMultiplayer.WorldState
                         .Append(Quote(entity.Fields[keys[f]]));
                 }
                 json.Append("}}");
+            }
+            json.Append("\n  ],\n");
+        }
+
+        private void AppendSimulationOwnership(StringBuilder json)
+        {
+            List<SimulationOwnershipSnapshot> owners =
+                _plugin.CaptureSimulationOwnershipForTest();
+            json.Append("  \"simulation_ownership\": [");
+            for (int i = 0; i < owners.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                SimulationOwnershipSnapshot owner = owners[i];
+                json.Append("\n    {\"entity\":").Append(Quote(owner.Entity))
+                    .Append(",\"player_id\":").Append(owner.PlayerId)
+                    .Append(",\"identity\":").Append(Quote(owner.Identity))
+                    .Append(",\"kind\":").Append(Quote(owner.Kind))
+                    .Append(",\"epoch\":").Append(owner.Epoch)
+                    .Append(",\"age\":")
+                    .Append(owner.AgeSeconds.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(",\"local\":").Append(owner.Local ? "true" : "false")
+                    .Append('}');
             }
             json.Append("\n  ],\n");
         }

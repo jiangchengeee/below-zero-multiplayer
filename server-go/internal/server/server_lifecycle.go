@@ -21,6 +21,7 @@ func (s *Server) Shutdown() {
 			}
 		}
 		s.worldPersistence.finish(worldID)
+		s.releaseSimulationScope(worldID)
 		log.Printf("[世界] 优雅停机已 checkpoint %s", worldID)
 	}
 }

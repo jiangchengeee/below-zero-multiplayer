@@ -44,6 +44,10 @@ var durableFields = map[string]map[string]string{
 		"x": "coord", "y": "coord", "z": "coord",
 		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
 		"vx": "signed", "vy": "signed", "vz": "signed",
+		"target_kind": "simtargetkind", "target_uid": "simtargetuid",
+		"target_locked": "bool", "aggression": "nonnegative",
+		"action": "creatureaction",
+		"home_x": "coord", "home_y": "coord", "home_z": "coord",
 	},
 	"vehicle": {
 		"class":  "vehiclekind",
@@ -107,6 +111,16 @@ func validDurableField(kind, field, value string) bool {
 	case "unit":
 		number, err := strconv.ParseFloat(value, 64)
 		return err == nil && finiteDurable(number) && math.Abs(number) <= 1.001
+	case "simtargetkind":
+		return value == "none" || value == "player" ||
+			value == "creature" || value == "vehicle"
+	case "simtargetuid":
+		return len(value) <= 256 && !strings.ContainsAny(value, "\r\n\x00")
+	case "creatureaction":
+		return value == "none" || value == "attack" ||
+			value == "hunt" || value == "flee" ||
+			value == "follow" || value == "patrol" ||
+			value == "leash" || value == "idle"
 	default:
 		return false
 	}
@@ -200,10 +214,37 @@ func mergeDurableEntity(
 			changed["health"] = "0"
 		}
 	}
+	if kind == "creature" && validateCreatureSemantics(next.Fields) != nil {
+		return persistedDurableEntity{}, nil, errors.New("invalid creature semantics")
+	}
 	if !current.Present && len(changed) > 0 {
 		changed["present"] = "1"
 	}
 	return next, changed, nil
+}
+
+func validateCreatureSemantics(fields map[string]string) error {
+	targetKind, hasTarget := fields["target_kind"]
+	if !hasTarget {
+		return nil
+	}
+	targetUID := fields["target_uid"]
+	if targetKind == "none" {
+		if targetUID != "" || fields["target_locked"] == "1" {
+			return errors.New("empty target must not carry an identity or lock")
+		}
+		return nil
+	}
+	if targetUID == "" {
+		return errors.New("target identity is required")
+	}
+	if targetKind == "player" {
+		playerID, err := strconv.ParseUint(targetUID, 10, 31)
+		if err != nil || playerID == 0 {
+			return errors.New("invalid player target")
+		}
+	}
+	return nil
 }
 
 func (p *worldPersistence) applyDurableEntity(
@@ -469,11 +510,10 @@ func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
 		}
 		fields[field] = value
 	}
-	if kind == "creature" && c.Room != nil && !c.Room.IsHost(c.PlayerID) &&
-		containsBehaviorField(fields) {
-		worldError := proto.Build(proto.TypeWorldError,
-			"entity", "host_authority_required")
-		c.SendMessage(worldError)
+	if requiresSimulationAuthority(kind, fields) &&
+		!s.canWriteSimulation(c, actor, kind+":"+uid) {
+		c.SendMessage(proto.Build(proto.TypeWorldError,
+			"entity", "simulation_not_owned"))
 		return
 	}
 	changed, err := s.worldPersistence.applyDurableEntity(
@@ -498,10 +538,17 @@ func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
 	s.broadcastDurableEntity(c.Room, kind, uid, message, c.PlayerID)
 }
 
-func containsBehaviorField(fields map[string]string) bool {
-	for _, key := range []string{
-		"x", "y", "z", "qx", "qy", "qz", "qw", "vx", "vy", "vz",
-	} {
+func requiresSimulationAuthority(kind string, fields map[string]string) bool {
+	if kind != "creature" && kind != "vehicle" {
+		return false
+	}
+	keys := []string{"x", "y", "z", "qx", "qy", "qz", "qw", "vx", "vy", "vz"}
+	if kind == "creature" {
+		keys = append(keys,
+			"target_kind", "target_uid", "target_locked", "aggression",
+			"action", "home_x", "home_y", "home_z")
+	}
+	for _, key := range keys {
 		if _, ok := fields[key]; ok {
 			return true
 		}
@@ -556,7 +603,6 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 		return
 	}
 	samples := make([]persistedDurableEntity, 0, len(lines)-1)
-	hostAuthor := c.Room.IsHost(c.PlayerID)
 	for _, line := range lines[1:] {
 		if line == "" {
 			continue
@@ -570,8 +616,9 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 		fields := make(map[string]string, (len(parts)-2)/2)
 		for index := 2; index+1 < len(parts); index += 2 {
 			field, value := parts[index], parts[index+1]
-			if parts[0] == "creature" && !hostAuthor &&
-				containsBehaviorField(map[string]string{field: value}) {
+			entity := parts[0] + ":" + parts[1]
+			if requiresSimulationAuthority(parts[0], map[string]string{field: value}) &&
+				!s.canWriteSimulation(c, actor, entity) {
 				continue
 			}
 			if _, duplicate := fields[field]; duplicate ||

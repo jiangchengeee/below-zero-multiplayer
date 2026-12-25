@@ -21,6 +21,7 @@ namespace BelowZeroMultiplayer
         private PlayerStateReplication _playerStateReplication;
         private WorldRuntimeReplication _worldRuntimeReplication;
         private WorldLeaseReplication _worldLeaseReplication;
+        private SimulationOwnershipReplication _simulationOwnership;
         private WorldStateTestDriver _worldStateTestDriver;
         private readonly Dictionary<string, string> _lastLoadedPresence =
             new Dictionary<string, string>(StringComparer.Ordinal);
@@ -82,6 +83,110 @@ namespace BelowZeroMultiplayer
         }
 
         internal bool IsWorldRestoreReady { get { return _worldRestoreReady; } }
+
+        internal bool IsWorldCoordinator
+        {
+            get
+            {
+                return _ui != null && _net != null && _net.PlayerId != 0
+                    && _ui.IsInWorldSession
+                    && _ui.IsWorldCoordinator(_net.PlayerId);
+            }
+        }
+
+        internal bool CanAuthorSimulationEntity(string entity)
+        {
+            return _simulationOwnership != null
+                ? _simulationOwnership.CanAuthor(entity)
+                : CanAuthorWorldState;
+        }
+
+        internal static bool CanRunNativeCreatureAI(string creatureUid)
+        {
+            if (_instance == null || string.IsNullOrEmpty(creatureUid)
+                || !_instance.IsPersistentWorldSession)
+                return true;
+            return _instance.CanAuthorSimulationEntity(
+                "creature:" + creatureUid);
+        }
+
+        internal bool TryResolveSimulationTarget(
+            string kind, string uid, out GameObject target)
+        {
+            target = null;
+            if (kind == "player")
+            {
+                int playerId;
+                if (!int.TryParse(uid, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out playerId))
+                    return false;
+                if (playerId == NetworkPlayerId && Player.main != null)
+                {
+                    target = Player.main.gameObject;
+                    return true;
+                }
+                RemotePlayer remote;
+                if (_remotePlayers.TryGetValue(playerId, out remote)
+                    && remote != null && remote.Go != null)
+                {
+                    target = remote.Go;
+                    return true;
+                }
+                return false;
+            }
+            if (kind != "creature" && kind != "vehicle") return false;
+            UniqueIdentifier id;
+            if (!UniqueIdentifier.TryGetIdentifier(uid, out id) || id == null)
+                return false;
+            bool isCreature = id.GetComponentInParent<Creature>() != null;
+            bool isVehicle = id.GetComponentInParent<SeaTruckSegment>() != null
+                || id.GetComponentInParent<Exosuit>() != null
+                || id.GetComponentInParent<Hoverbike>() != null;
+            if ((kind == "creature" && !isCreature)
+                || (kind == "vehicle" && !isVehicle))
+                return false;
+            target = id.gameObject;
+            return true;
+        }
+
+        internal bool TryIdentifySimulationTarget(
+            GameObject target, out string kind, out string uid)
+        {
+            kind = "";
+            uid = "";
+            if (target == null) return false;
+            if (Player.main != null && target == Player.main.gameObject)
+            {
+                kind = "player";
+                uid = NetworkPlayerId.ToString(CultureInfo.InvariantCulture);
+                return NetworkPlayerId != 0;
+            }
+            foreach (KeyValuePair<int, RemotePlayer> pair in _remotePlayers)
+            {
+                if (pair.Value == null || pair.Value.Go != target) continue;
+                kind = "player";
+                uid = pair.Key.ToString(CultureInfo.InvariantCulture);
+                return true;
+            }
+            UniqueIdentifier id = target.GetComponentInParent<UniqueIdentifier>();
+            if (id == null) id = target.GetComponent<UniqueIdentifier>();
+            if (id == null || string.IsNullOrEmpty(id.Id)) return false;
+            if (id.GetComponentInParent<Creature>() != null)
+            {
+                kind = "creature";
+                uid = id.Id;
+                return true;
+            }
+            if (id.GetComponentInParent<SeaTruckSegment>() != null
+                || id.GetComponentInParent<Exosuit>() != null
+                || id.GetComponentInParent<Hoverbike>() != null)
+            {
+                kind = "vehicle";
+                uid = id.Id;
+                return true;
+            }
+            return false;
+        }
         internal List<BaseGeometrySnapshot> CaptureBaseGeometryForTest()
         {
             return _baseReplication != null
@@ -123,6 +228,13 @@ namespace BelowZeroMultiplayer
                 return _worldLeaseReplication != null
                     ? _worldLeaseReplication.HeldCount : 0;
             }
+        }
+
+        internal List<SimulationOwnershipSnapshot> CaptureSimulationOwnershipForTest()
+        {
+            return _simulationOwnership != null
+                ? _simulationOwnership.CaptureDebug()
+                : new List<SimulationOwnershipSnapshot>();
         }
 
         internal void RequestMaterializedWorldResync()

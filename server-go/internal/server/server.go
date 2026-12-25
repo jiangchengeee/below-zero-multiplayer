@@ -34,6 +34,7 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldlease"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldsim"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
 )
 
@@ -96,6 +97,7 @@ type Server struct {
 	worldRuntime     *worldRuntime
 	worldPersistence *worldPersistence
 	worldLeases      *worldlease.Registry
+	worldSimulations *worldsim.Registry
 	stopping         bool
 }
 
@@ -110,16 +112,17 @@ func (s *Server) SetWorldManager(manager *worldmanager.Manager) {
 
 func New(verbose bool) *Server {
 	srv := &Server{
-		hub:            hub.New(),
-		reg:            room.NewRegistry(),
-		verbose:        verbose,
-		clients:        make(map[int]*hub.Client),
-		saves:          make(map[string]*roomSave),
-		containerSyncs: make(map[string]*containerSyncState),
-		energySyncs:    make(map[string]*containerSyncState),
-		worldImports:   make(map[string]*worldImportState),
-		worldDownloads: make(map[string]*worldDownloadTicket),
-		worldLeases:    worldlease.New(),
+		hub:              hub.New(),
+		reg:              room.NewRegistry(),
+		verbose:          verbose,
+		clients:          make(map[int]*hub.Client),
+		saves:            make(map[string]*roomSave),
+		containerSyncs:   make(map[string]*containerSyncState),
+		energySyncs:      make(map[string]*containerSyncState),
+		worldImports:     make(map[string]*worldImportState),
+		worldDownloads:   make(map[string]*worldDownloadTicket),
+		worldLeases:      worldlease.New(),
+		worldSimulations: worldsim.New(),
 	}
 	srv.worldRuntime = newWorldRuntime(srv.reg)
 	return srv
@@ -470,6 +473,12 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleLeaseRenew(c, msg)
 	case proto.TypeLeaseRelease:
 		s.handleLeaseRelease(c, msg)
+	case proto.TypeSimAcquire:
+		s.handleSimAcquire(c, msg)
+	case proto.TypeSimRenew:
+		s.handleSimRenew(c, msg)
+	case proto.TypeSimRelease:
+		s.handleSimRelease(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
 	case proto.TypeBaseDelta:
@@ -2219,6 +2228,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 	worldBacked := s.worldRuntime.isManaged(r.ID)
 	if worldBacked {
 		if actor, err := identity.Parse(c.PersistentID); err == nil {
+			s.releaseSimulationHolder(r.ID, actor)
 			s.worldLeases.ReleaseHolder(actor)
 		}
 		if s.worldPersistence != nil {
@@ -2240,6 +2250,7 @@ func (s *Server) leaveRoom(c *hub.Client, why string) {
 			if s.worldPersistence != nil {
 				s.worldPersistence.finish(r.ID)
 			}
+			s.releaseSimulationScope(r.ID)
 		}
 		// 房主走了 → 房间解散。
 		// 房主自己也发一份：这样客户端不管"是不是我解散的"，统一处理 ROOM_DISSOLVED 就行。

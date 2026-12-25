@@ -38,6 +38,7 @@ class WorldClient:
         self.connection = ProtocolConnection(host, port)
         self.pending: list[list[str]] = []
         self.lease_sequence = 0
+        self.simulation_sequence = 0
         self.send("HELLO", name, identity)
         welcome = self.wait_for({"WELCOME"})
         self.player_id = int(welcome[1])
@@ -84,6 +85,33 @@ class WorldClient:
 
     def release_lease(self, entity: str) -> None:
         self.send("LEASE_RELEASE", entity)
+
+    def acquire_simulation(
+        self, entity: str, expect_granted: bool = True,
+    ) -> list[str]:
+        self.simulation_sequence += 1
+        request_id = f"sim-{self.name}-{self.simulation_sequence}"
+        self.send("SIM_ACQUIRE", request_id, entity, "transient", 12000)
+        response = self.wait_for(
+            {"SIM_GRANTED", "SIM_DENIED"},
+            predicate=lambda message: message[1] == request_id,
+        )
+        granted = response[0] == "SIM_GRANTED"
+        if granted != expect_granted:
+            raise RuntimeError(f"simulation {entity}: {response}")
+        if granted:
+            changed = self.wait_for(
+                {"SIM_CHANGED"},
+                predicate=lambda message: message[1] == entity
+                and message[2] == str(self.player_id),
+            )
+            if changed[5] != response[4]:
+                raise RuntimeError(
+                    f"simulation epoch mismatch: grant={response} changed={changed}")
+        return response
+
+    def release_simulation(self, entity: str) -> None:
+        self.send("SIM_RELEASE", entity)
 
 
 @dataclass
@@ -410,10 +438,24 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.acquire_lease("fire:fire-e2e")
         host.send("ENTITY_FIELDS", "fire", "fire-e2e", "health", "0.75", "active", "1")
         host.release_lease("fire:fire-e2e")
+        guest.acquire_simulation("creature:fish-e2e")
+        host.acquire_simulation("creature:fish-e2e", expect_granted=False)
         guest.acquire_lease("creature:fish-e2e")
         guest.send("ENTITY_FIELDS", "creature", "fish-e2e",
-                   "health", "0", "maxhealth", "100", "dead", "1")
+                   "health", "0", "maxhealth", "100", "dead", "1",
+                   "target_kind", "player", "target_uid", guest.player_id,
+                   "target_locked", "1", "aggression", "0.75",
+                   "action", "attack", "home_x", "10", "home_y", "-2", "home_z", "3.5")
         guest.release_lease("creature:fish-e2e")
+        guest.release_simulation("creature:fish-e2e")
+        released = host.wait_for(
+            {"SIM_CHANGED"},
+            predicate=lambda message: message[1] == "creature:fish-e2e"
+            and message[2] == "0",
+        )
+        if released[5] != "0":
+            raise RuntimeError(f"simulation release epoch: {released}")
+        host.acquire_simulation("creature:fish-e2e")
         guest.acquire_lease("worlditem:drop-e2e")
         guest.send("ENTITY_FIELDS", "worlditem", "drop-e2e",
                    "tech", "42", "kind", "drop",
@@ -555,9 +597,17 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             },
             "durable_entities": {
                 "creature|fish-e2e": {
+                    "action": "attack",
+                    "aggression": "0.75",
                     "dead": "1",
                     "health": "0",
+                    "home_x": "10",
+                    "home_y": "-2",
+                    "home_z": "3.5",
                     "maxhealth": "100",
+                    "target_kind": "player",
+                    "target_locked": "1",
+                    "target_uid": str(guest.player_id),
                 },
                 "fire|fire-e2e": {
                     "active": "1",

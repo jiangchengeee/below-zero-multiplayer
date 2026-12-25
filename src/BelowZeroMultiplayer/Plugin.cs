@@ -316,11 +316,13 @@ namespace BelowZeroMultiplayer
             _instance = this;
             Log = Logger;
             _worldLeaseReplication = new WorldLeaseReplication(this);
+            _simulationOwnership = new SimulationOwnershipReplication(this);
             _containerReplication = new ContainerReplication(this, _worldLeaseReplication);
             _energyReplication = new EnergyReplication(this);
             _baseReplication = new BaseReplication(this, _worldLeaseReplication);
             _durableEntityReplication =
-                new DurableEntityReplication(this, _worldLeaseReplication);
+                new DurableEntityReplication(
+                    this, _worldLeaseReplication, _simulationOwnership);
             _playerStateReplication = new PlayerStateReplication(this);
             _worldRuntimeReplication = new WorldRuntimeReplication(this);
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
@@ -904,6 +906,8 @@ namespace BelowZeroMultiplayer
                     _instance._containerReplication.ResetSession();
                 if (_instance._worldLeaseReplication != null)
                     _instance._worldLeaseReplication.ResetSession();
+                if (_instance._simulationOwnership != null)
+                    _instance._simulationOwnership.ResetSession();
                 if (_instance._energyReplication != null)
                     _instance._energyReplication.ResetSession();
                 if (_instance._baseReplication != null)
@@ -1482,6 +1486,7 @@ namespace BelowZeroMultiplayer
             PumpNetwork();
             _containerReplication.Update();
             _worldLeaseReplication.Update();
+            _simulationOwnership.Update();
             _energyReplication.Update();
             _baseReplication.Update();
             _durableEntityReplication.Update();
@@ -2214,6 +2219,11 @@ namespace BelowZeroMultiplayer
                     case "LEASE_DENIED":
                         _worldLeaseReplication.HandleNetworkMessage(msg);
                         break;
+                    case "SIM_GRANTED":
+                    case "SIM_DENIED":
+                    case "SIM_CHANGED":
+                        _simulationOwnership.HandleNetworkMessage(msg);
+                        break;
                     case "BASE":
                         OnBase(msg);
                         break;
@@ -2260,6 +2270,7 @@ namespace BelowZeroMultiplayer
                         // 清掉本地残留的房间状态，不然 Ctrl+R 打开的是早就没了的旧房间。
                         _containerReplication.ResetSession();
                         _worldLeaseReplication.ResetSession();
+                        _simulationOwnership.ResetSession();
                         _baseReplication.ResetSession();
                         _durableEntityReplication.ResetSession();
                         _playerStateReplication.ResetSession();

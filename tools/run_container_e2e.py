@@ -39,7 +39,7 @@ def parse_args() -> argparse.Namespace:
         choices=[
             "snapshot", "move", "battery", "runtime",
             "persistent-world", "persistent-newgame", "persistent-handoff",
-            "persistent-conflict", "persistent-playerstate",
+            "persistent-conflict", "persistent-playerstate", "persistent-ai",
         ],
         default="snapshot",
     )
@@ -155,7 +155,7 @@ def launch_game(
     env = os.environ.copy()
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
-        "persistent-conflict",
+        "persistent-conflict", "persistent-playerstate", "persistent-ai",
     }
     if args.scenario == "persistent-newgame":
         action = "runtime" if role == "host" else "none"
@@ -422,6 +422,103 @@ def compare_runtime(
     return errors
 
 
+def durable_entity_fields(report: dict[str, Any]) -> dict[str, dict[str, str]]:
+    result: dict[str, dict[str, str]] = {}
+    for entity in report.get("durable_entities", []):
+        key = f"{entity.get('kind', '')}:{entity.get('uid', '')}"
+        result[key] = {
+            str(name): str(value)
+            for name, value in entity.get("fields", {}).items()
+        }
+    return result
+
+
+def compare_simulation_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    reports = {"host": host, "guest": guest, "reopen": reopen}
+    if guest is None or reopen is None:
+        return ["真实 AI 验收缺少 guest 或 reopen 报告"]
+
+    owners_by_role: dict[str, dict[str, int]] = {}
+    for role, report in reports.items():
+        if report is None:
+            continue
+        owners: dict[str, int] = {}
+        for row in report.get("simulation_ownership", []):
+            entity = str(row.get("entity", ""))
+            player_id = int(row.get("player_id", 0))
+            if not entity or player_id <= 0:
+                errors.append(f"{role} 模拟权记录无效: {row}")
+                continue
+            if entity in owners and owners[entity] != player_id:
+                errors.append(f"{role} 对 {entity} 同时记录了多个 owner")
+            owners[entity] = player_id
+        owners_by_role[role] = owners
+
+    host_owners = owners_by_role.get("host", {})
+    guest_owners = owners_by_role.get("guest", {})
+    for entity in sorted(set(host_owners) & set(guest_owners)):
+        if host_owners[entity] != guest_owners[entity]:
+            errors.append(
+                f"host/guest 对 {entity} 的模拟权理解不一致: "
+                f"{host_owners[entity]} != {guest_owners[entity]}")
+
+    guest_report = guest
+    guest_local = {
+        str(row.get("entity", ""))
+        for row in guest_report.get("simulation_ownership", [])
+        if row.get("local") is True
+        and str(row.get("entity", "")).startswith("creature:")
+    }
+    if not guest_local:
+        errors.append("非协调者 guest 没有获得任何真实 creature 模拟权")
+    guest_fields = durable_entity_fields(guest_report)
+    guest_posed = {
+        entity for entity in guest_local
+        if all(field in guest_fields.get(entity, {})
+               for field in ("x", "y", "z", "qx", "qy", "qz", "qw"))
+    }
+    if guest_local and not guest_posed:
+        errors.append("guest 持有模拟权但没有捕获任何完整 creature 位姿")
+    semantic = {
+        entity for entity in guest_local
+        if any(field in guest_fields.get(entity, {})
+               for field in ("action", "target_kind", "home_x"))
+    }
+    if guest_local and not semantic:
+        errors.append("guest 持有的 creature 没有 B-lite 语义字段")
+
+    host_fields = durable_entity_fields(host or {})
+    duplicate_pose = sorted(
+        entity for entity in guest_posed
+        if all(field in host_fields.get(entity, {})
+               for field in ("x", "y", "z", "qx", "qy", "qz", "qw"))
+    )
+    if duplicate_pose:
+        errors.append(
+            f"同一 creature 同时被 host/guest 本地模拟: {duplicate_pose[:5]}")
+
+    reopen_local = {
+        str(row.get("entity", ""))
+        for row in reopen.get("simulation_ownership", [])
+        if row.get("local") is True
+        and str(row.get("entity", "")).startswith("creature:")
+    }
+    reopen_fields = durable_entity_fields(reopen)
+    reopen_posed = {
+        entity for entity in reopen_local
+        if all(field in reopen_fields.get(entity, {})
+               for field in ("x", "y", "z", "qx", "qy", "qz", "qw"))
+    }
+    if not reopen_local or not reopen_posed:
+        errors.append("Go/Unity 重启后没有重新获得并发布 creature 模拟结果")
+    return errors
+
+
 def tail(path: Path, lines: int = 60) -> str:
     try:
         content = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -434,7 +531,7 @@ def main() -> int:
     args = parse_args()
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
-        "persistent-conflict", "persistent-playerstate",
+        "persistent-conflict", "persistent-playerstate", "persistent-ai",
     }
     game_dir = Path(args.game_dir).expanduser()
     if plugin_processes_running() and not args.allow_running:
@@ -634,6 +731,9 @@ def main() -> int:
                     ))
                     if guest_report.get("world_id") != reopen_report.get("world_id"):
                         errors.append("重启前后 world_id 不一致")
+                    if args.scenario == "persistent-ai":
+                        errors.extend(compare_simulation_acceptance(
+                            host_report, guest_report, reopen_report))
             if args.anonymous_identities:
                 for report_name, report in (
                     ("host", host_report),

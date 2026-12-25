@@ -85,6 +85,14 @@ python3 server/world_cycle_e2e.py --cycles 100
 ```
 前者验证氧气/床位可选记录和真实 Unity 恢复；后者每 10 轮真实重启 Go，记录 revision、checkpoint、文件大小和错误。
 
+P2 B2 模拟权与真实 AI 接管（双 Unity 约 2–4 分钟；自动停服、重启并 reopen）：
+```bash
+python3 server/world_restart_e2e.py
+python3 tools/run_container_e2e.py \
+  --scenario persistent-ai --timeout 1200
+```
+协议脚本必须保留 `SIM_GRANTED/DENIED/CHANGED`、busy 冲突、释放后再取得以及 Go 重启后的 target/action/home 字段；真实脚本记录 host/guest/reopen 的 owner、完整位姿和重复 owner 检查到 `summary.json`。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

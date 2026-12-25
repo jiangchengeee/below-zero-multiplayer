@@ -169,5 +169,8 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 **R-46 持久 World 恢复后不得立即发布全量 baseline。**
 协调者只有在本进程 `worldRestoreReady`、容器 pending 重建清空、稳定至少 3 秒后才能发 `CONT_SYNC/ENERGY_SYNC`；恢复 Delta 未稳定前捕获的是 base-save 旧状态，会覆盖服务器 materialized authority（P-93）。
 
-**R-47 creature 行为结果只能由协调者写入。**
-`x/y/z/qx..qw/vx..vz` 是协调者 AI 计算后的权威结果；普通成员即使持有 lease 也不能写这些字段。跟随端只 apply，不能用本地 AI 覆盖（D-45）。
+**R-47 creature/vehicle 模拟字段只由当前 simulation owner 写入。**
+`x/y/z/qx..qw/vx..vz` 与 B-lite 语义字段走独立 `SIM_ACQUIRE/RENEW/RELEASE`，不能和短资源 lease 混为一谈。有 owner 时只有 owner 可写；无 owner 时仅保留协调者兼容回退。跟随端停本地 AI、只 apply；owner 卸载、断线或 TTL 过期后必须能重新分配（D-47）。
+
+**R-48 模拟权与资源编辑权是两道独立授权。**
+组件/API 对 Unity 对象的当前修改仍要资源 lease；AI 连续结果还要 simulation ownership。清理顺序必须先撤销该 identity 的模拟权，再销毁 room/session scope；不能靠资源 lease 自动推断 AI owner（D-47）。

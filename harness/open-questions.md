@@ -24,6 +24,6 @@
 - **P0 兼容边界**：旧客户端仍可写 legacy BASE 整对象，但没有新 cell/fire/creature/private-state 语义；正式双方应使用同一 P0 客户端/服务端版本。
 - **P1 四玩家真实容量 — ✅ 已通过**：4 Unity 同 World，33容器/6电池/69 base cell；member3 重连、host handoff、Go SIGKILL/reopen 全部通过。Go RSS峰值52.83MiB、CPU峰值8%，服务端不是瓶颈（D-40）。
 - **P1 下一轮边界**：还需8–16协议机器人长跑、网络抖动/重复乱序/磁盘满/checkpoint 损坏故障注入；四 Unity 同机加载约5.5分钟，后续不要靠继续堆本机 Unity 测容量。
-- **P2 SeaTruck 动态拓扑**：实时复制拼接/断开 vs 联机会话内冻结拓扑。前者是完整 Nitrox 行为但需要反转游戏连接对象和失败回滚；后者稳定但限制玩法。等待用户拍板。
-- **P2 基地模块深度**：只同步门/hatch/window 开关，或连制造机/过滤机/月池/控制室工作配方、进度和运行时一起建模。库存可复用容器层。
-- **P2 Creature AI 深度**：当前只保存协调者 AI 结果 pose/velocity；是否还要保存完整巡逻/攻击目标等 mind state，等待确认。
+- **P2 SeaTruck 动态拓扑 — 已拍板 D-48**：采用专用 topology lease 的实时拼接/断开与失败回滚；实现和真实验收仍待完成。
+- **P2 基地模块深度 — 已拍板 D-48**：覆盖制造机/过滤机/月池/控制室等真实机器运行态，库存复用容器层；实现和真实验收仍待完成。
+- **P2 Creature AI 深度 — 已拍板 D-47**：选择 B2 动态 Simulation Ownership + B-lite 语义状态，不保存完整 AI brain；主体已完成，继续补更多生物白名单的真实样本。

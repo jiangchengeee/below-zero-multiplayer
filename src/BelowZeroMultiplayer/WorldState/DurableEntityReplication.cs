@@ -18,6 +18,7 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly Plugin _plugin;
         private readonly UnityDurableEntityWorld _world;
         private readonly WorldLeaseReplication _leases;
+        private readonly SimulationOwnershipReplication _simulations;
         private readonly Dictionary<string, DurableEntityObservation> _last =
             new Dictionary<string, DurableEntityObservation>(StringComparer.Ordinal);
         private readonly Dictionary<string, DurableEntityObservation> _pending =
@@ -27,11 +28,13 @@ namespace BelowZeroMultiplayer.WorldState
         private bool _baselineSent;
 
         public DurableEntityReplication(
-            Plugin plugin, WorldLeaseReplication leases)
+            Plugin plugin, WorldLeaseReplication leases,
+            SimulationOwnershipReplication simulations)
         {
             _plugin = plugin;
             _leases = leases;
-            _world = new UnityDurableEntityWorld(plugin);
+            _simulations = simulations;
+            _world = new UnityDurableEntityWorld(plugin, simulations);
         }
 
         public void ResetSession()
@@ -277,6 +280,7 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 _plugin.ReportEntityCells(pair.Value);
                 _plugin.ReportLoadedEntities(pair.Key, pair.Value);
+                _simulations.ObserveLoaded(pair.Key, pair.Value);
             }
         }
 

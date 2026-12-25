@@ -1,0 +1,200 @@
+package server
+
+import (
+	"testing"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+)
+
+func acquireSimulation(
+	t *testing.T, f *worldSessionFixture, client *hub.Client,
+	requestID, entity string,
+) {
+	t.Helper()
+	f.server.handleSimAcquire(client, proto.Message{
+		Type: proto.TypeSimAcquire,
+		Args: []string{requestID, entity, "transient", "12000"},
+	})
+	granted := assertSessionMessage(t, client, "")
+	if granted.Type != proto.TypeSimGranted || granted.Arg(0) != requestID ||
+		granted.Arg(1) != entity || granted.Arg(3) == "" {
+		t.Fatalf("simulation grant = %#v", granted)
+	}
+	changed := assertSessionMessage(t, client, "")
+	if changed.Type != proto.TypeSimChanged || changed.Arg(0) != entity ||
+		sessionInt(t, changed, 1) != client.PlayerID ||
+		changed.Arg(3) != "transient" || changed.Arg(4) != granted.Arg(3) {
+		t.Fatalf("own simulation change = %#v", changed)
+	}
+}
+
+func TestSimulationOwnershipAuthorizesOnlyCurrentOwner(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+
+	acquireSimulation(t, f, f.member, "sim-member", "creature:fish-1")
+	hostChanged := assertSessionMessage(t, f.host, "")
+	if hostChanged.Type != proto.TypeSimChanged ||
+		hostChanged.Arg(0) != "creature:fish-1" ||
+		sessionInt(t, hostChanged, 1) != f.member.PlayerID {
+		t.Fatalf("host simulation notice = %#v", hostChanged)
+	}
+
+	f.server.handleSimAcquire(f.host, proto.Message{
+		Type: proto.TypeSimAcquire,
+		Args: []string{"sim-host", "creature:fish-1", "transient", "12000"},
+	})
+	assertSessionMessage(t, f.host, "SIM_DENIED sim-host creature:fish-1 busy")
+
+	// The simulation owner does not have to be the room coordinator, but a
+	// real mutation still crosses the separate resource-lease boundary.
+	f.acquireLease(t, f.member, "lease-member", "creature:fish-1")
+	f.server.handleEntityFields(f.member, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"creature", "fish-1", "x", "4", "y", "5", "z", "6",
+			"qx", "0", "qy", "0", "qz", "0", "qw", "1",
+		},
+	})
+	if own := assertSessionMessage(t, f.member, ""); own.Type != proto.TypeEntityFields {
+		t.Fatalf("owner mutation response = %#v", own)
+	}
+	assertSessionMessage(t, f.host, "ENTITY_FIELDS 2 creature fish-1 "+
+		"qw 1 qx 0 qy 0 qz 0 x 4 y 5 z 6")
+	f.server.handleLeaseRelease(f.member, proto.Message{
+		Args: []string{"creature:fish-1"},
+	})
+
+	f.acquireLease(t, f.host, "lease-host", "creature:fish-1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"creature", "fish-1", "x", "9", "y", "9", "z", "9",
+		},
+	})
+	assertSessionMessage(t, f.host,
+		"WORLD_ERROR entity simulation_not_owned")
+	f.server.handleLeaseRelease(f.host, proto.Message{
+		Args: []string{"creature:fish-1"},
+	})
+}
+
+func TestSimulationRenewReleaseAndDisconnectReassignOwnership(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	acquireSimulation(t, f, f.member, "sim-member", "creature:fish-2")
+	assertSessionMessage(t, f.host, "")
+
+	f.server.handleSimRenew(f.member, proto.Message{
+		Type: proto.TypeSimRenew,
+		Args: []string{"renew-member", "creature:fish-2", "12000"},
+	})
+	renewed := assertSessionMessage(t, f.member, "")
+	if renewed.Type != proto.TypeSimGranted || renewed.Arg(3) != "2" {
+		t.Fatalf("simulation renewal = %#v", renewed)
+	}
+	changed := assertSessionMessage(t, f.member, "")
+	if changed.Type != proto.TypeSimChanged || changed.Arg(4) != "2" {
+		t.Fatalf("renewal broadcast = %#v", changed)
+	}
+	hostChanged := assertSessionMessage(t, f.host, "")
+	if hostChanged.Type != proto.TypeSimChanged || hostChanged.Arg(4) != "2" {
+		t.Fatalf("host renewal broadcast = %#v", hostChanged)
+	}
+
+	f.server.leaveRoom(f.member, "disconnected")
+	released := assertSessionMessage(t, f.host, "")
+	if released.Type != proto.TypeSimChanged ||
+		released.Arg(0) != "creature:fish-2" ||
+		released.Arg(1) != "0" {
+		t.Fatalf("disconnect simulation release = %#v", released)
+	}
+	assertSessionMessage(t, f.host, "ROOM_LEFT 2 guest")
+
+	// Once the previous holder is gone, another connected member can claim it.
+	acquireSimulation(t, f, f.host, "sim-host", "creature:fish-2")
+}
+
+func TestWorldCloseReleasesAllSimulationOwnership(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	acquireSimulation(t, f, f.member, "sim-member", "creature:fish-close")
+	assertSessionMessage(t, f.host, "")
+
+	f.server.handleWorldClose(f.host, proto.Message{Args: []string{f.record.ID}})
+	closed := assertSessionMessage(t, f.host, "")
+	if closed.Type != proto.TypeWorldClosed {
+		t.Fatalf("close response = %#v", closed)
+	}
+	if leases := f.server.worldSimulations.List(); len(leases) != 0 {
+		t.Fatalf("simulation leases survived close: %#v", leases)
+	}
+}
+
+func TestCreatureBLiteSemanticsAreOwnerAuthoritativeAndPersisted(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	acquireSimulation(t, f, f.member, "sim-semantics", "creature:cryptosuchus-1")
+	assertSessionMessage(t, f.host, "")
+
+	f.acquireLease(t, f.member, "lease-semantics",
+		"creature:cryptosuchus-1")
+	f.server.handleEntityFields(f.member, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"creature", "cryptosuchus-1",
+			"target_kind", "player", "target_uid", "not-a-player",
+			"target_locked", "1", "aggression", "0.75",
+		},
+	})
+	assertSessionMessage(t, f.member,
+		"WORLD_ERROR entity state_write_failed")
+
+	f.server.handleEntityFields(f.member, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"creature", "cryptosuchus-1",
+			"target_kind", "player", "target_uid", "1",
+			"target_locked", "1", "aggression", "0.75",
+			"action", "attack", "home_x", "10", "home_y", "-2", "home_z", "3.5",
+		},
+	})
+	own := assertSessionMessage(t, f.member, "")
+	if own.Type != proto.TypeEntityFields {
+		t.Fatalf("semantic owner response = %#v", own)
+	}
+	received := assertSessionMessage(t, f.host, "")
+	if received.Type != proto.TypeEntityFields ||
+		received.Arg(2) != "cryptosuchus-1" {
+		t.Fatalf("semantic broadcast = %#v", received)
+	}
+	f.server.handleLeaseRelease(f.member, proto.Message{
+		Args: []string{"creature:cryptosuchus-1"},
+	})
+
+	f.server.worldPersistence.mu.Lock()
+	state := f.server.worldPersistence.active[f.record.ID]
+	entity := state.durableEntities[durableEntityKey("creature", "cryptosuchus-1")]
+	f.server.worldPersistence.mu.Unlock()
+	if !entity.Present || entity.Fields["target_kind"] != "player" ||
+		entity.Fields["target_uid"] != "1" ||
+		entity.Fields["target_locked"] != "1" ||
+		entity.Fields["aggression"] != "0.75" ||
+		entity.Fields["action"] != "attack" ||
+		entity.Fields["home_x"] != "10" {
+		t.Fatalf("persisted B-lite semantics = %#v", entity)
+	}
+}

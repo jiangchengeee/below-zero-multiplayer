@@ -134,6 +134,13 @@ const (
 	TypeLeaseRelease = "LEASE_RELEASE" // C→S: <entity>
 	TypeLeaseGranted = "LEASE_GRANTED" // S→C: <requestId> <entity> <expiresUnixMs>
 	TypeLeaseDenied  = "LEASE_DENIED"  // S→C: <requestId> <entity> <code>
+	// 实体 AI 模拟权。与资源 lease 分开；runtime 状态不写 journal。
+	TypeSimAcquire = "SIM_ACQUIRE" // C→S: <requestId> <entity> <transient|exclusive> <ttlMs>
+	TypeSimRenew   = "SIM_RENEW"   // C→S: <requestId> <entity> <ttlMs>
+	TypeSimRelease = "SIM_RELEASE" // C→S: <entity>
+	TypeSimGranted = "SIM_GRANTED" // S→C: <requestId> <entity> <expiresUnixMs> <epoch>
+	TypeSimDenied  = "SIM_DENIED"  // S→C: <requestId> <entity> <code>
+	TypeSimChanged = "SIM_CHANGED" // S→C: <entity> <ownerPid> <ownerIdentity> <kind> <epoch>
 
 	TypeVehHealth = "VEHH" // 载具耐久：C→S: <uid> <healthFraction>；S→C 前面加 <playerId>
 

@@ -214,6 +214,7 @@ ANIM 节流也 0.033s。
 后果：reopen、handoff 和新成员进入不会再用半恢复 baseline 覆盖服务器状态；真实 Unity 测试更慢，但能区分适配器恢复、容量限制、延迟时间和测试机原生崩溃。
 
 **D-45 玩家私人状态允许向后兼容的可选记录；creature 行为结果由协调者独占**
+状态: creature 归属部分由 D-47 superseded；PlayerState 可选记录仍有效。
 背景：旧客户端只有 INV/EQUIP/QUICK/VITALS；P2 需要恢复氧气和床/复活点，同时不能破坏旧 payload。Creature 若允许多人写 pose，四个本地 AI 会互相覆盖。
 决定：player_state schema v1 保持 header，新增 `OXYGEN`、`RESPAWN` 作为可选严格记录；新客户端发送，旧端可忽略未知可选记录。Creature pose/velocity 只由协调者 capture 和提交，服务端拒绝普通成员写行为字段，跟随端只 apply。完整载具模块、基地模块和特殊 prefab 必须逐域建模，不能把该机制泛化成任意组件字段。
 后果：同 identity 重连后恢复氧气和 respawn UID；creature 行为保持单一权威并继续走 2 秒 dirty batch。真实测试区分测试动作与富氧环境自然回氧 drift。
@@ -222,3 +223,13 @@ ANIM 节流也 0.033s。
 背景：游戏内部组件会跨版本/存档变化，反射读到字段名不等于其语义可安全写回。真实成熟存档没有暴露明确的 BaseHatch/BaseDoor/BaseWindow 布尔样本。
 决定：`basemodule` 使用稳定 base key + 类型 + 组件路径；仅当明确读到 open/sealed 布尔字段才产生记录，恢复优先 `SetOpen/SetSealed`，读不到就不发送，不能默认成关闭。Vehicle 增加不可变 class 和真实 maxpower；Creature pose/velocity 由协调者独占。每个新领域必须同时有 Go schema、Unity capture/apply、真实样本和重启数据。
 后果：反射适配不会悄悄覆盖未知组件状态；P2 可以按领域逐步扩展，但动态 SeaTruck 拓扑、高级基地机器和完整 AI mind 必须经过产品范围确认后再做。
+
+**D-47 B2：动态 Simulation Ownership + B-lite 语义持久化；独立实现且不改 GPL**
+背景：多个客户端同时运行原版 Creature AI 会重复决策/攻击；只让协调者算 AI 又会在玩家分散区域时让远处生物停摆。用户选择 Nitrox 风格动态 simulator，但不需要完整 AI 大脑快照，也不把项目改为 GPLv3。
+决定：服务器以独立、短 TTL 的 `worldsim.Registry` 分配 creature/vehicle 模拟权，epoch 只在 acquire/renew 推进；资源编辑仍走原 lease。当前 owner 才运行原版 AI 和写行为结果；无 owner 时为滚动升级保留协调者回退。B-lite 只持久化真实可读写的 target/lock/aggression、粗粒度 action、home/pose/health；不启动远端 attack 组件，避免双伤害。Unity follower 禁止 `ChooseBestAction/StartPerform/ScanForAggressionTarget`，只在获得持有权后恢复原版 AI。实现只参考公开架构事实，不复制 Nitrox 源码，许可证保持不变。
+后果：真实双 Unity 中 guest 可持 7 只、host 持 40 只且同一 UID 无双重 owner；重启后新 owner 接管 48 只。目标玩家解析失败时清空目标并降级 aggression=0，而不是让旧目标永久锁住新 owner。
+
+**D-48 P2 产品范围：SeaTruck 实时动态拓扑、基地完整机器运行态**
+背景：会话内冻结 SeaTruck 虽简单，但限制玩家实时拆装；只同步门/窗又无法覆盖制造机、过滤机等持续运行状态。
+决定：SeaTruck 采用专用 topology lease，实时同步拼接/断开与连接方向，并保留失败回滚；基地机器采用稳定模块 UID + 配方/运行/进度/开关的独立 reducer，库存继续复用容器层。所有字段仍遵守 D-46，只有真实 Unity 样本确认能捕获/写回后才进入 schema。
+后果：P2 不再是“有字段就算完成”；每个领域必须有 Go 协议、Unity 捕获/应用、真实重启数据和失败回滚证据。

@@ -9,10 +9,13 @@ namespace BelowZeroMultiplayer.WorldState
     internal sealed class UnityDurableEntityWorld
     {
         private readonly Plugin _plugin;
+        private readonly SimulationOwnershipReplication _simulations;
 
-        public UnityDurableEntityWorld(Plugin plugin)
+        public UnityDurableEntityWorld(
+            Plugin plugin, SimulationOwnershipReplication simulations)
         {
             _plugin = plugin;
+            _simulations = simulations;
         }
 
         public List<DurableEntityObservation> CaptureAll()
@@ -272,8 +275,8 @@ namespace BelowZeroMultiplayer.WorldState
                     ? Mathf.Clamp01(live.health / live.maxHealth) : 0f);
                 entity.Fields["maxhealth"] = F(Math.Max(1f, live.maxHealth));
                 entity.Fields["dead"] = live.IsAlive() ? "0" : "1";
-                if (live.IsAlive() && _plugin.IsPersistentWorldSession
-                    && _plugin.CanAuthorWorldState)
+                if (live.IsAlive()
+                    && _simulations.CanAuthor("creature:" + ui.Id))
                 {
                     Vector3 position = creature.transform.position;
                     Quaternion rotation = creature.transform.rotation;
@@ -289,6 +292,7 @@ namespace BelowZeroMultiplayer.WorldState
                     entity.Fields["vx"] = F(velocity.x);
                     entity.Fields["vy"] = F(velocity.y);
                     entity.Fields["vz"] = F(velocity.z);
+                    UnityCreatureSemantics.Capture(_plugin, creature, entity);
                 }
                 result.Add(entity);
             }
@@ -337,7 +341,8 @@ namespace BelowZeroMultiplayer.WorldState
                 else if (exo != null) entity.Fields["class"] = "exosuit";
                 else if (bike != null) entity.Fields["class"] = "hoverbike";
                 entity.Fields["docked"] = dock != null && dock.isDocked ? "1" : "0";
-                if (!_plugin.IsVehicleBeingDrivenForDurable(pair.Key))
+                if (!_plugin.IsVehicleBeingDrivenForDurable(pair.Key)
+                    && _simulations.CanAuthor("vehicle:" + pair.Key))
                 {
                     Vector3 p = ui.transform.position;
                     Quaternion q = ui.transform.rotation;
@@ -490,7 +495,7 @@ namespace BelowZeroMultiplayer.WorldState
             return true;
         }
 
-        private static bool ApplyCreature(
+        private bool ApplyCreature(
             string uid, IDictionary<string, string> fields, bool present)
         {
             UniqueIdentifier ui;
@@ -554,6 +559,10 @@ namespace BelowZeroMultiplayer.WorldState
                     ui.transform.rotation = rotation;
                 }
             }
+            Creature creature = ui.GetComponent<Creature>();
+            if (creature == null) creature = ui.GetComponentInParent<Creature>();
+            if (creature != null)
+                UnityCreatureSemantics.Apply(_plugin, creature, fields);
             return true;
         }
 

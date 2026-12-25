@@ -118,7 +118,7 @@ func TestDurableCreatureDeathAndWorldItemIdentityAreMonotonic(t *testing.T) {
 	assertSessionMessage(t, f.host, "WORLD_ERROR entity state_write_failed")
 }
 
-func TestCreatureBehaviorFieldsRequireCoordinatorAuthority(t *testing.T) {
+func TestCreatureBehaviorFieldsRequireSimulationAuthority(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)
 	f.openAndRead(t, f.member, true)
@@ -134,7 +134,7 @@ func TestCreatureBehaviorFieldsRequireCoordinatorAuthority(t *testing.T) {
 		},
 	})
 	assertSessionMessage(t, f.member,
-		"WORLD_ERROR entity host_authority_required")
+		"WORLD_ERROR entity simulation_not_owned")
 	f.server.handleLeaseRelease(f.member, proto.Message{Args: []string{
 		"creature:fish-behavior",
 	}})

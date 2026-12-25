@@ -588,3 +588,13 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `SetOxygen` 优先调用 `OxygenManager.AddOxygen(delta)` 并用 `GetOxygenAvailable` 校验；字段写入仅作兜底，恢复也复用同一路径。
 - **依据**: `UnityPlayerStateWorld.SetOxygen/ApplyVitals`。
 - **验证**: 真实动作返回 `90/225`，guest/reopen 的 OXYGEN/RESPAWN payload 完全一致；角色在富氧环境自然回满的 drift 单独记录。
+
+**P-96 Below Zero 的 AI 方法/字段可见性与原版 Subnautica 不同，字符串 patch 名和 BackingField 必须按 BZ 程序集核对** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: Creature Simulation Ownership / Harmony adapter
+- **症状**: 按原版示例用 `nameof(Creature.ChooseBestAction)` 编译时报方法不存在；`CreatureAction.creature`、`AggressiveWhenSeeTarget.creature` 不可直接访问，`LastTarget.target/targetLocked` 属性也只有 getter。
+- **原因**: BZ 把这些成员做成非 public，属性值存放在 `<target>k__BackingField` / `<targetLocked>k__BackingField`；反射能列出不等于编译期可访问。
+- **修法**: Harmony patch 名固定用真实 BZ 字符串；跨版本对象状态经 `AccessTools.Field` 缓存后读取，写回 LastTarget 使用 backing field；先用真实 `Assembly-CSharp.dll` 编译并在双 Unity 里跑通。
+- **依据**: `WorldState/Patches/CreatureSimulationPatches.cs`；`WorldState/UnityCreatureSemantics.cs`。
+- **验证**: 真实双 Unity `persistent-ai`：guest 7 只、host 40 只、无重复 owner；guest 7/7 有完整位姿和 B-lite 语义；重启后 reopen 48 只接管，0 error。

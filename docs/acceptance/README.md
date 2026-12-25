@@ -296,6 +296,34 @@ manifest=697 B, journal=445 B, checkpoint=4978 B
 16 个物品各只有一个副本。低于 180 秒短跑的峰值来自 checkpoint 分段清理后
 稳定态，CPU/RSS 没有随 revision 数线性增长。
 
+### B2 动态 Simulation Ownership 与 B-lite
+
+真实双 Unity + Go 重启：
+[p2-simulation-ai-20261225T110204Z.json](p2-simulation-ai-20261225T110204Z.json)
+
+严格检查结果：
+
+- `persistent-ai` 为 `ok=true`、`errors=[]`，host/guest/reopen 三份报告均通过；
+- 同一会话 guest（非协调者）本地持有 `7` 只 creature，host 本地持有 `40` 只；
+  host/guest 对 54 个已观察实体的 owner 判断一致；
+- guest 的 7/7 owner creature 都捕获完整
+  `x/y/z/qx/qy/qz/qw/vx/vy/vz` 与 health/action/home；示例 `action=idle`
+  和 `leash`，归巢点与位姿来自真实 Unity 对象；
+- 验收器按 creature UID 比较行为字段交集：没有任何 UID 同时被 host/guest
+  本地模拟；
+- 停止双客户端与 Go、再启动新 Go 和新 Unity 后，reopen 重新取得
+  `48` 只本地 owner 并发布完整位姿，证明模拟权不依赖旧进程内存。
+
+快速真实协议/磁盘重启：
+[p2-simulation-protocol-20261225T110213Z.json](p2-simulation-protocol-20261225T110213Z.json)
+
+- guest `SIM_ACQUIRE` 成功，host 对同一 creature 得到 `SIM_DENIED busy`；
+- guest 释放后 host 取得模拟权，epoch/所有者广播与 server registry 一致；
+- target player、target lock、aggression、action、home、pose/health 跨真实 Go
+  进程重启逐字段一致，最终 revision/checkpoint 均为 19；
+- B2 只持久化粗粒度语义，不持久化完整 AI brain；跟随端不会启动远端攻击
+  组件，避免双伤害。
+
 ### 域覆盖真实样本
 
 记录：[p2-domain-coverage-20261225T180912Z.json](p2-domain-coverage-20261225T180912Z.json)
