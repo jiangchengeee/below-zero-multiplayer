@@ -137,3 +137,7 @@
   - 真实 Unity checkpoint revision43 跨 Go 重启恢复 Pipe(recipe=515)/in_progress=1；真实协议观察者在线收到同一 Pipe 增量
   - 修复所有动态实体 `ENTITY_FIELDS` 末尾多空参数的线协议 off-by-one；机器 suppression 延迟到 restore ready；测试器清理 232 个/2.1GB 已退出 PID 临时存档
   - 新增 D-49/D-50、R-49、P-97/P-98/P-99；真实/协议/失败迭代数据全部保存在 `docs/acceptance/`
+- 2026-12-25 · commit `3687f50`：1.0 协议版本握手（PTC-01/02/03）
+  - `HELLO` 必填协议版本，`WELCOME` 回传服务端版本；只在匹配后分配 playerId
+  - 缺版本/畸形/不匹配统一 `PROTOCOL_REJECTED`；客户端停重连并显示中英文提示
+  - 真实 Go 进程 1.24 秒验证四类握手，拒绝连接无迟到 WELCOME；新增 R-50/P-100/D-51
