@@ -129,3 +129,61 @@ func TestTransferCoordinatorKeepsWorldActive(t *testing.T) {
 		t.Fatalf("new coordinator close = %#v, %v", closed, err)
 	}
 }
+
+func TestAnonymousIdentityOwnsAndSharesPersistentWorld(t *testing.T) {
+	root := t.TempDir()
+	store, err := worldstore.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creator, err := identity.Anonymous("74f9c1a83bd47e2e9613a6f4d2e8c105")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := identity.Anonymous("00000000000000000000000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := New(store)
+	record, err := manager.Create(creator, "Anonymous shared world", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.ImportBase(creator, record.ID, bytes.NewReader([]byte("base"))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Join(member, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Open(creator, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	transferred, err := manager.TransferCoordinator(creator, member, record.ID)
+	if err != nil || transferred.Coordinator != member {
+		t.Fatalf("anonymous coordinator transfer = %#v, %v", transferred, err)
+	}
+	if _, err := manager.Close(member, record.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	reopenedStore, err := worldstore.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopenedManager := New(reopenedStore)
+	persisted, err := reopenedManager.GetForMember(creator, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Creator != creator || !persisted.IsMember(creator) ||
+		!persisted.IsMember(member) {
+		t.Fatalf("anonymous membership did not persist: %#v", persisted)
+	}
+	if _, err := reopenedManager.Delete(member, record.ID); !errors.Is(err, ErrNotCreator) {
+		t.Fatalf("anonymous non-creator delete error = %v", err)
+	}
+	if deleted, err := reopenedManager.Delete(creator, record.ID); err != nil ||
+		deleted.Status != world.StatusDeleting {
+		t.Fatalf("anonymous creator delete = %#v, %v", deleted, err)
+	}
+}

@@ -276,14 +276,20 @@ def stop_server(process: subprocess.Popen[bytes]) -> None:
 def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
     root = work_dir / "worlds"
     root.mkdir()
+    host_identity = "anon:74f9c1a83bd47e2e9613a6f4d2e8c105"
+    guest_identity = "anon:00000000000000000000000000000002"
     server = start_server(binary, root, port, work_dir / "server-1.log")
     host: WorldClient | None = None
     guest: WorldClient | None = None
     try:
         host = WorldClient(port=port, host="127.0.0.1", name="host",
-                           identity="steam:76561199684220342")
+                           identity=host_identity)
         guest = WorldClient(port=port, host="127.0.0.1", name="guest",
-                            identity="steam:76561199684220343")
+                            identity=guest_identity)
+        # New clients choose their identity before HELLO. A later IDENTITY
+        # message must not switch ownership after HELLO already locked it.
+        host.send("IDENTITY", "anon:ffffffffffffffffffffffffffffffff")
+        guest.send("IDENTITY", "anon:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
         host.send("WORLD_CREATE", "Restart World", 4)
         created = host.wait_for({"WORLD_CREATED", "WORLD_ERROR"})
         if created[0] == "WORLD_ERROR":
@@ -402,6 +408,8 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
     manifest_path = root / world_id / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
+    if manifest["creator"] != host_identity:
+        raise RuntimeError(f"anonymous creator identity changed: {manifest}")
     if manifest["latest_revision"] != 14 or manifest["checkpoint_revision"] != 14:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
@@ -409,7 +417,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
     reopened: WorldClient | None = None
     try:
         reopened = WorldClient(port=port, host="127.0.0.1", name="guest-again",
-                               identity="steam:76561199684220343")
+                               identity=guest_identity)
         reopened.send("WORLD_OPEN", world_id)
         opened = reopened.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
         if opened[0] == "WORLD_ERROR":

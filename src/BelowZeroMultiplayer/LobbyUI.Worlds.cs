@@ -875,7 +875,7 @@ namespace BelowZeroMultiplayer
             switch (code)
             {
                 case "world_store_unavailable": return Loc.T("服务器未启用持久世界存储", "World storage is disabled on the server");
-                case "identity_required": return Loc.T("等待 Steam 身份初始化", "Waiting for Steam identity");
+                case "identity_required": return Loc.T("等待本机身份初始化", "Waiting for local identity");
                 case "not_creator": return Loc.T("只有创建者可以执行此操作", "Only the creator can do that");
                 case "already_active": return Loc.T("世界正在另一场会话中运行", "The world already has an active session");
                 case "world_limit": return Loc.T("已达到可创建世界数量上限", "World limit reached");

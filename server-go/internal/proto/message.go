@@ -19,7 +19,7 @@ const (
 	TypeHello    = "HELLO"    // C→S: HELLO <名字> [持久 identity]
 	TypeWelcome  = "WELCOME"  // S→C: WELCOME <临时 playerId> [服务器确认的持久 identity]
 	TypeRename   = "RENAME"   // C→S: RENAME <新名字>（Steam 昵称晚于插件加载才拿到时用）
-	TypeIdentity = "IDENTITY" // C→S：Steam 昵称初始化后补报稳定身份
+	TypeIdentity = "IDENTITY" // C→S：旧客户端在 HELLO 后补报稳定身份；新客户端联网前已选定
 	TypeError    = "ERROR"    // S→C: ERROR <原因>（给客户端看的）
 
 	// 位置

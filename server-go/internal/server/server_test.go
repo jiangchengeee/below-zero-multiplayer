@@ -268,6 +268,69 @@ func TestWorldManagementRequiresPersistentIdentity(t *testing.T) {
 	assertNextMessage(t, client, "WORLD_ERROR create world_store_unavailable")
 }
 
+func TestHelloAnonymousIdentityIsCanonicalAndCannotChange(t *testing.T) {
+	srv := New(false)
+	client := &hub.Client{Send: make(chan []byte, 4)}
+	first := "anon:74f9c1a83bd47e2e9613a6f4d2e8c105"
+	second := "anon:00000000000000000000000000000001"
+
+	srv.handleHello(client, proto.Message{
+		Args: []string{"Explorer-4C2A", first},
+	})
+	welcome := strings.Split(string(<-client.Send), " ")
+	if len(welcome) != 3 || welcome[0] != "WELCOME" || welcome[2] != first {
+		t.Fatalf("welcome = %v", welcome)
+	}
+	if !client.PersistentIDLocked {
+		t.Fatal("identity supplied in HELLO must be locked immediately")
+	}
+
+	srv.handleIdentity(client, proto.Message{Args: []string{second}})
+	if client.PersistentID != first {
+		t.Fatalf("identity changed in-session: %q -> %q", first, client.PersistentID)
+	}
+}
+
+func TestLegacyIdentityReportCanReplaceFallbackOnlyBeforeUse(t *testing.T) {
+	srv := New(false)
+	client := &hub.Client{Send: make(chan []byte, 4)}
+	srv.handleHello(client, proto.Message{Args: []string{"Legacy"}})
+	<-client.Send
+	if client.PersistentIDLocked || !strings.HasPrefix(client.PersistentID, "dev:") {
+		t.Fatalf("legacy fallback = %q locked=%v",
+			client.PersistentID, client.PersistentIDLocked)
+	}
+
+	anon := "anon:74f9c1a83bd47e2e9613a6f4d2e8c105"
+	srv.handleIdentity(client, proto.Message{Args: []string{anon}})
+	if client.PersistentID != anon || !client.PersistentIDLocked {
+		t.Fatalf("legacy identity report = %q locked=%v",
+			client.PersistentID, client.PersistentIDLocked)
+	}
+
+	srv.handleIdentity(client, proto.Message{
+		Args: []string{"anon:00000000000000000000000000000001"},
+	})
+	if client.PersistentID != anon {
+		t.Fatalf("late identity changed after lock: %q", client.PersistentID)
+	}
+
+	used := &hub.Client{Send: make(chan []byte, 4)}
+	srv.handleHello(used, proto.Message{Args: []string{"Legacy world creator"}})
+	<-used.Send
+	fallback, ok := persistentIdentity(used)
+	if !ok {
+		t.Fatal("legacy fallback was not readable")
+	}
+	srv.handleIdentity(used, proto.Message{
+		Args: []string{"anon:00000000000000000000000000000002"},
+	})
+	if used.PersistentID != string(fallback) {
+		t.Fatalf("identity changed after fallback participated in world state: %q -> %q",
+			fallback, used.PersistentID)
+	}
+}
+
 type worldUploadConn struct {
 	messages [][]byte
 	written  [][]byte

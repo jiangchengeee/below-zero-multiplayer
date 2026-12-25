@@ -545,6 +545,7 @@ func (s *Server) handleHello(c *hub.Client, msg proto.Message) {
 	c.PlayerID = id
 	c.Name = name
 	c.PersistentID = string(persistentID)
+	c.PersistentIDLocked = idErr == nil
 
 	c.SendMessage(proto.Build(proto.TypeWelcome, strconv.Itoa(id), string(persistentID)))
 	log.Printf("[上线] %s（playerId=%d）", name, id)
@@ -573,7 +574,7 @@ func (s *Server) handleRename(c *hub.Client, msg proto.Message) {
 }
 
 func (s *Server) handleIdentity(c *hub.Client, msg proto.Message) {
-	if c.PlayerID == 0 {
+	if c.PlayerID == 0 || c.PersistentIDLocked {
 		return
 	}
 	persistentID, err := identity.Parse(msg.Arg(0))
@@ -581,6 +582,7 @@ func (s *Server) handleIdentity(c *hub.Client, msg proto.Message) {
 		return
 	}
 	c.PersistentID = string(persistentID)
+	c.PersistentIDLocked = true
 }
 
 // ---------------- 不可靠通道（裸 UDP） ----------------
@@ -1589,7 +1591,14 @@ func (s *Server) serveWorldDownTCP(conn transport.Conn, token string) {
 
 func persistentIdentity(c *hub.Client) (identity.ID, bool) {
 	id, err := identity.Parse(c.PersistentID)
-	return id, err == nil
+	if err != nil {
+		return "", false
+	}
+	// A legacy client may arrive without an identity and report one via
+	// IDENTITY. Once that fallback has participated in world state, lock it:
+	// changing it later would orphan creator/member/coordinator ownership.
+	c.PersistentIDLocked = true
+	return id, true
 }
 
 func (s *Server) worldError(c *hub.Client, operation, code string) {
