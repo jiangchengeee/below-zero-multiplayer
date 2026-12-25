@@ -5,6 +5,10 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <RootNamespace>BelowZeroMultiplayer.WorldSync.Core</RootNamespace>
+    <!-- This standalone project is consumed by the test project. The game
+         plugin links these sources directly, so production plugin builds do
+         not inherit this test override symbol. -->
+    <DefineConstants>$(DefineConstants);BZM_E2E</DefineConstants>
   </PropertyGroup>
 
 </Project>

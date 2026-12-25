@@ -57,6 +57,7 @@ namespace BelowZeroMultiplayer
 
         public string RoomId { get { return _roomId ?? ""; } }
 
+#if BZM_E2E
         /// <summary>自动化测试入口：走与界面按钮完全相同的协议路径。</summary>
         public bool CreateRoomForTest(string roomName, string saveSlot)
         {
@@ -82,6 +83,7 @@ namespace BelowZeroMultiplayer
             Sender("ROOM_JOIN", new[] { roomId });
             return true;
         }
+#endif
 
         /// <summary>房间成员的名字（队伍状态面板用）。</summary>
         public string GetMemberName(int id)

@@ -93,6 +93,7 @@ namespace BelowZeroMultiplayer.WorldState
             return true;
         }
 
+#if BZM_E2E
         public string CaptureDebug()
         {
             return Encode(_world.Capture());
@@ -104,6 +105,7 @@ namespace BelowZeroMultiplayer.WorldState
             _timer = 0f;
             return _world.SetOxygenFractionForTest(fraction);
         }
+#endif
 
         private void Send(string payload)
         {

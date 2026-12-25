@@ -5,6 +5,7 @@ using UnityEngine;
 
 namespace BelowZeroMultiplayer.WorldState
 {
+#if BZM_E2E
     internal sealed class SimulationOwnershipSnapshot
     {
         public string Entity;
@@ -15,6 +16,7 @@ namespace BelowZeroMultiplayer.WorldState
         public double AgeSeconds;
         public bool Local;
     }
+#endif
 
     /// <summary>
     /// Short-lived simulation authority for creatures and undocked vehicles.
@@ -155,6 +157,7 @@ namespace BelowZeroMultiplayer.WorldState
                 "exclusive", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
         }
 
+#if BZM_E2E
         public List<SimulationOwnershipSnapshot> CaptureDebug()
         {
             List<SimulationOwnershipSnapshot> result =
@@ -182,6 +185,7 @@ namespace BelowZeroMultiplayer.WorldState
             });
             return result;
         }
+#endif
 
         public void ResetSession()
         {

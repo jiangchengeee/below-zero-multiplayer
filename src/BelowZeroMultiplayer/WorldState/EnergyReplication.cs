@@ -106,11 +106,13 @@ namespace BelowZeroMultiplayer.WorldState
         {
             return _core.HandleMessage(new WorldMessage(msg.Type, msg.Args));
         }
+#if BZM_E2E
         public List<SyncEnergySlot> CaptureDebugState() { return _world.CaptureLoadedSlots(); }
         internal List<WorldEntityPosition> CaptureEntityPositionsForTest()
         {
             return _world.CaptureEntityPositions();
         }
+#endif
 
         public void ResetSession()
         {
@@ -118,6 +120,7 @@ namespace BelowZeroMultiplayer.WorldState
             _world.ResetSession();
         }
 
+#if BZM_E2E
         internal string DebugAdjustCharge(float delta)
         {
             EnergyMixin[] mixins = Resources.FindObjectsOfTypeAll<EnergyMixin>();
@@ -136,6 +139,7 @@ namespace BelowZeroMultiplayer.WorldState
             }
             return "";
         }
+#endif
 
         private void LogBeforeSend(string type, string[] args)
         {

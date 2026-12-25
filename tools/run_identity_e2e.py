@@ -22,7 +22,6 @@ from typing import Any
 
 from run_container_e2e import (
     PLUGIN_BUILT,
-    PLUGIN_PROJECT,
     SERVER_DIR,
     install_plugin,
     plugin_processes_running,
@@ -32,6 +31,7 @@ from run_container_e2e import (
     tail,
     wait_port,
 )
+from plugin_build import build_plugin
 
 
 REPO = Path(__file__).resolve().parent.parent
@@ -195,7 +195,7 @@ def main() -> int:
             server_binary = run_dir / "bzm-server"
             run_checked(["go", "build", "-o", str(server_binary), "./cmd/bzm-server"],
                         SERVER_DIR)
-            run_checked(["dotnet", "build", "-c", "Release"], PLUGIN_PROJECT.parent)
+            build_plugin(e2e=True)
         else:
             server_binary = run_dir / "bzm-server"
             built_server = SERVER_DIR / "bzm-server"

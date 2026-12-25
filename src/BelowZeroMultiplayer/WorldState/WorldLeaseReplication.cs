@@ -32,11 +32,13 @@ namespace BelowZeroMultiplayer.WorldState
             public double Deadline;
         }
 
+#if BZM_E2E
         private sealed class HeldLease
         {
             public Action Release;
             public double ReleaseAt;
         }
+#endif
 
         private readonly Plugin _plugin;
         private readonly Dictionary<string, Queue<Mutation>> _queues =
@@ -45,14 +47,20 @@ namespace BelowZeroMultiplayer.WorldState
             new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Request> _requests =
             new Dictionary<string, Request>(StringComparer.Ordinal);
+#if BZM_E2E
         private readonly Dictionary<string, HeldLease> _held =
             new Dictionary<string, HeldLease>(StringComparer.Ordinal);
+#endif
         private long _sequence;
         private bool _paused;
+#if BZM_E2E
         private int _deniedCount;
+#endif
 
+#if BZM_E2E
         public int DeniedCount { get { return _deniedCount; } }
         public int HeldCount { get { return _held.Count; } }
+#endif
         public bool HasPendingMutations
         {
             get { return _queues.Count > 0 || _requests.Count > 0 || _inFlight.Count > 0; }
@@ -90,7 +98,9 @@ namespace BelowZeroMultiplayer.WorldState
 
         public void Update()
         {
+#if BZM_E2E
             ReleaseExpiredHolds();
+#endif
             if (_plugin.IsPersistentWorldSession && _paused
                 && _plugin.IsWorldRestoreReady)
             {
@@ -132,10 +142,13 @@ namespace BelowZeroMultiplayer.WorldState
             _queues.Clear();
             _inFlight.Clear();
             _requests.Clear();
+#if BZM_E2E
             _held.Clear();
+#endif
             _paused = false;
         }
 
+#if BZM_E2E
         public void HoldForTest(string entity, int holdMs)
         {
             if (!_plugin.IsPersistentWorldSession || string.IsNullOrEmpty(entity)) return;
@@ -149,6 +162,7 @@ namespace BelowZeroMultiplayer.WorldState
                 };
             });
         }
+#endif
 
         private bool OnGranted(NetMessage msg)
         {
@@ -200,7 +214,9 @@ namespace BelowZeroMultiplayer.WorldState
 
         private void OnDenied(NetMessage msg)
         {
+#if BZM_E2E
             _deniedCount++;
+#endif
             string requestId = msg.Arg(0);
             if (requestId == "mutation")
             {
@@ -250,6 +266,7 @@ namespace BelowZeroMultiplayer.WorldState
                 LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
         }
 
+#if BZM_E2E
         private void ReleaseExpiredHolds()
         {
             if (_held.Count == 0) return;
@@ -270,5 +287,6 @@ namespace BelowZeroMultiplayer.WorldState
                 held.Release();
             }
         }
+#endif
     }
 }

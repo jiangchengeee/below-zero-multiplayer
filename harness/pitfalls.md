@@ -718,3 +718,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 新建 `world_cleanup.go` 三个统一入口，固定 sim → resource/拓扑 lease；leaveRoom 走 client scope，kick/readonly 走 identity scope，close/shutdown/fallback 走 World scope。成员/World 持久状态先更新，再撤销权限并广播；`WORLD_CLOSED` 和 checkpoint 都在 scope 清理之后。
 - **依据**: `server-go/internal/server/world_cleanup.go`；`server.go:handleWorldClose/leaveRoom`；`server_lifecycle.go:Shutdown`；`world_members.go`。
 - **验证**: 7 个生命周期单测 + 真实 TCP `world_lifecycle_e2e.py`：0.647 秒完成只读、踢出、交接、关世界、SIGTERM、重启，0 server 行为失败。
+
+**P-110 测试驱动虽默认关闭，却和全部 `BZM_E2E_*`/文件日志/测试钩子一起编进普通 Release DLL** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 插件构建 / E2E 测试钩子
+- **症状/风险**: 普通发布包只要进程环境误设 `BZM_E2E_ROLE+DIR` 就会启用自动建房、瞬移、lease 注入和结果文件写入；测试日志路径、driver 类型和大量 `ForTest` 方法也污染 Release 元数据。Core 身份解析还内置 `ExplicitTestOverride` 分支。
+- **修法**: `BzmE2E` 独立构建属性；E2E 输出到 `bin/E2E` 并由所有 Unity 启动器统一调用。driver 文件生产不编译，其他测试覆盖/操作/计数/日志块用 `#if BZM_E2E`；Core override 同符号编译，普通插件链接源码时不含该分支。新增双 flavour 自动二进制/源码审计。
+- **依据**: `BelowZeroMultiplayer.csproj`；`tools/plugin_build.py`；`tools/audit_release_surface.py`；`WorldStateTestDriver.cs`；`Plugin.cs`/`Plugin.Storage.cs`。
+- **验证**: 两轮严格 Release 0/0；生产 DLL 557,056 B，11 类禁止测试 token 命中 0，E2E DLL 589,824 B 测试入口完整；数据见 `docs/acceptance/1.0-release-surface-20261225T140602Z.json`。

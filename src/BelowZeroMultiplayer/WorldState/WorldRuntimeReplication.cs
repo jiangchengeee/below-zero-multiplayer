@@ -38,6 +38,7 @@ namespace BelowZeroMultiplayer.WorldState
             return _core.HandleMessage(new WorldMessage(msg.Type, msg.Args));
         }
 
+#if BZM_E2E
         public Dictionary<string, string> CaptureDebug(string domain)
         {
             return _world.ReadDomain(domain);
@@ -73,6 +74,7 @@ namespace BelowZeroMultiplayer.WorldState
             }
             return "";
         }
+#endif
 
     }
 }

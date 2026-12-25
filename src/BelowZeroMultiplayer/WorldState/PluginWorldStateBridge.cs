@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
+#if BZM_E2E
 using System.IO;
+#endif
 using System.Threading;
 using BelowZeroMultiplayer.WorldSync.Core;
 using UnityEngine;
@@ -57,7 +59,7 @@ namespace BelowZeroMultiplayer.WorldState
         }
     }
 
-    /// <summary>Per-domain log that also writes an isolated E2E file.</summary>
+    /// <summary>Per-domain log; E2E builds additionally write isolated files.</summary>
     internal sealed class PluginWorldSyncLog : ISyncLog
     {
         private readonly string _category;
@@ -78,6 +80,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (warning) Plugin.Log.LogWarning(line);
             else Plugin.Log.LogInfo(line);
 
+#if BZM_E2E
             string directory = Environment.GetEnvironmentVariable("BZM_E2E_DIR");
             string role = Environment.GetEnvironmentVariable("BZM_E2E_ROLE");
             if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(role)) return;
@@ -93,6 +96,7 @@ namespace BelowZeroMultiplayer.WorldState
                 }
             }
             catch { }
+#endif
         }
     }
 }

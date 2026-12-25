@@ -185,6 +185,7 @@ namespace BelowZeroMultiplayer.WorldState
             return true;
         }
 
+#if BZM_E2E
         internal string SetOxygenFractionForTest(float fraction)
         {
             Player player = Player.main;
@@ -197,6 +198,7 @@ namespace BelowZeroMultiplayer.WorldState
                 "R", CultureInfo.InvariantCulture)
                 + "/" + capacity.ToString("R", CultureInfo.InvariantCulture);
         }
+#endif
 
         private void ReconcileInventory(
             Inventory inventory, List<PlayerItemState> desiredList)

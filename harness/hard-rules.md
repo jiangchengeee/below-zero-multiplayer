@@ -206,3 +206,8 @@ durable/player wrapper 使用 `DisallowUnknownFields` 并检查尾随 JSON；pla
 踢出/只读是身份级撤销，可清该 identity 在此 World 的所有连接，但绝不能触碰其他 World。
 所有退出路径统一经 `revokeClientWorldAuthority`、`revokeIdentityWorldAuthority` 或 `revokeWorldScopeAuthority`；不得从资源 lease 推断或替代 simulation owner（P-109）。
 交接只清除离开者并保留在线继任者权限；关世界在 `WORLD_CLOSED` 前、优雅停机在 checkpoint 前撤销全 scope 的 sim 与资源/拓扑 lease（R-48/D-57）。
+
+**R-58 自动化测试驱动与覆盖必须编译期隔离，生产 Release 不得靠环境变量“碰巧禁用”。**
+E2E 使用独立 `-p:BzmE2E=true` 构建与 `bin/E2E` 产物（P-110）。`BZM_E2E_*`、UI 预览、测试身份覆盖、`ForTest`/`Debug*` 操作、测试计数、driver 和环境文件日志全部只在 `#if BZM_E2E` 内。
+生产 Release 必须用 `BzmE2E=false`；所有 Unity 测试启动器统一经 `tools/plugin_build.py:build_plugin(e2e=True)`，测试产物不得覆盖生产 DLL。
+每次修改测试入口或插件构建后运行 `python3 tools/audit_release_surface.py`：严格构建双 flavour，并同时对源码预处理块和 DLL 字符串做双向检查（D-58）。

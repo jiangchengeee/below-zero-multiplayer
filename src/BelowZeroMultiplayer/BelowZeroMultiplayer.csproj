@@ -7,11 +7,22 @@
     <RootNamespace>BelowZeroMultiplayer</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <Nullable>disable</Nullable>
+    <!-- E2E automation is a separate build flavor. Production Release must
+         not contain the environment overrides, test driver or file sinks. -->
+    <BzmE2E Condition="'$(BzmE2E)' == ''">false</BzmE2E>
 
     <!-- 游戏目录：默认是 Steam 的安装位置；换机器时改这里或传 -p:GameDir=... -->
     <GameDir Condition="'$(GameDir)' == ''">$(HOME)/Library/Application Support/Steam/steamapps/common/SubnauticaZero</GameDir>
     <ManagedDir>$(GameDir)/SubnauticaZero.app/Contents/Resources/Data/Managed</ManagedDir>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(BzmE2E)' == 'true'">
+    <DefineConstants>$(DefineConstants);BZM_E2E</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(BzmE2E)' != 'true'">
+    <Compile Remove="WorldState/Testing/WorldStateTestDriver.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- 让 dotnet SDK 能在 macOS 上编译 net472 -->

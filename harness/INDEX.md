@@ -249,3 +249,6 @@
 | P-108 | identity-only lease 会被旧连接/跨 World 清理误伤 | ✅ 已修 |
 | P-109 | 只读漏撤 sim；踢出/关世界/停机清理顺序颠倒 | ✅ 已修 |
 | D-57 | lease/sim 按连接持有；普通清理 client scope，管理撤销 identity scope | ✅ |
+| R-58 | 测试驱动/覆盖编译期隔离；生产 Release 与 E2E flavour 分离 | ✅ |
+| P-110 | Release DLL 携带 driver、环境覆盖、文件日志和 ForTest 钩子 | ✅ 已修 |
+| D-58 | 生产/E2E 两套产物；E2E 才定义 BZM_E2E，生产不含测试能力 | ✅ |

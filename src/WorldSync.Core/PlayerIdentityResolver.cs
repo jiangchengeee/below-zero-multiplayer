@@ -4,7 +4,9 @@ namespace BelowZeroMultiplayer.WorldSync.Core
 {
     public enum PlayerIdentitySource
     {
+#if BZM_E2E
         ExplicitTestOverride,
+#endif
         Steam,
         LocalAnonymous
     }
@@ -39,7 +41,9 @@ namespace BelowZeroMultiplayer.WorldSync.Core
     /// </summary>
     public sealed class PlayerIdentityResolver
     {
+#if BZM_E2E
         private readonly string _testOverride;
+#endif
         private readonly Func<string> _tryGetSteamIdentity;
         private readonly Func<string> _tryGetSteamName;
         private readonly LocalIdentityStore _store;
@@ -49,7 +53,6 @@ namespace BelowZeroMultiplayer.WorldSync.Core
         private SelectedPlayerIdentity _selected;
 
         public PlayerIdentityResolver(
-            string testOverride,
             Func<string> tryGetSteamIdentity,
             Func<string> tryGetSteamName,
             LocalIdentityStore store,
@@ -59,12 +62,24 @@ namespace BelowZeroMultiplayer.WorldSync.Core
                 throw new ArgumentNullException(nameof(store));
             if (steamGrace < TimeSpan.Zero)
                 throw new ArgumentOutOfRangeException(nameof(steamGrace));
-            _testOverride = testOverride ?? "";
             _tryGetSteamIdentity = tryGetSteamIdentity ?? (() => "");
             _tryGetSteamName = tryGetSteamName ?? (() => null);
             _store = store;
             _steamGrace = steamGrace;
         }
+
+#if BZM_E2E
+        public PlayerIdentityResolver(
+            string testOverride,
+            Func<string> tryGetSteamIdentity,
+            Func<string> tryGetSteamName,
+            LocalIdentityStore store,
+            TimeSpan steamGrace)
+            : this(tryGetSteamIdentity, tryGetSteamName, store, steamGrace)
+        {
+            _testOverride = testOverride ?? "";
+        }
+#endif
 
         public SelectedPlayerIdentity Selected { get { return _selected; } }
 
@@ -78,6 +93,7 @@ namespace BelowZeroMultiplayer.WorldSync.Core
                 _deadline = now + _steamGrace;
             }
 
+#if BZM_E2E
             string explicitIdentity;
             PlayerIdentityKind explicitKind;
             if (PlayerIdentity.TryParse(_testOverride, out explicitIdentity, out explicitKind))
@@ -89,6 +105,7 @@ namespace BelowZeroMultiplayer.WorldSync.Core
                     PlayerIdentitySource.ExplicitTestOverride);
                 return _selected;
             }
+#endif
 
             if (now < _deadline)
             {
@@ -118,6 +135,7 @@ namespace BelowZeroMultiplayer.WorldSync.Core
             return _selected;
         }
 
+#if BZM_E2E
         private string DisplayNameForExplicit(string identity, PlayerIdentityKind kind)
         {
             if (kind == PlayerIdentityKind.Anonymous)
@@ -126,6 +144,7 @@ namespace BelowZeroMultiplayer.WorldSync.Core
                 return SafeDisplayName(SafeInvoke(_tryGetSteamName));
             return PlayerIdentity.AnonymousDisplayName("anon:" + identity.Substring(identity.Length - 4));
         }
+#endif
 
         private static string SafeInvoke(Func<string> callback)
         {

@@ -278,3 +278,8 @@ ANIM 节流也 0.033s。
 背景：World 写权限由资源/拓扑 lease 和独立 simulation owner 共同表达；identity 用于持久归属，但同一 identity 重连会出现新旧连接并存。原 `worldlease` 只存 identity，普通断线既可能误清新连接，也可能跨 World 清理；管理员撤销则确实需要覆盖该 identity 的所有连接。
 决定：两个 Registry 的程序 lease 都带 `playerID`，普通 acquire/renew/authorize/release 和延迟断线清理只命中当前连接。资源 lease 为每实体/身份保留 playerID 高水位，拒绝旧连接重新取得。提供两种 scope API：`client` 清理只命中一个连接和一个 World；`identity` 清理用于 kick/只读，命中该身份在此 World 全部连接；`world` 清理用于关闭/停机。所有路径先撤销 simulation，再撤销资源与 SeaTruck topology lease。
 后果：旧连接清理不再制造新连接的 `not_owned`，不同 World 互不误伤，只读/踢出立即停止远端 AI 与拓扑写；在线成员在协调者交接后保持原权限。重复清理幂等，仍由各 Registry 自己维护授权，`worldPersistence` 不再承担 simulation 清理。
+
+**D-58 插件采用生产/E2E 两个编译产物，测试能力不进入发布 DLL**
+背景：E2E 自动化必须能直接操作真实 Unity，但运行时环境判断会让发布 DLL 继续携带 driver、测试日志、环境覆盖和修改钩子；一旦玩家环境被误设，正常路径就进入调试分支，二进制也持续膨胀。
+决定：`BzmE2E` MSBuild 属性定义 `BZM_E2E`，E2E 固定输出 `bin/E2E`，生产固定输出 `bin/Release`。Unity 测试启动器只构建/临时安装 E2E flavour；生产构建移除 driver 文件并用预处理块剔除所有测试覆盖、`ForTest`/`Debug*`、测试 DTO/计数/日志及 Core test override。`BZM_PROFILE` 保持生产，因为它是正常同机多开档案选择。
+后果：Release 环境变量无法开启测试自动化，测试代码也不在发布元数据中；代价是运行真实 Unity E2E 时必须使用 E2E DLL，所有启动器和新测试已统一走 `plugin_build.py`，自动审计防止后续回归。

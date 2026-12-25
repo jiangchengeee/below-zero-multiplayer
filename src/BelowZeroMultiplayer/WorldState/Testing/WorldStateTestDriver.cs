@@ -1,3 +1,4 @@
+#if BZM_E2E
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -1116,3 +1117,4 @@ namespace BelowZeroMultiplayer.WorldState
         }
     }
 }
+#endif

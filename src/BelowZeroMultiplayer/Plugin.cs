@@ -53,10 +53,13 @@ namespace BelowZeroMultiplayer
         private bool _identityResolved;
         private bool _allowSteamNameRefresh;
         private bool _steamNameResolved;
+#if BZM_E2E
         private string _identitySource = "";
         private string _localIdentityPath = "";
         private string _localIdentityOutcome = "";
+        private string _identityOverride = "";
         private bool _uiPreviewShown;
+#endif
 
         internal string NetworkPlayerIdentity
         {
@@ -68,6 +71,7 @@ namespace BelowZeroMultiplayer
             get { return _playerName; }
         }
 
+#if BZM_E2E
         internal string NetworkIdentitySourceForTest
         {
             get { return _identitySource; }
@@ -82,6 +86,7 @@ namespace BelowZeroMultiplayer
         {
             get { return _localIdentityOutcome; }
         }
+#endif
 
         /// <summary>从 Steam 昵称拿一个默认名字。拿不到就回退。</summary>
         private static string TryGetSteamName()
@@ -343,6 +348,7 @@ namespace BelowZeroMultiplayer
             _serverPort = Config.Bind("网络", "ServerPort", 7888, "联机服务器端口").Value;
             _transport = Config.Bind("网络", "Transport", "tcp",
                 "传输方式：tcp = 原来的一条 TCP 长连接；kcp = UDP（KCP 可靠通道 + 裸 UDP 不可靠通道，服务器要开 -net both）").Value;
+#if BZM_E2E
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BZM_E2E_ROLE")))
             {
                 string testHost = Environment.GetEnvironmentVariable("BZM_E2E_SERVER_HOST");
@@ -355,14 +361,16 @@ namespace BelowZeroMultiplayer
                     _serverPort = parsedPort;
                 _transport = "tcp";
             }
+#endif
             Log.LogInfo("BZM: 服务器地址 = " + _serverHost + ":" + _serverPort + " 传输=" + _transport);
             Log.LogInfo("BZM: 游戏语言 = " + Loc.CurrentLanguage);
 
             _playerName = "玩家";
-            string testIdentity = "";
+#if BZM_E2E
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BZM_E2E_ROLE")))
-                testIdentity = Environment.GetEnvironmentVariable("BZM_E2E_IDENTITY") ?? "";
-            ConfigureIdentityResolution(testIdentity);
+                _identityOverride = Environment.GetEnvironmentVariable("BZM_E2E_IDENTITY") ?? "";
+#endif
+            ConfigureIdentityResolution();
 
             // 启动时把上次留下的"临时房间存档"清掉（bzm_*）
             // 联机世界不再提供保存到本地单机存档的入口。
@@ -381,9 +389,11 @@ namespace BelowZeroMultiplayer
             // empty identity would make the server allocate a fallback ID
             // that later could not safely be migrated.
             TryResolveIdentity();
+#if BZM_E2E
             _worldStateTestDriver = WorldStateTestDriver.Create(
                 this, _ui, _containerReplication, _energyReplication,
                 _worldRuntimeReplication);
+#endif
 
             // 场景切换的"心跳"：看插件在切场景之后还活着没有
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
@@ -444,6 +454,7 @@ namespace BelowZeroMultiplayer
         ///   主菜单（没房间）→ 大厅页（搜房间、建房）
         ///   游戏里且没房间 → 什么都不做（这是需求里明确要的）
         /// </summary>
+#if BZM_E2E
         private void TryShowUiPreview()
         {
             if (_uiPreviewShown || _ui == null || !IsMainMenuReadyForTest) return;
@@ -452,6 +463,7 @@ namespace BelowZeroMultiplayer
             _uiPreviewShown = true;
             _ui.OpenWorldPageForPreview(page == "create");
         }
+#endif
 
         private void HandleHotkey()
         {
@@ -1316,13 +1328,14 @@ namespace BelowZeroMultiplayer
 
         public static volatile bool IsLoadingScene;
 
-        private void ConfigureIdentityResolution(string testIdentity)
+        private void ConfigureIdentityResolution()
         {
             string profile = Environment.GetEnvironmentVariable("BZM_PROFILE") ?? "";
             string path = IdentityProfile.PathFor(Paths.ConfigPath, profile);
             LocalIdentityStore store = new LocalIdentityStore(path);
             Func<string> steamIdentity = TryGetSteamIdentity;
             Func<string> steamName = TryGetSteamName;
+#if BZM_E2E
             bool e2eRoleSet =
                 !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BZM_E2E_ROLE"));
             if (e2eRoleSet
@@ -1335,12 +1348,21 @@ namespace BelowZeroMultiplayer
                 steamIdentity = () => "";
                 steamName = () => "";
             }
+#endif
+#if BZM_E2E
             _identityResolver = new PlayerIdentityResolver(
-                testIdentity,
+                _identityOverride,
                 steamIdentity,
                 steamName,
                 store,
                 TimeSpan.FromSeconds(2));
+#else
+            _identityResolver = new PlayerIdentityResolver(
+                steamIdentity,
+                steamName,
+                store,
+                TimeSpan.FromSeconds(2));
+#endif
             Log.LogInfo("BZM: 身份选择开始（Steam 优先，2 秒后回退本机匿名身份；档案文件="
                 + path + "）");
         }
@@ -1385,6 +1407,7 @@ namespace BelowZeroMultiplayer
             _allowSteamNameRefresh = selected.Kind == PlayerIdentityKind.Steam;
             _steamNameResolved = !string.IsNullOrEmpty(selected.DisplayName);
 
+#if BZM_E2E
             string source;
             switch (selected.Source)
             {
@@ -1403,6 +1426,9 @@ namespace BelowZeroMultiplayer
                 : "";
             Log.LogInfo("BZM: 持久玩家身份 = " + selected.Identity
                 + "（来源=" + source + "）");
+#else
+            Log.LogInfo("BZM: 持久玩家身份 = " + selected.Identity);
+#endif
 
             LocalIdentityRecord local = selected.LocalRecord;
             if (local != null)
@@ -1438,7 +1464,9 @@ namespace BelowZeroMultiplayer
             TryResolveName();
 
             HandleHotkey();
+#if BZM_E2E
             TryShowUiPreview();
+#endif
             PumpNetwork();
             _containerReplication.Update();
             _worldLeaseReplication.Update();
@@ -1449,7 +1477,9 @@ namespace BelowZeroMultiplayer
             _durableEntityReplication.Update();
             _playerStateReplication.Update();
             _worldRuntimeReplication.Update();
+#if BZM_E2E
             if (_worldStateTestDriver != null) _worldStateTestDriver.Tick();
+#endif
             SendAnimState();
             SendVehicleState();
             SendVehicleHealth();

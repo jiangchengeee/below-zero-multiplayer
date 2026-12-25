@@ -18,7 +18,6 @@ from typing import Any
 
 from run_container_e2e import (
     PLUGIN_BUILT,
-    PLUGIN_PROJECT,
     SERVER_DIR,
     choose_port,
     install_plugin,
@@ -30,6 +29,7 @@ from run_container_e2e import (
     wait_port,
     wait_port_closed,
 )
+from plugin_build import build_plugin
 from run_p1_stress_e2e import MetricsSampler
 
 
@@ -325,8 +325,7 @@ def main() -> int:
                  "./cmd/bzm-server"],
                 SERVER_DIR,
             )
-            run_checked(["dotnet", "build", "-c", "Release"],
-                        PLUGIN_PROJECT.parent)
+            build_plugin(e2e=True)
         if not PLUGIN_BUILT.exists():
             raise RuntimeError(f"找不到插件 {PLUGIN_BUILT}")
         plugin_target, plugin_backup = install_plugin(game_dir, run_dir)

@@ -23,7 +23,9 @@ namespace BelowZeroMultiplayer
         private WorldLeaseReplication _worldLeaseReplication;
         private SimulationOwnershipReplication _simulationOwnership;
         private SeaTruckTopologyReplication _seaTruckTopology;
+#if BZM_E2E
         private WorldStateTestDriver _worldStateTestDriver;
+#endif
         private readonly Dictionary<string, string> _lastLoadedPresence =
             new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -59,6 +61,7 @@ namespace BelowZeroMultiplayer
             get { return _net != null ? _net.PlayerId : 0; }
         }
 
+#if BZM_E2E
         internal bool TryGetLocalPlayerPositionForTest(out Vector3 position)
         {
             Vector3? current = ReadMyPosition();
@@ -77,6 +80,7 @@ namespace BelowZeroMultiplayer
             Player.main.SetPosition(position, Player.main.transform.rotation);
             return true;
         }
+#endif
 
         internal bool IsPersistentWorldSession
         {
@@ -208,6 +212,7 @@ namespace BelowZeroMultiplayer
             }
             return false;
         }
+#if BZM_E2E
         internal List<BaseGeometrySnapshot> CaptureBaseGeometryForTest()
         {
             return _baseReplication != null
@@ -226,6 +231,7 @@ namespace BelowZeroMultiplayer
                 ? _playerStateReplication.CaptureDebug()
                 : "";
         }
+#endif
         internal bool HasPendingLeaseMutationsForPlayerState
         {
             get
@@ -234,6 +240,7 @@ namespace BelowZeroMultiplayer
                     && _worldLeaseReplication.HasPendingMutations;
             }
         }
+#if BZM_E2E
         internal int LeaseDenialCountForTest
         {
             get
@@ -282,6 +289,7 @@ namespace BelowZeroMultiplayer
                     ? _seaTruckTopology.GroupCountForTest : 0;
             }
         }
+#endif
 
         internal static void NotifySeaTruckTopologyChanged()
         {
@@ -289,6 +297,7 @@ namespace BelowZeroMultiplayer
             _instance._seaTruckTopology.OnNativeTopologyChanged();
         }
 
+#if BZM_E2E
         internal string DetachSeaTruckTailForTest()
         {
             SeaTruckSegment[] segments =
@@ -349,6 +358,7 @@ namespace BelowZeroMultiplayer
             }
             return "";
         }
+#endif
 
         internal void RequestMaterializedWorldResync()
         {
@@ -356,11 +366,13 @@ namespace BelowZeroMultiplayer
                 _ui.RequestWorldResync();
         }
 
+#if BZM_E2E
         internal string SetOxygenForTest(float fraction)
         {
             return _playerStateReplication != null
                 ? _playerStateReplication.DebugSetOxygen(fraction) : "";
         }
+#endif
 
         internal static void OnWorldCoordinatorChanged(string worldId, int coordinatorPid)
         {
@@ -387,6 +399,7 @@ namespace BelowZeroMultiplayer
             Plugin.Log.LogInfo("BZM: 已接管持久世界协调者，开始发布权威基线");
         }
 
+#if BZM_E2E
         internal bool IsWorldReadyForTest
         {
             get
@@ -405,6 +418,7 @@ namespace BelowZeroMultiplayer
                 catch { return false; }
             }
         }
+#endif
 
         /// <summary>
         /// Only the room host publishes the baseline for shared containers.
@@ -415,7 +429,9 @@ namespace BelowZeroMultiplayer
         {
             get
             {
+#if BZM_E2E
                 if (_disableWorldSnapshotsForTest) return false;
+#endif
                 if (IsPersistentWorldSession
                     && (!_worldRestoreReady
                         || UnityEngine.Time.unscaledTime - _worldRestoreLoadedAt < 3f
@@ -428,13 +444,17 @@ namespace BelowZeroMultiplayer
             }
         }
 
+#if BZM_E2E
         private bool _disableWorldSnapshotsForTest;
+#endif
         private float _worldRestoreLoadedAt;
 
+#if BZM_E2E
         internal void DisableWorldSnapshotsForTest()
         {
             _disableWorldSnapshotsForTest = true;
         }
+#endif
 
         internal void SendWorldState(string type, params string[] args)
         {
@@ -672,6 +692,7 @@ namespace BelowZeroMultiplayer
             return true;
         }
 
+#if BZM_E2E
         internal int HoldContainerLeasesForTest(int holdMs)
         {
             if (_containerReplication == null || _worldLeaseReplication == null)
@@ -687,6 +708,7 @@ namespace BelowZeroMultiplayer
             }
             return held;
         }
+#endif
 
         internal static void ContainerAdded(ItemsContainer container, InventoryItem item)
         {

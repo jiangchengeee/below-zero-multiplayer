@@ -133,6 +133,21 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 
 完整路径矩阵与失败策略见 [写权限生命周期与清理顺序](../21-写权限生命周期与清理顺序.md)。
 
+### 测试钩子与发布构建隔离
+
+记录：[1.0-release-surface-20261225T140602Z.json](1.0-release-surface-20261225T140602Z.json)
+
+`python3 tools/audit_release_surface.py` 实际执行生产与 E2E 两轮严格 Release 构建：
+
+- 两轮均启用 `TreatWarningsAsErrors=true`，结果 0 warning / 0 error；
+- 11 类测试/自动化 token 在 `src/BelowZeroMultiplayer` 与 `src/WorldSync.Core` 的全部出现都位于 `#if BZM_E2E`；
+- 生产 DLL 557,056 B：`BZM_E2E_*`、`BZM_UI_PREVIEW`、`WorldStateTestDriver`、`BZM-E2E`、`ForTest`、`CaptureDebug`、`HoldForTest`、调试操作与 `ExplicitTestOverride` 全部命中 0；
+- 生产 DLL 仍包含正常能力 `BZM_PROFILE`、`WorldLeaseReplication`、`WORLD_OPEN`；
+- E2E DLL 589,824 B：上述测试驱动、环境覆盖、强制 Steam stub、测试身份与操作入口全部存在；
+- 测试启动器统一构建 `bin/E2E`，不再用普通 Release DLL 执行 Unity 自动化。
+
+完整编译边界与环境变量白名单见 [测试钩子与发布构建隔离](../22-测试钩子与发布构建隔离.md)。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

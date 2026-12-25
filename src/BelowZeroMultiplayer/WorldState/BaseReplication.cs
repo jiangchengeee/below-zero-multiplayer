@@ -147,10 +147,12 @@ namespace BelowZeroMultiplayer.WorldState
             });
         }
 
+#if BZM_E2E
         public List<BaseGeometrySnapshot> CaptureDebug()
         {
             return _world.CaptureAll();
         }
+#endif
 
         public bool HandleNetworkMessage(NetMessage msg)
         {

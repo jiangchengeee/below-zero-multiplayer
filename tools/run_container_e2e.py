@@ -26,10 +26,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+from plugin_build import PLUGIN_E2E_DLL, build_plugin
+
 
 REPO = Path(__file__).resolve().parent.parent
-PLUGIN_PROJECT = REPO / "src" / "BelowZeroMultiplayer" / "BelowZeroMultiplayer.csproj"
-PLUGIN_BUILT = REPO / "src" / "BelowZeroMultiplayer" / "bin" / "Release" / "BelowZeroMultiplayer.dll"
+PLUGIN_BUILT = PLUGIN_E2E_DLL
 SERVER_DIR = REPO / "server-go"
 
 
@@ -720,7 +721,7 @@ def main() -> int:
         if not args.skip_build:
             if not args.external_host:
                 run_checked(["go", "build", "-o", str(server_binary), "./cmd/bzm-server"], SERVER_DIR)
-            run_checked(["dotnet", "build", "-c", "Release"], PLUGIN_PROJECT.parent)
+            build_plugin(e2e=True)
         elif not args.external_host:
             built_server = SERVER_DIR / "bzm-server"
             if not built_server.exists():

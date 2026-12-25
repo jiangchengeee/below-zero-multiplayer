@@ -58,7 +58,7 @@ namespace BelowZeroMultiplayer.WorldState
             // Presence includes every loaded machine so simulation ownership
             // can be claimed. Field replication is filtered separately below:
             // a follower must not baseline or mutate a machine it does not own.
-            List<DurableEntityObservation> current = _world.CaptureDebug();
+            List<DurableEntityObservation> current = _world.CaptureForReplication();
             if (!_baselineSent)
             {
                 List<DurableEntityObservation> baseline =
@@ -146,10 +146,12 @@ namespace BelowZeroMultiplayer.WorldState
             return false;
         }
 
+#if BZM_E2E
         public List<DurableEntityObservation> CaptureDebug()
         {
-            return _world.CaptureDebug();
+            return _world.CaptureForReplication();
         }
+#endif
 
         private bool ApplyIncoming(
             string kind, string uid, bool present, string[] args, int start)

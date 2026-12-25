@@ -37,6 +37,7 @@ namespace BelowZeroMultiplayer.WorldState
             _world = new UnitySeaTruckTopology();
         }
 
+#if BZM_E2E
         internal ulong GenerationForTest { get { return _generation; } }
         internal int GroupCountForTest
         {
@@ -55,6 +56,7 @@ namespace BelowZeroMultiplayer.WorldState
             string error;
             return SeaTruckTopology.EncodeSnapshot(_authoritative, out error);
         }
+#endif
 
         public void ResetSession()
         {

@@ -66,7 +66,9 @@ namespace BelowZeroMultiplayer
         private int _worldUploadCount;
         private bool _worldUploadStarted;
         private string _lastCreatedWorldID;
+#if BZM_E2E
         private bool _worldPreparedForTest;
+#endif
         private string _worldDownloadID;
         private string _worldReadySlot;
         private volatile bool _worldDownloading;
@@ -105,6 +107,7 @@ namespace BelowZeroMultiplayer
         public bool HasActiveSession { get { return InRoom || IsInWorldSession; } }
         public string WorldSessionId { get { return _worldSessionId ?? ""; } }
         public string LastCreatedWorldID { get { return _lastCreatedWorldID ?? ""; } }
+#if BZM_E2E
         public bool IsWorldPreparedForTest { get { return _worldPreparedForTest; } }
 
         public bool CreateWorldForTest(string name, int maxPlayers, string slot)
@@ -159,6 +162,7 @@ namespace BelowZeroMultiplayer
             }
             return true;
         }
+#endif
 
         private void BuildWorldPages()
         {
@@ -328,7 +332,9 @@ namespace BelowZeroMultiplayer
                 case "WORLD_CREATED":
                     _pendingWorldImportID = msg.Arg(0);
                     _lastCreatedWorldID = msg.Arg(0);
+#if BZM_E2E
                     _worldPreparedForTest = false;
+#endif
                     if (!string.IsNullOrEmpty(_pendingWorldImportSlot))
                     {
                         StartWorldUpload(_pendingWorldImportSlot);
@@ -357,8 +363,10 @@ namespace BelowZeroMultiplayer
                         StartWorldTcpUpload(msg.Arg(1));
                     break;
                 case "WORLD_IMPORT_DONE":
+#if BZM_E2E
                     if (msg.Arg(0) == _lastCreatedWorldID)
                         _worldPreparedForTest = true;
+#endif
                     FinishWorldImport(msg.Arg(0));
                     break;
                 case "WORLD_OPENED":
@@ -596,12 +604,14 @@ namespace BelowZeroMultiplayer
             Plugin.ResetWorldAnnounce();
         }
 
+#if BZM_E2E
         public bool JoinWorldForTest(string worldID)
         {
             if (Sender == null || string.IsNullOrEmpty(worldID)) return false;
             Sender("WORLD_JOIN", new[] { worldID.Trim() });
             return true;
         }
+#endif
 
         public void RequestWorldResync()
         {

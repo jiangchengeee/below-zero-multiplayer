@@ -163,6 +163,7 @@ namespace BelowZeroMultiplayer.WorldState
             return _core.HandleMessage(new WorldMessage(msg.Type, msg.Args));
         }
 
+#if BZM_E2E
         internal List<SyncContainerSnapshot> CaptureDebugState()
         {
             return _world.CaptureLoadedContainers();
@@ -203,6 +204,7 @@ namespace BelowZeroMultiplayer.WorldState
         {
             get { return _lastSnapshotActivity; }
         }
+#endif
 
         internal bool HasPendingRestoreWork
         {

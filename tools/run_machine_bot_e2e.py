@@ -21,7 +21,6 @@ from types import SimpleNamespace
 
 from run_container_e2e import (
     PLUGIN_BUILT,
-    PLUGIN_PROJECT,
     SERVER_DIR,
     cleanup_stale_process_saves,
     choose_port,
@@ -31,6 +30,7 @@ from run_container_e2e import (
     stop_process,
     wait_port,
 )
+from plugin_build import build_plugin
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "server"))
@@ -86,10 +86,7 @@ def main() -> int:
                 ["go", "build", "-o", str(server_binary), "./cmd/bzm-server"],
                 cwd=SERVER_DIR, check=True,
             )
-            subprocess.run(
-                ["dotnet", "build", "-c", "Release"], cwd=PLUGIN_PROJECT.parent,
-                check=True,
-            )
+            build_plugin(e2e=True)
         else:
             shutil.copy2(SERVER_DIR / "bzm-server", server_binary)
         plugin_target, plugin_backup = install_plugin(game_dir, run_dir)

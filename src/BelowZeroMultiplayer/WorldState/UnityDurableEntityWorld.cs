@@ -25,7 +25,7 @@ namespace BelowZeroMultiplayer.WorldState
             return CaptureAll(true);
         }
 
-        public List<DurableEntityObservation> CaptureDebug()
+        public List<DurableEntityObservation> CaptureForReplication()
         {
             return CaptureAll(false);
         }

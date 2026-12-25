@@ -45,12 +45,20 @@ ssh root@8.148.11.139 "systemctl start bzm-server && systemctl is-active bzm-ser
 
 ## 客户端 DLL
 ```bash
-dotnet build src/BelowZeroMultiplayer/BelowZeroMultiplayer.csproj -c Release
+python3 tools/plugin_build.py
 cp src/BelowZeroMultiplayer/bin/Release/BelowZeroMultiplayer.dll \
    "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero/BepInEx/plugins/"
 ```
 
-当前已复制 P1 压测修复版 DLL，SHA-256 `e6d43ae5d2c00c2fe10a90573bce7f807846e9409bd586e4579f2a06a7e616fe`。
+生产构建不包含测试驱动或任何 `BZM_E2E_*` 分支。真实 Unity 自动化由启动器自动构建独立 E2E 产物：
+```bash
+python3 tools/plugin_build.py --e2e
+# 输出 src/BelowZeroMultiplayer/bin/E2E/BelowZeroMultiplayer.dll
+python3 tools/audit_release_surface.py
+```
+`run_container_e2e.py`、`run_identity_e2e.py`、`run_machine_bot_e2e.py`、`run_p1_stress_e2e.py`、`run_p1_spatial_e2e.py` 都调用 `build_plugin(e2e=True)`；不要手工把 `bin/E2E` 当成发布 DLL。
+
+当前生产构建 SHA-256 与 E2E 构建 SHA-256 以最新 `docs/acceptance/1.0-release-surface-*.json` 为准。
 默认匿名档案是 `BepInEx/config/bzm-identity.json`；同一台机器无 Steam 多开时使用
 `BZM_PROFILE=player2 ./run_bepinex.sh ...`，对应 `bzm-identity-player2.json`。
 

@@ -205,6 +205,7 @@ namespace BelowZeroMultiplayer.WorldState
                 ReconcileEquipment(target.Equipment, containerUid, state);
         }
 
+#if BZM_E2E
         /// <summary>Test driver action: move one real inventory item between two loaded storages.</summary>
         internal string MoveFirstAvailableItem()
         {
@@ -327,6 +328,7 @@ namespace BelowZeroMultiplayer.WorldState
                 if (item != null && item.item != null) count++;
             return count;
         }
+#endif
 
         private List<SyncContainerItem> ReadItems(ContainerTarget target)
         {

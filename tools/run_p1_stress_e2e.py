@@ -23,7 +23,6 @@ from typing import Any
 
 from run_container_e2e import (
     PLUGIN_BUILT,
-    PLUGIN_PROJECT,
     SERVER_DIR,
     choose_port,
     compare_reports,
@@ -35,6 +34,7 @@ from run_container_e2e import (
     tail,
     wait_port,
 )
+from plugin_build import build_plugin
 
 
 REPO = Path(__file__).resolve().parent.parent
@@ -333,8 +333,7 @@ def main() -> int:
             run_checked(
                 ["go", "build", "-o", str(run_dir / "bzm-server"),
                  "./cmd/bzm-server"], SERVER_DIR)
-            run_checked(["dotnet", "build", "-c", "Release"],
-                        PLUGIN_PROJECT.parent)
+            build_plugin(e2e=True)
         if not PLUGIN_BUILT.exists():
             raise RuntimeError(f"找不到插件 {PLUGIN_BUILT}")
         plugin_target, plugin_backup = install_plugin(game_dir, run_dir)
