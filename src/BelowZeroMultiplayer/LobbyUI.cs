@@ -849,6 +849,9 @@ namespace BelowZeroMultiplayer
                 case "WORLD_RESTORE_ENTITY":
                 case "WORLD_RESTORE_PLAYER_STATE":
                 case "WORLD_RESTORE_END":
+                case "WORLD_MEMBER":
+                case "WORLD_MEMBERS_END":
+                case "WORLD_MEMBER_UPDATED":
                 case "WORLD_ERROR":
                     OnWorldServerMessage(msg);
                     break;

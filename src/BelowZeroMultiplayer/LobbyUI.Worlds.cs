@@ -18,21 +18,35 @@ namespace BelowZeroMultiplayer
         private sealed class WorldEntry
         {
             public string Id, Name, Status;
+            public string Role;
             public int Members, Max, IsCreator;
             public long LastPlayed;
             public ulong Revision, Checkpoint;
         }
 
+        private sealed class WorldMemberEntry
+        {
+            public string Identity, Role;
+            public bool Online;
+        }
+
         private GameObject _worldHubPage;
         private GameObject _worldCreatePage;
+        private GameObject _worldMembersPage;
         private Transform _worldListRoot;
+        private Transform _worldMembersRoot;
         private Text _worldSummary;
+        private Text _worldMembersSummary;
         private InputField _worldNameInput;
         private InputField _worldJoinInput;
         private Button _worldFreezeButton;
         private Text _worldCreateSummary;
         private readonly List<Button> _worldMaxButtons = new List<Button>();
         private readonly List<WorldEntry> _worlds = new List<WorldEntry>();
+        private readonly List<WorldMemberEntry> _worldMembers = new List<WorldMemberEntry>();
+        private string _worldMembersWorldID;
+        private string _worldMembersWorldName;
+        private string _worldMembersOwnRole;
         private bool _worldCreateFromLocal = true;
         private int _worldCreateMax = 4;
         private string _pendingWorldImportSlot;
@@ -150,6 +164,7 @@ namespace BelowZeroMultiplayer
         {
             BuildWorldHubPage();
             BuildWorldCreatePage();
+            BuildWorldMembersPage();
         }
 
         private void BuildWorldHubPage()
@@ -330,6 +345,8 @@ namespace BelowZeroMultiplayer
                         Members = msg.IntArg(3), Max = msg.IntArg(4), IsCreator = msg.IntArg(5),
                         LastPlayed = ParseLong(msg.Arg(6)), Revision = ParseULong(msg.Arg(7)),
                         Checkpoint = ParseULong(msg.Arg(8)),
+                        Role = !string.IsNullOrEmpty(msg.Arg(9)) ? msg.Arg(9)
+                            : (msg.IntArg(5) != 0 ? "creator" : "member"),
                     });
                     break;
                 case "WORLD_LIST_END":
@@ -420,6 +437,24 @@ namespace BelowZeroMultiplayer
                             + _worldRestoreRevision);
                     }
                     break;
+                case "WORLD_MEMBER":
+                    if (msg.Arg(0) == _worldMembersWorldID)
+                    {
+                        _worldMembers.Add(new WorldMemberEntry
+                        {
+                            Identity = msg.Arg(1),
+                            Role = msg.Arg(2),
+                            Online = msg.IntArg(3) != 0,
+                        });
+                    }
+                    break;
+                case "WORLD_MEMBERS_END":
+                    if (msg.Arg(0) == _worldMembersWorldID)
+                        RebuildWorldMembers();
+                    break;
+                case "WORLD_MEMBER_UPDATED":
+                    OnWorldMemberUpdated(msg);
+                    break;
                 case "WORLD_ERROR":
                     if (msg.Arg(0) == "open") _adoptCurrentGameWorldID = null;
                     if (msg.Arg(0) == "import") CancelNewGameUpload();
@@ -499,6 +534,14 @@ namespace BelowZeroMultiplayer
                 Text owner = MakeText(card.transform, Loc.T("由我创建", "OWNED BY ME"), 12,
                     TextAnchor.MiddleCenter, new Vector2(-338f, -43f), new Vector2(100f, 20f));
                 owner.color = UiStyle.Accent;
+            }
+
+            if (world.Role == "creator" || world.Role == "admin")
+            {
+                WorldEntry captured = world;
+                MakeButton(card.transform, Loc.T("成员", "Members"),
+                    new Vector2(142f, 32f), new Vector2(92f, 30f),
+                    () => OpenWorldMembers(captured), BtnKind.Normal);
             }
 
             if (world.Status == "READY" || world.Status == "OFFLINE" || world.Status == "ACTIVE")
@@ -838,6 +881,207 @@ namespace BelowZeroMultiplayer
             thread.Start();
         }
 
+        private void BuildWorldMembersPage()
+        {
+            _worldMembersPage = NewPage("WorldMembersPage");
+            MakeButton(_worldMembersPage.transform, Loc.T("← 返回世界", "← Back to worlds"),
+                new Vector2(-382f, 208f), new Vector2(160f, 42f),
+                () => ShowPage(_worldHubPage));
+            MakeButton(_worldMembersPage.transform, Loc.T("刷新", "Refresh"),
+                new Vector2(368f, 208f), new Vector2(110f, 42f),
+                () => RequestWorldMembers(_worldMembersWorldID));
+
+            Text kicker = MakeText(_worldMembersPage.transform, Loc.T("世界成员", "WORLD MEMBERS"),
+                14, TextAnchor.MiddleLeft, new Vector2(-330f, 164f), new Vector2(260f, 24f));
+            kicker.color = UiStyle.Accent;
+            _worldMembersSummary = MakeText(_worldMembersPage.transform, "",
+                17, TextAnchor.MiddleLeft, new Vector2(70f, 164f), new Vector2(610f, 26f));
+            _worldMembersSummary.color = UiStyle.TextDim;
+
+            GameObject scrollGo = NewStretch("MemberScroll", _worldMembersPage.transform,
+                new Vector2(50f, 54f), new Vector2(-50f, -132f));
+            ScrollRect scroll = scrollGo.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 28f;
+            GameObject viewport = NewStretch("Viewport", scrollGo.transform, Vector2.zero, Vector2.zero);
+            viewport.AddComponent<Image>().color = new Color(0, 0, 0, 0.001f);
+            viewport.AddComponent<Mask>().showMaskGraphic = false;
+            scroll.viewport = viewport.GetComponent<RectTransform>();
+            GameObject content = new GameObject("Content");
+            content.transform.SetParent(viewport.transform, false);
+            RectTransform crt = content.AddComponent<RectTransform>();
+            crt.anchorMin = new Vector2(0f, 1f);
+            crt.anchorMax = new Vector2(1f, 1f);
+            crt.pivot = new Vector2(0.5f, 1f);
+            crt.anchoredPosition = Vector2.zero;
+            crt.sizeDelta = Vector2.zero;
+            VerticalLayoutGroup layout = content.AddComponent<VerticalLayoutGroup>();
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            layout.spacing = 12f;
+            ContentSizeFitter fitter = content.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            scroll.content = crt;
+            _worldMembersRoot = content.transform;
+        }
+
+        private void OpenWorldMembers(WorldEntry world)
+        {
+            _worldMembersWorldID = world.Id;
+            _worldMembersWorldName = world.Name;
+            _worldMembersOwnRole = world.Role;
+            _worldMembers.Clear();
+            if (_worldMembersSummary != null)
+                _worldMembersSummary.text = world.Name + Loc.T(" · 正在读取成员…", " · Loading members…");
+            ShowPage(_worldMembersPage);
+            RequestWorldMembers(world.Id);
+        }
+
+        private void RequestWorldMembers(string worldID)
+        {
+            if (string.IsNullOrEmpty(worldID)) return;
+            _worldMembers.Clear();
+            if (_worldMembersRoot != null)
+            {
+                for (int i = _worldMembersRoot.childCount - 1; i >= 0; i--)
+                    DestroyImmediate(_worldMembersRoot.GetChild(i).gameObject);
+            }
+            if (Sender != null) Sender("WORLD_MEMBERS_REQ", new[] { worldID });
+        }
+
+        private void RebuildWorldMembers()
+        {
+            if (_worldMembersRoot == null) return;
+            for (int i = _worldMembersRoot.childCount - 1; i >= 0; i--)
+                DestroyImmediate(_worldMembersRoot.GetChild(i).gameObject);
+            if (_worldMembersSummary != null)
+                _worldMembersSummary.text = _worldMembersWorldName + " · "
+                    + _worldMembers.Count + Loc.T(" 个身份", " identities");
+            for (int i = 0; i < _worldMembers.Count; i++)
+                BuildWorldMemberRow(_worldMembers[i]);
+        }
+
+        private void BuildWorldMemberRow(WorldMemberEntry member)
+        {
+            GameObject row = new GameObject("MemberRow", typeof(RectTransform));
+            row.transform.SetParent(_worldMembersRoot, false);
+            Image background = row.AddComponent<Image>();
+            background.sprite = UiStyle.Rounded;
+            background.type = Image.Type.Sliced;
+            background.color = UiStyle.Surface;
+            AddOutline(row.transform);
+            LayoutElement layout = row.AddComponent<LayoutElement>();
+            layout.preferredHeight = 82f;
+            layout.minHeight = 82f;
+
+            Text identity = MakeText(row.transform, FriendlyIdentity(member.Identity),
+                17, TextAnchor.MiddleLeft, new Vector2(-185f, 14f), new Vector2(410f, 26f));
+            identity.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Text detail = MakeText(row.transform,
+                RoleText(member.Role) + (member.Online
+                    ? Loc.T(" · 在线", " · online")
+                    : Loc.T(" · 离线", " · offline")),
+                13, TextAnchor.MiddleLeft, new Vector2(-185f, -18f), new Vector2(410f, 22f));
+            detail.color = member.Online ? UiStyle.Success : UiStyle.TextDim;
+
+            bool creator = _worldMembersOwnRole == "creator";
+            bool admin = _worldMembersOwnRole == "admin";
+            bool canManage = creator || admin;
+            if (!canManage) return;
+            if (member.Role == "blocked")
+            {
+                if (creator)
+                    AddMemberButton(row.transform, Loc.T("解除", "Unblock"),
+                        new Vector2(260f, 0f), member, "unblock");
+                return;
+            }
+            if (member.Role == "creator" ||
+                (admin && member.Role == "admin")) return;
+
+            AddMemberButton(row.transform,
+                member.Role == "readonly" ? Loc.T("可编辑", "Allow edit") : Loc.T("只读", "Read only"),
+                new Vector2(90f, 0f), member, "toggle-readonly");
+            if (creator)
+                AddMemberButton(row.transform,
+                    member.Role == "admin" ? Loc.T("普通成员", "Member") : Loc.T("管理员", "Admin"),
+                    new Vector2(198f, 0f), member, "toggle-admin");
+            AddMemberButton(row.transform, Loc.T("踢出", "Remove"),
+                new Vector2(306f, 0f), member, "kick", BtnKind.Danger);
+        }
+
+        private void AddMemberButton(
+            Transform parent, string label, Vector2 position, WorldMemberEntry member,
+            string action, BtnKind kind = BtnKind.Normal)
+        {
+            WorldMemberEntry captured = member;
+            MakeButton(parent, label, position, new Vector2(100f, 32f), () =>
+            {
+                if (Sender == null) return;
+                if (action == "kick")
+                    Sender("WORLD_MEMBER_KICK", new[] { _worldMembersWorldID, captured.Identity });
+                else if (action == "unblock")
+                    Sender("WORLD_MEMBER_UNBLOCK", new[] { _worldMembersWorldID, captured.Identity });
+                else if (action == "toggle-readonly")
+                    Sender("WORLD_MEMBER_ROLE", new[]
+                    {
+                        _worldMembersWorldID, captured.Identity,
+                        captured.Role == "readonly" ? "member" : "readonly"
+                    });
+                else if (action == "toggle-admin")
+                    Sender("WORLD_MEMBER_ROLE", new[]
+                    {
+                        _worldMembersWorldID, captured.Identity,
+                        captured.Role == "admin" ? "member" : "admin"
+                    });
+            }, kind);
+        }
+
+        private void OnWorldMemberUpdated(NetMessage msg)
+        {
+            string worldID = msg.Arg(0), target = msg.Arg(1), role = msg.Arg(2);
+            if (worldID == _worldMembersWorldID)
+                RequestWorldMembers(worldID);
+            for (int i = 0; i < _worlds.Count; i++)
+            {
+                if (_worlds[i].Id == worldID && target == Plugin.CurrentPlayerIdentity)
+                    _worlds[i].Role = role;
+            }
+            if (target != Plugin.CurrentPlayerIdentity) return;
+            if (role == "blocked" || role == "unblocked")
+            {
+                if (role == "blocked") ClearWorldSession();
+                _hint.text = role == "blocked"
+                    ? Loc.T("你已被移出这个世界", "You were removed from this world")
+                    : Loc.T("创建者已解除限制", "The creator restored your access");
+                ShowPage(_worldHubPage);
+                RequestWorldList();
+            }
+        }
+
+        private static string FriendlyIdentity(string value)
+        {
+            if (value.StartsWith("steam:")) return "Steam · " + value.Substring(value.Length - 6);
+            if (value.StartsWith("anon:")) return Loc.T("匿名玩家 · ", "Anonymous · ")
+                + value.Substring(value.Length - 6).ToUpperInvariant();
+            return value.Length > 24 ? value.Substring(0, 10) + "…" + value.Substring(value.Length - 8) : value;
+        }
+
+        private static string RoleText(string role)
+        {
+            switch (role)
+            {
+                case "creator": return Loc.T("创建者", "Creator");
+                case "admin": return Loc.T("管理员", "Admin");
+                case "readonly": return Loc.T("只读", "Read only");
+                case "blocked": return Loc.T("已移出", "Blocked");
+                default: return Loc.T("成员", "Member");
+            }
+        }
+
         private GameObject NewPage(string name)
         {
             GameObject page = new GameObject(name);
@@ -886,6 +1130,12 @@ namespace BelowZeroMultiplayer
                 case "session_full": return Loc.T("世界人数已满", "This world is full");
                 case "already_in_session": return Loc.T("请先离开当前房间", "Leave your current room first");
                 case "session_conflict": return Loc.T("世界正在启动，请稍后重试", "The world is starting; try again");
+                case "blocked": return Loc.T("你已被移出这个世界，需创建者解除限制", "The creator removed you from this world");
+                case "forbidden": return Loc.T("当前角色无法执行此操作", "Your role cannot perform that action");
+                case "coordinator_active": return Loc.T("请先让当前协调者冻结世界或完成交接", "The active coordinator must be handed off first");
+                case "read_only":
+                case "read_only_cannot_coordinate":
+                    return Loc.T("你是只读成员，只能查看世界", "You are a read-only member");
                 default: return Loc.T("世界操作失败：", "World operation failed: ") + code;
             }
         }
