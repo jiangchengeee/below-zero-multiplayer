@@ -114,3 +114,9 @@
 - 2026-12-25 · commit `2318351`：移除客户端残留本地副本入口
   - 删除旧临时房间页“保存到本地”按钮、游戏内保存 watcher 自动复制和 `SaveFiles.SaveCopy`
   - 下载的基础存档仍是临时运行副本；Release build、Core30、Go race/vet 全通过
+- 2026-12-25 · commit `d193fe7`：P1 物理分散、恢复快照与最终发布
+  - 四 Unity 传送至四组真实容器区域并各自搬运；checkpoint 四目标全部正确，跨区四个 materialized 验证通过；重启后新 Unity 依次恢复四区
+  - 协议级显式 `ENTITY_LOADED` 四端均 `own_moves=1/foreign_moves=0`
+  - 修复恢复后过早全量 baseline（pending 重建+3秒门闩）、RemoveItem bool/双发、computed TAKE、orphan Destroy 和容量目标选择；新增 R-46/P-93/P-94/D-44
+  - 保留18份真实失败迭代；最终 `p1-spatial-passed-20261225T094638Z.json`：728.13s、Go RSS avg15.03/peak52.67MiB、CPU avg1.75/peak10.3%、0 write failure/panic
+  - 客户端 DLL `9255399c…619b5`；云端备份 `20261225-094722-p1-complete`，发布 Linux binary `93c12f7d…47b43`；公网 TCP 权限与双 Unity KCP 冒烟通过
