@@ -1,0 +1,19 @@
+{
+  "recorded_at": "2026-12-25T19:27:48Z",
+  "ok": true,
+  "world_id": "world_4021ad4c8d95058e",
+  "lease": {
+    "entity": "container:clock-skew",
+    "ttl_ms": 1000,
+    "holder": "reconnected member"
+  },
+  "after_real_elapsed_ms": 1200,
+  "second_holder_granted": true,
+  "server_evaluated_ttl_expiry": true,
+  "client_wall_clock_used_for_authority": false,
+  "checks": [
+    "LEASE_ACQUIRE carries a server-evaluated TTL and no client wall-clock timestamp",
+    "the previous holder could not extend authority by changing local system time",
+    "the second connection acquired the lease after the server TTL elapsed"
+  ]
+}

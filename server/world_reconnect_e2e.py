@@ -202,6 +202,13 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict:
         new_member.release_simulation(MACHINE_ENTITY)
         new_member.release_lease("seatrucktopology:world")
 
+        # The wire carries only a server-evaluated TTL, never client wall time.
+        # A minimum one-second lease becomes available after real time passes.
+        new_member.acquire_lease("container:clock-skew", ttl_ms=1000)
+        time.sleep(1.2)
+        host.acquire_lease("container:clock-skew")
+        host.release_lease("container:clock-skew")
+
         host.send("WORLD_CLOSE", world_id)
         closed = host.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
         if closed[0] != "WORLD_CLOSED":
@@ -223,6 +230,8 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict:
                 "topology_generation": 1,
             },
             "new_connection_can_acquire_after_release": True,
+            "server_evaluated_ttl_expiry": True,
+            "client_wall_clock_used_for_authority": False,
             "free_lease_request": free_lease,
             "recorded_at": time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

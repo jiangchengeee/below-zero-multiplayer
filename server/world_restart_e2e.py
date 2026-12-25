@@ -71,10 +71,13 @@ class WorldClient:
     def close(self) -> None:
         self.connection.close()
 
-    def acquire_lease(self, entity: str, expect_granted: bool = True) -> list[str]:
+    def acquire_lease(
+        self, entity: str, expect_granted: bool = True,
+        ttl_ms: int = 3000,
+    ) -> list[str]:
         self.lease_sequence += 1
         request_id = f"{self.name}-{self.lease_sequence}"
-        self.send("LEASE_ACQUIRE", request_id, entity, "transient", 3000)
+        self.send("LEASE_ACQUIRE", request_id, entity, "transient", ttl_ms)
         response = self.wait_for(
             {"LEASE_GRANTED", "LEASE_DENIED"},
             predicate=lambda message: message[1] == request_id,
@@ -89,10 +92,11 @@ class WorldClient:
 
     def acquire_simulation(
         self, entity: str, expect_granted: bool = True,
+        ttl_ms: int = 12000,
     ) -> list[str]:
         self.simulation_sequence += 1
         request_id = f"sim-{self.name}-{self.simulation_sequence}"
-        self.send("SIM_ACQUIRE", request_id, entity, "transient", 12000)
+        self.send("SIM_ACQUIRE", request_id, entity, "transient", ttl_ms)
         response = self.wait_for(
             {"SIM_GRANTED", "SIM_DENIED"},
             predicate=lambda message: message[1] == request_id,
