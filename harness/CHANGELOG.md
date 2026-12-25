@@ -149,3 +149,7 @@
   - `ERROR <code> [detail...]` 替代自由英文；协议/房间/存档使用命名常量
   - `Loc.ServerError` 按 code 输出双语，WorldErrorText 补齐 entity/base/topology/machine/storage code
   - 真实 Go 进程验证 room/save 稳定 code；新增错误码目录与 R-52/P-102/D-53
+- 2026-12-25 · commit `2ee9efa`：新写入口的会话、只读与 domain 权限分层（PTC-06）
+  - `sessionActor` 区分 not_in_session、not_member/blocked、read_only；simulation claim 不再折叠成 invalid_request
+  - B2/机器/拓扑/私人状态/baseline 的只读和被踢拒绝有 Go 表驱动测试与真实成员进程 E2E
+  - 重启后角色持久且 admin 正常写入；新增 R-53/P-103/D-54
