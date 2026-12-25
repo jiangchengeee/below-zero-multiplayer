@@ -205,3 +205,4 @@
 | P-92 | 机器人 lease key 缺 `container:` 前缀造成并发假拒绝 | ✅ 已修 |
 | D-41 | worlddelta 文件系统边界；ENOSPC/EIO/EACCES 注入不污染 handler | ✅ |
 | D-42 | creator/admin/readonly/blocked 持久角色；只读统一拒绝；踢出阻止重入 | ✅ |
+| D-43 | 砍掉联机 World 到本地单机存档的导出/分叉；服务器 World 唯一权威 | ✅ |
