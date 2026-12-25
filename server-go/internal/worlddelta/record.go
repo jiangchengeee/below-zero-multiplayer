@@ -74,7 +74,7 @@ func validateRecord(record Record, maxRecordBytes int) error {
 		!record.Actor.Valid() || record.Epoch == 0 || record.CreatedAt.IsZero() {
 		return fmt.Errorf("%w: header", ErrInvalidRecord)
 	}
-	if len(record.Changes) == 0 || len(record.Changes) > 256 {
+	if len(record.Changes) == 0 || len(record.Changes) > 8192 {
 		return fmt.Errorf("%w: change count", ErrInvalidRecord)
 	}
 	seen := make(map[string]bool, len(record.Changes))

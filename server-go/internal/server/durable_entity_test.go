@@ -1,0 +1,217 @@
+package server
+
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+)
+
+func TestDurableFireFieldsMergeAndMonotonicExtinguish(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	f.server.handleEntityLoaded(f.host, proto.Message{
+		Args: []string{"fire", "fire:box:1"},
+	})
+	f.server.handleEntityLoaded(f.member, proto.Message{
+		Args: []string{"fire", "fire:box:1"},
+	})
+
+	f.acquireLease(t, f.host, "fire-1", "fire:fire:box:1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"fire", "fire:box:1", "health", "0.8", "active", "1"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"fire:fire:box:1"}})
+	first := assertSessionMessage(t, f.member, "")
+	if first.Type != proto.TypeEntityFields ||
+		!strings.Contains(strings.Join(first.Args, " "), "health 0.8") {
+		t.Fatalf("first fire update = %#v", first)
+	}
+	drainSessionMessages(f.host)
+
+	f.acquireLease(t, f.host, "fire-out", "fire:fire:box:1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"fire", "fire:box:1", "active", "0", "health", "0"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"fire:fire:box:1"}})
+	out := assertSessionMessage(t, f.member, "")
+	if out.Type != proto.TypeEntityFields {
+		t.Fatalf("extinguish = %#v", out)
+	}
+
+	// A delayed snapshot may not reignite an extinguished fire.
+	drainSessionMessages(f.host)
+	f.acquireLease(t, f.host, "fire-stale", "fire:fire:box:1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"fire", "fire:box:1", "health", "0.9", "active", "1"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"fire:fire:box:1"}})
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("extinguished fire reignited: %s", raw)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	f.server.handleWorldRestoreRequest(f.member, proto.Message{Args: []string{f.record.ID}})
+	begin := assertSessionMessage(t, f.member, "")
+	durable := assertSessionMessage(t, f.member, "")
+	end := assertSessionMessage(t, f.member, "")
+	if begin.Type != proto.TypeWorldRestoreBegin ||
+		durable.Type != proto.TypeWorldRestoreEntity ||
+		durable.Arg(2) != "fire" || durable.Arg(3) != "fire:box:1" ||
+		!strings.Contains(strings.Join(durable.Args, " "), "active 0") ||
+		end.Type != proto.TypeWorldRestoreEnd {
+		t.Fatalf("fire restore = %#v / %#v / %#v", begin, durable, end)
+	}
+}
+
+func TestDurableCreatureDeathAndWorldItemIdentityAreMonotonic(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.acquireLease(t, f.host, "creature-1", "creature:fish-1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"creature", "fish-1", "health", "0", "dead", "1"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"creature:fish-1"}})
+	drainSessionMessages(f.host)
+
+	f.acquireLease(t, f.host, "creature-2", "creature:fish-1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"creature", "fish-1", "health", "0.7", "dead", "0"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"creature:fish-1"}})
+	select {
+	case raw := <-f.host.Send:
+		t.Fatalf("dead creature resurrected: %s", raw)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	f.acquireLease(t, f.host, "item-1", "worlditem:item-1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"worlditem", "item-1", "tech", "42", "kind", "drop",
+			"x", "1", "y", "2", "z", "3",
+			"qx", "0", "qy", "0", "qz", "0", "qw", "1",
+		},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"worlditem:item-1"}})
+	drainSessionMessages(f.host)
+
+	// Reusing a UID for a different TechType is rejected.
+	f.acquireLease(t, f.host, "item-2", "worlditem:item-1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"worlditem", "item-1", "tech", "99"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"worlditem:item-1"}})
+	assertSessionMessage(t, f.host, "WORLD_ERROR entity state_write_failed")
+}
+
+func TestDurableBaselineNeverOverwritesAuthorityOrResurrectsTombstone(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.acquireLease(t, f.host, "creature-dead", "creature:fish-2")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Args: []string{"creature", "fish-2", "health", "0", "dead", "1"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"creature:fish-2"}})
+	drainSessionMessages(f.host)
+	f.acquireLease(t, f.host, "item-add", "worlditem:item-2")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Args: []string{"worlditem", "item-2", "tech", "42", "kind", "drop",
+			"x", "1", "y", "2", "z", "3", "qx", "0", "qy", "0", "qz", "0", "qw", "1"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"worlditem:item-2"}})
+	drainSessionMessages(f.host)
+	f.acquireLease(t, f.host, "item-remove", "worlditem:item-2")
+	f.server.handleEntityRemove(f.host, proto.Message{
+		Args: []string{"worlditem", "item-2"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"worlditem:item-2"}})
+
+	payload := "1\n" +
+		"creature\tfish-2\thealth\t0.9\tdead\t0\n" +
+		"worlditem\titem-2\ttech\t42\tkind\tdrop\tx\t1\ty\t2\tz\t3\n"
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
+	f.server.handleEntityBaseline(f.host, proto.Message{Args: []string{encoded}})
+
+	f.server.worldPersistence.mu.Lock()
+	state := f.server.worldPersistence.active[f.record.ID]
+	creature := state.durableEntities[durableEntityKey("creature", "fish-2")]
+	item := state.durableEntities[durableEntityKey("worlditem", "item-2")]
+	f.server.worldPersistence.mu.Unlock()
+	if creature.Fields["dead"] != "1" || creature.Fields["health"] != "0" {
+		t.Fatalf("baseline overwrote creature death: %#v", creature)
+	}
+	if creature.Fields["maxhealth"] != "" {
+		// Baseline only fills missing fields; maxhealth was absent from both.
+		t.Fatalf("unexpected baseline field: %#v", creature)
+	}
+	if item.Present {
+		t.Fatalf("baseline resurrected tombstone: %#v", item)
+	}
+}
+
+func TestDurableVolatileFieldsCoalesceButFlushOnClose(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	payload := "1\nfire\tfire-hot\thealth\t0.9\tactive\t1\n"
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
+	f.server.handleEntityBaseline(f.host, proto.Message{Args: []string{encoded}})
+	baseline, err := f.manager.Get(f.record.ID)
+	if err != nil || baseline.LatestRevision != 1 {
+		t.Fatalf("baseline revision = %#v, %v", baseline, err)
+	}
+
+	for _, health := range []string{"0.8", "0.7"} {
+		f.acquireLease(t, f.host, "fire-"+health, "fire:fire-hot")
+		f.server.handleEntityFields(f.host, proto.Message{
+			Args: []string{"fire", "fire-hot", "health", health},
+		})
+		f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"fire:fire-hot"}})
+		drainSessionMessages(f.host)
+	}
+	coalesced, err := f.manager.Get(f.record.ID)
+	if err != nil || coalesced.LatestRevision != 1 {
+		t.Fatalf("volatile fields were not coalesced: %#v, %v", coalesced, err)
+	}
+	f.server.worldPersistence.finish(f.record.ID)
+	flushed, err := f.manager.Get(f.record.ID)
+	if err != nil || flushed.LatestRevision != 2 {
+		t.Fatalf("close did not flush volatile fields: %#v, %v", flushed, err)
+	}
+}
+
+func TestRemovingBaseSaveWorldItemCreatesDurableTombstone(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.acquireLease(t, f.host, "remove-base-resource", "worlditem:base-resource")
+	f.server.handleEntityRemove(f.host, proto.Message{
+		Args: []string{"worlditem", "base-resource"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{
+		Args: []string{"worlditem:base-resource"},
+	})
+	message := assertSessionMessage(t, f.host, "")
+	if message.Type != proto.TypeEntityRemove || message.Arg(2) != "base-resource" {
+		t.Fatalf("remove tombstone broadcast = %#v", message)
+	}
+	f.server.worldPersistence.mu.Lock()
+	tombstone := f.server.worldPersistence.active[f.record.ID].
+		durableEntities[durableEntityKey("worlditem", "base-resource")]
+	f.server.worldPersistence.mu.Unlock()
+	if tombstone.Present || tombstone.Kind != "worlditem" {
+		t.Fatalf("base-save item tombstone = %#v", tombstone)
+	}
+}

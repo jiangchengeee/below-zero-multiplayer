@@ -44,6 +44,13 @@ type persistentWorldState struct {
 	energyWroteAt            map[string]time.Time
 	artifacts                map[string]persistedBase
 	artifactCells            map[string]worldspatial.CellKey
+	baseMeta                 map[string]persistedBaseMetadata
+	baseCells                map[string]map[string]persistedBaseCell
+	durableCells             map[string]worldspatial.CellKey
+	durableEntities          map[string]persistedDurableEntity
+	playerStates             map[string]persistedPlayerState
+	durableDirty             map[string]dirtyDurableEntity
+	durableWroteAt           map[string]time.Time
 	containerCells           map[string]worldspatial.CellKey
 	energyCells              map[string]worldspatial.CellKey
 	positions                map[int]worldspatial.Position
@@ -69,6 +76,12 @@ type persistedContainer struct {
 type persistedRuntimeValue struct {
 	Exists bool   `json:"exists"`
 	Value  string `json:"value,omitempty"`
+}
+
+type dirtyDurableEntity struct {
+	Entity string
+	State  persistedDurableEntity
+	Actor  identity.ID
 }
 
 type containerSnapshotAssembly struct {
@@ -120,24 +133,31 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		return err
 	}
 	state := &persistentWorldState{
-		store:          store,
-		epoch:          snapshot.LastEpoch + 1,
-		containers:     make(map[string]map[string]persistedContainerItem),
-		containerSyncs: make(map[string]*containerSnapshotAssembly),
-		energy:         make(map[string]persistedEnergySlot),
-		energySyncs:    make(map[string]*energySnapshotAssembly),
-		energyDirty:    make(map[string]dirtyEnergySlot),
-		energyWroteAt:  make(map[string]time.Time),
-		artifacts:      make(map[string]persistedBase),
-		artifactCells:  make(map[string]worldspatial.CellKey),
-		containerCells: make(map[string]worldspatial.CellKey),
-		energyCells:    make(map[string]worldspatial.CellKey),
-		positions:      make(map[int]worldspatial.Position),
-		playerCells:    make(map[int]worldspatial.CellKey),
-		loadedEntities: make(map[int]map[string]bool),
-		loadedKinds:    make(map[int]map[string]bool),
-		interests:      make(map[int]map[string]bool),
-		restored:       make(map[int]bool),
+		store:           store,
+		epoch:           snapshot.LastEpoch + 1,
+		containers:      make(map[string]map[string]persistedContainerItem),
+		containerSyncs:  make(map[string]*containerSnapshotAssembly),
+		energy:          make(map[string]persistedEnergySlot),
+		energySyncs:     make(map[string]*energySnapshotAssembly),
+		energyDirty:     make(map[string]dirtyEnergySlot),
+		energyWroteAt:   make(map[string]time.Time),
+		artifacts:       make(map[string]persistedBase),
+		artifactCells:   make(map[string]worldspatial.CellKey),
+		baseMeta:        make(map[string]persistedBaseMetadata),
+		baseCells:       make(map[string]map[string]persistedBaseCell),
+		durableCells:    make(map[string]worldspatial.CellKey),
+		durableEntities: make(map[string]persistedDurableEntity),
+		playerStates:    make(map[string]persistedPlayerState),
+		durableDirty:    make(map[string]dirtyDurableEntity),
+		durableWroteAt:  make(map[string]time.Time),
+		containerCells:  make(map[string]worldspatial.CellKey),
+		energyCells:     make(map[string]worldspatial.CellKey),
+		positions:       make(map[int]worldspatial.Position),
+		playerCells:     make(map[int]worldspatial.CellKey),
+		loadedEntities:  make(map[int]map[string]bool),
+		loadedKinds:     make(map[int]map[string]bool),
+		interests:       make(map[int]map[string]bool),
+		restored:        make(map[int]bool),
 	}
 	for entity, value := range snapshot.Entities {
 		switch value.Kind {
@@ -168,6 +188,40 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 					state.artifactCells[entity] = cell
 				}
 			}
+		case "base.meta":
+			var metadata persistedBaseMetadata
+			if err := json.Unmarshal(value.Payload, &metadata); err != nil {
+				_ = store.Close()
+				return fmt.Errorf("decode base metadata %q: %w", entity, err)
+			}
+			state.baseMeta[metadata.Meta.Key] = metadata
+		case "base.cell":
+			var cell persistedBaseCell
+			if err := json.Unmarshal(value.Payload, &cell); err != nil {
+				_ = store.Close()
+				return fmt.Errorf("decode base cell %q: %w", entity, err)
+			}
+			cells := state.baseCells[cell.BaseKey]
+			if cells == nil {
+				cells = make(map[string]persistedBaseCell)
+				state.baseCells[cell.BaseKey] = cells
+			}
+			cells[baseCellKey(cell.X, cell.Y, cell.Z)] = cell
+		case "entity.fire", "entity.creature", "entity.baseruntime",
+			"entity.vehicle", "entity.worlditem":
+			var durable persistedDurableEntity
+			if err := json.Unmarshal(value.Payload, &durable); err != nil {
+				_ = store.Close()
+				return fmt.Errorf("decode durable entity %q: %w", entity, err)
+			}
+			state.durableEntities[entity] = durable
+		case "player.state":
+			var playerState persistedPlayerState
+			if err := json.Unmarshal(value.Payload, &playerState); err != nil {
+				_ = store.Close()
+				return fmt.Errorf("decode player state %q: %w", entity, err)
+			}
+			state.playerStates[entity] = playerState
 		}
 	}
 	if err := loadPersistedEnergy(snapshot, state); err != nil {
@@ -184,6 +238,9 @@ func (p *worldPersistence) finish(worldID string) {
 	if state != nil {
 		if err := p.flushDirtyEnergyLocked(worldID, state); err != nil {
 			log.Printf("[世界] 写入电池尾差失败 %s: %v", worldID, err)
+		}
+		if err := p.flushDirtyDurableLocked(worldID, state); err != nil {
+			log.Printf("[世界] 写入动态实体尾差失败 %s: %v", worldID, err)
 		}
 	}
 	delete(p.active, worldID)
@@ -663,12 +720,35 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 	loaded, loadedKinds := copyLoadedMaps(
 		state.loadedEntities[c.PlayerID], state.loadedKinds[c.PlayerID],
 	)
+	baseMetadata := make(map[string]persistedBaseMetadata, len(state.baseMeta))
+	for key, metadata := range state.baseMeta {
+		if metadata.Present {
+			baseMetadata[key] = metadata
+		}
+	}
+	baseCells := make(map[string]map[string]persistedBaseCell, len(state.baseCells))
+	for key, cells := range state.baseCells {
+		cellsCopy := make(map[string]persistedBaseCell, len(cells))
+		for cellKey, cell := range cells {
+			cell.Faces = append([]byte(nil), cell.Faces...)
+			cellsCopy[cellKey] = cell
+		}
+		baseCells[key] = cellsCopy
+	}
 	p.mu.Unlock()
 
 	entities := make([]string, 0, len(snapshot.Entities))
 	deliveredInterest := make(map[string]bool)
 	for entity := range snapshot.Entities {
 		value := snapshot.Entities[entity]
+		if strings.HasPrefix(entity, "playerstate:") &&
+			strings.TrimPrefix(entity, "playerstate:") != c.PersistentID {
+			continue
+		}
+		if strings.HasPrefix(entity, "basecell:") {
+			// Sent as one base bundle when base.meta is materialized below.
+			continue
+		}
 		if reported, active := explicitEntityLoaded(entity, loaded, loadedKinds); reported {
 			if !active {
 				continue
@@ -694,6 +774,13 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 						!worldspatial.Near(observer, cell, worldspatial.DefaultRadius) {
 						continue
 					}
+				}
+			}
+			if hasPosition && strings.HasPrefix(entity, "entity:") {
+				key := strings.TrimPrefix(entity, "entity:")
+				if cell, indexed := state.durableCells[key]; indexed &&
+					!worldspatial.Near(observer, cell, worldspatial.DefaultRadius) {
+					continue
 				}
 			}
 		}
@@ -738,6 +825,32 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 			sendRestoreEnergy(c, worldID, snapshot.Revision, value.Payload)
 		case value.Kind == "base.snapshot" || value.Kind == "base.removed":
 			sendRestoreBase(c, worldID, snapshot.Revision, value.Payload)
+		case value.Kind == "base.meta":
+			var metadata persistedBaseMetadata
+			if json.Unmarshal(value.Payload, &metadata) != nil ||
+				metadata.Meta.Key == "" {
+				continue
+			}
+			if metadata.Present {
+				deliveredInterest["base:"+metadata.Meta.Key] = true
+			}
+			sendRestoreBaseDelta(c, worldID, snapshot.Revision,
+				baseMetadata[metadata.Meta.Key], baseCells[metadata.Meta.Key])
+		case strings.HasPrefix(value.Kind, "entity."):
+			var durable persistedDurableEntity
+			if json.Unmarshal(value.Payload, &durable) != nil {
+				continue
+			}
+			if durable.Present {
+				deliveredInterest[durableEntityKey(durable.Kind, durable.UID)] = true
+			}
+			sendRestoreDurableEntity(c, worldID, snapshot.Revision, durable)
+		case value.Kind == "player.state":
+			var playerState persistedPlayerState
+			if json.Unmarshal(value.Payload, &playerState) != nil {
+				continue
+			}
+			sendRestorePlayerState(c, worldID, snapshot.Revision, playerState)
 		case value.Kind == "ghost.snapshot" || value.Kind == "ghost.removed":
 			sendRestoreGhost(c, worldID, snapshot.Revision, value.Payload)
 		}

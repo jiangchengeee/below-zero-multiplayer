@@ -1,0 +1,166 @@
+package server
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
+)
+
+type persistedPlayerState struct {
+	Present     bool   `json:"present"`
+	Payload     string `json:"payload,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+func playerStateEntity(actor identity.ID) string {
+	return "playerstate:" + string(actor)
+}
+
+func validatePlayerState(raw []byte) error {
+	if len(raw) == 0 || len(raw) > 256*1024 {
+		return errors.New("invalid player state size")
+	}
+	lines := strings.Split(string(raw), "\n")
+	if len(lines) < 2 || len(lines) > 1026 || lines[0] != "1" {
+		return errors.New("invalid player state header")
+	}
+	seenItems := make(map[string]bool)
+	for _, line := range lines[1:] {
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		switch parts[0] {
+		case "INV":
+			if len(parts) != 3 || !validPlayerItem(parts[1], parts[2]) ||
+				seenItems[parts[1]] {
+				return errors.New("invalid inventory item")
+			}
+			seenItems[parts[1]] = true
+		case "EQUIP":
+			if len(parts) != 4 || !validPlayerItem(parts[1], parts[2]) ||
+				parts[3] == "" || len(parts[3]) > 32 || seenItems[parts[1]] {
+				return errors.New("invalid equipment item")
+			}
+			seenItems[parts[1]] = true
+		case "QUICK":
+			if len(parts) != 3 || parts[2] == "" || len(parts[2]) > 128 {
+				return errors.New("invalid quick slot")
+			}
+			index, err := strconv.Atoi(parts[1])
+			if err != nil || index < 0 || index > 31 {
+				return errors.New("invalid quick slot index")
+			}
+		case "VITALS":
+			if len(parts) != 6 {
+				return errors.New("invalid vitals")
+			}
+			for _, value := range parts[1:] {
+				number, err := strconv.ParseFloat(value, 64)
+				if err != nil || math.IsNaN(number) || math.IsInf(number, 0) ||
+					number < -1000 || number > 1_000_000 {
+					return errors.New("invalid vitals value")
+				}
+			}
+		default:
+			return errors.New("unknown player state record")
+		}
+	}
+	return nil
+}
+
+func validPlayerItem(uid, techRaw string) bool {
+	if uid == "" || len(uid) > 128 {
+		return false
+	}
+	tech, err := strconv.Atoi(techRaw)
+	return err == nil && tech >= 0
+}
+
+func (p *worldPersistence) applyPlayerState(
+	worldID string, actor identity.ID, raw []byte,
+) error {
+	if err := validatePlayerState(raw); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return errors.New("world persistence session is not active")
+	}
+	entity := playerStateEntity(actor)
+	digest := sha256.Sum256(raw)
+	fingerprint := hex.EncodeToString(digest[:])
+	current := state.playerStates[entity]
+	if current.Present && current.Fingerprint == fingerprint {
+		return nil
+	}
+	next := persistedPlayerState{
+		Present:     true,
+		Payload:     base64.RawURLEncoding.EncodeToString(raw),
+		Fingerprint: fingerprint,
+	}
+	payload, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	result, err := state.store.Apply(
+		state.nextActionID("player-state"), actor, state.epoch,
+		[]worlddelta.Change{{
+			Entity: entity, Kind: "player.state", Payload: payload,
+		}},
+	)
+	if err != nil {
+		return err
+	}
+	state.nextMutation++
+	state.playerStates[entity] = next
+	return p.recordMutationLocked(worldID, state, result.Revision)
+}
+
+func (s *Server) handlePlayerState(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) != 1 {
+		return
+	}
+	actor, ok := s.leaseActor(c)
+	if !ok {
+		return
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(msg.Arg(0))
+	if err != nil {
+		s.worldError(c, "player", "invalid_player_state")
+		return
+	}
+	if err := s.worldPersistence.applyPlayerState(
+		c.Room.ID, actor, raw,
+	); err != nil {
+		log.Printf("[玩家] 私人状态写入失败: %v", err)
+		s.worldError(c, "player", "state_write_failed")
+	}
+}
+
+func sendRestorePlayerState(
+	c *hub.Client, worldID string, revision uint64, state persistedPlayerState,
+) {
+	present := "0"
+	if state.Present {
+		present = "1"
+	}
+	args := []string{worldID, strconv.FormatUint(revision, 10), present}
+	if state.Present {
+		args = append(args, state.Payload)
+	}
+	c.SendMessage(proto.Build(proto.TypeWorldRestorePlayerState, args...))
+}

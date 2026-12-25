@@ -384,6 +384,14 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleEntityCells(c, msg)
 	case proto.TypeEntityLoaded:
 		s.handleEntityLoaded(c, msg)
+	case proto.TypeEntityFields:
+		s.handleEntityFields(c, msg)
+	case proto.TypeEntityRemove:
+		s.handleEntityRemove(c, msg)
+	case proto.TypeEntityBaseline:
+		s.handleEntityBaseline(c, msg)
+	case proto.TypePlayerState:
+		s.handlePlayerState(c, msg)
 	case proto.TypeAnim:
 		s.handleAnim(c, msg, 0)
 	case proto.TypeHand:
@@ -422,6 +430,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldState(c, msg)
 	case proto.TypeWorldRemove:
 		s.handleWorldState(c, msg)
+	case proto.TypeWorldBatch:
+		s.handleWorldBatch(c, msg)
 	case proto.TypeWorldCreate:
 		s.handleWorldCreate(c, msg)
 	case proto.TypeWorldList:
@@ -454,6 +464,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleLeaseRelease(c, msg)
 	case proto.TypeBase:
 		s.handleBase(c, msg)
+	case proto.TypeBaseDelta:
+		s.handleBaseDelta(c, msg)
 	case proto.TypeBaseGone:
 		s.handleBaseGone(c, msg)
 	case proto.TypeGhost:
@@ -1745,6 +1757,13 @@ func (s *Server) handleBaseGone(c *hub.Client, msg proto.Message) {
 		}
 		if err := s.worldPersistence.applyBase(c.Room.ID, actor, false, msg.Args); err != nil {
 			log.Printf("[世界] 基地删除写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
+			return
+		}
+		if err := s.worldPersistence.applyBaseRemovalDelta(
+			c.Room.ID, actor, msg.Arg(0),
+		); err != nil {
+			log.Printf("[世界] 实体级基地删除写入失败 room=%s: %v", c.Room.ID, err)
 			s.worldError(c, "sync", "state_write_failed")
 			return
 		}

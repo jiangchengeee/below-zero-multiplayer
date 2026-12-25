@@ -26,7 +26,9 @@ func (s *Server) handleEntityCells(c *hub.Client, msg proto.Message) {
 		return
 	}
 	kind := msg.Arg(0)
-	if kind != "container" && kind != "energy" {
+	if kind != "container" && kind != "energy" && kind != "base" &&
+		kind != "fire" && kind != "creature" && kind != "baseruntime" &&
+		kind != "vehicle" && kind != "worlditem" {
 		s.worldError(c, "spatial", "invalid_entity_kind")
 		return
 	}

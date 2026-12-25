@@ -23,7 +23,8 @@ func (s *Server) handleEntityLoaded(c *hub.Client, msg proto.Message) {
 		return
 	}
 	kind := msg.Arg(0)
-	if kind != "container" && kind != "energy" && kind != "base" && kind != "ghost" {
+	if kind != "container" && kind != "energy" && kind != "base" && kind != "ghost" &&
+		!validDurableKind(kind) {
 		s.worldError(c, "spatial", "invalid_entity_kind")
 		return
 	}

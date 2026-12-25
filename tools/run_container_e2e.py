@@ -86,6 +86,18 @@ def wait_port(host: str, port: int, timeout: float = 8.0) -> None:
     raise RuntimeError(f"服务器 {host}:{port} 无法连接")
 
 
+def wait_port_closed(host: str, port: int, timeout: float = 8.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=0.3):
+                pass
+        except OSError:
+            return
+        time.sleep(0.1)
+    raise RuntimeError(f"旧服务器仍占用 {host}:{port}")
+
+
 def run_checked(command: list[str], cwd: Path) -> None:
     print("+", " ".join(command), flush=True)
     subprocess.run(command, cwd=cwd, check=True)
@@ -212,13 +224,23 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
         try:
             os.killpg(process.pid, signal.SIGTERM)
         except OSError:
-            pass
+            try:
+                process.terminate()
+            except OSError:
+                pass
         try:
             process.wait(timeout=8)
         except subprocess.TimeoutExpired:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except OSError:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
                 pass
     log_file = getattr(process, "_bzm_log_file", None)
     if log_file is not None:
@@ -462,6 +484,7 @@ def main() -> int:
                 cwd=run_dir,
                 stdout=server_log,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
             server_process._bzm_log_file = server_log  # type: ignore[attr-defined]
             wait_port(server_host, port)
@@ -544,6 +567,7 @@ def main() -> int:
                 host_process = None
             stop_process(server_process)
             server_process = None
+            wait_port_closed(server_host, port)
 
             restart_log = (run_dir / "server-restart.log").open("wb")
             server_process = subprocess.Popen(
@@ -551,9 +575,13 @@ def main() -> int:
                 cwd=run_dir,
                 stdout=restart_log,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
             server_process._bzm_log_file = restart_log  # type: ignore[attr-defined]
             wait_port(server_host, port)
+            if server_process.poll() is not None:
+                raise RuntimeError(
+                    f"重启后的服务器提前退出；见 {run_dir / 'server-restart.log'}")
             reopen_process = launch_game(
                 game_dir, run_dir, "reopen", args, server_host, port)
             reopen_result = run_dir / "result-reopen.json"

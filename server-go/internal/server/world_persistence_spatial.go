@@ -93,8 +93,36 @@ func (p *worldPersistence) updatePosition(
 			entities = append(entities, energyEntity(key))
 		}
 	}
+	for entity, durable := range state.durableEntities {
+		if durable.Present {
+			entities = append(entities, entity)
+		}
+	}
 	sort.Strings(entities)
 	for _, entity := range entities {
+		if strings.HasPrefix(entity, "entity:") {
+			if reported, loaded := explicitEntityLoaded(
+				entity, state.loadedEntities[playerID], state.loadedKinds[playerID],
+			); reported && !loaded {
+				continue
+			}
+			key := strings.TrimPrefix(entity, "entity:")
+			if cell, known := state.durableCells[key]; known &&
+				!worldspatial.Near(position, cell, worldspatial.DefaultRadius) {
+				continue
+			}
+			desired[entity] = true
+			if previous != nil && previous[entity] {
+				continue
+			}
+			durable := state.durableEntities[entity]
+			if !durable.Present {
+				continue
+			}
+			outgoing = append(outgoing, buildRestoreDurableEntityMessage(
+				worldID, revision, durable))
+			continue
+		}
 		if strings.HasPrefix(entity, "container:") {
 			if reported, loaded := explicitEntityLoaded(
 				entity, state.loadedEntities[playerID], state.loadedKinds[playerID],
@@ -209,6 +237,17 @@ func (p *worldPersistence) shouldDeliverEntity(
 	if !positioned {
 		return true
 	}
+	if strings.HasPrefix(entity, "entity:") {
+		key := strings.TrimPrefix(entity, "entity:")
+		if cell, indexed := state.durableCells[key]; indexed {
+			return worldspatial.Near(position, cell, worldspatial.DefaultRadius)
+		}
+		if present {
+			return true
+		}
+		interest := state.interests[playerID]
+		return interest == nil || interest[entity]
+	}
 	if strings.HasPrefix(entity, "container:") {
 		if cell, indexed := state.containerCells[strings.TrimPrefix(entity, "container:")]; indexed {
 			return worldspatial.Near(position, cell, worldspatial.DefaultRadius)
@@ -242,7 +281,8 @@ func (p *worldPersistence) shouldDeliverEntity(
 
 func loadedEntityPrefix(kind string) string {
 	switch kind {
-	case "container", "energy", "base", "ghost":
+	case "container", "energy", "base", "ghost",
+		"fire", "creature", "baseruntime", "vehicle", "worlditem":
 		return kind + ":"
 	default:
 		return ""
@@ -252,6 +292,7 @@ func loadedEntityPrefix(kind string) string {
 func explicitEntityLoaded(
 	entity string, loaded map[string]bool, kinds map[string]bool,
 ) (reported bool, active bool) {
+	entity = loadedPresenceEntity(entity)
 	split := strings.IndexByte(entity, ':')
 	if split <= 0 {
 		return false, false
@@ -261,6 +302,16 @@ func explicitEntityLoaded(
 		return false, false
 	}
 	return true, loaded[entity]
+}
+
+func loadedPresenceEntity(entity string) string {
+	if strings.HasPrefix(entity, "basemeta:") {
+		return "base:" + strings.TrimPrefix(entity, "basemeta:")
+	}
+	if strings.HasPrefix(entity, "entity:") {
+		return strings.TrimPrefix(entity, "entity:")
+	}
+	return entity
 }
 
 func copyLoadedMaps(
@@ -429,6 +480,8 @@ func (p *worldPersistence) reportEntityCells(
 	}
 	containerUpdates := make(map[string]worldspatial.CellKey)
 	energyUpdates := make(map[string]worldspatial.CellKey)
+	artifactUpdates := make(map[string]worldspatial.CellKey)
+	durableUpdates := make(map[string]worldspatial.CellKey)
 	for _, sample := range samples {
 		cell := worldspatial.CellOf(sample.Position)
 		switch sample.Kind {
@@ -443,6 +496,10 @@ func (p *worldPersistence) reportEntityCells(
 				continue
 			}
 			energyUpdates[sample.UID] = cell
+		case "base":
+			artifactUpdates["base:"+sample.UID] = cell
+		case "fire", "creature", "baseruntime", "vehicle", "worlditem":
+			durableUpdates[sample.Kind+":"+sample.UID] = cell
 		}
 	}
 
@@ -468,6 +525,15 @@ func (p *worldPersistence) reportEntityCells(
 				Entity: energyEntity(key), Kind: "energy.slot", Payload: payload,
 			})
 		}
+	}
+	for entity, cell := range artifactUpdates {
+		state.artifactCells[entity] = cell
+	}
+	if state.durableCells == nil {
+		state.durableCells = make(map[string]worldspatial.CellKey)
+	}
+	for entity, cell := range durableUpdates {
+		state.durableCells[entity] = cell
 	}
 
 	var revision uint64

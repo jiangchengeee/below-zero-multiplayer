@@ -431,6 +431,10 @@ namespace BelowZeroMultiplayer.WorldState
                 _containers.CaptureEntityPositionsForTest(), true);
             AppendEntityPositions(json, "energy_positions",
                 _energy.CaptureEntityPositionsForTest(), true);
+            AppendBaseGeometry(json);
+            AppendDurableEntities(json);
+            json.Append("  \"player_state\": ")
+                .Append(Quote(_plugin.CapturePlayerStateForTest())).Append(",\n");
             if (_scenario == "identity")
             {
                 json.Append("  \"identity_only\": true\n}\n");
@@ -482,9 +486,6 @@ namespace BelowZeroMultiplayer.WorldState
             }
             json.Append("\n  ],\n  \"runtime\": {");
             AppendRuntimeMap(json, "time", UnityWorldRuntime.TimeDomain, false);
-            AppendRuntimeMap(json, "base", UnityWorldRuntime.BaseDomain, false);
-            AppendRuntimeMap(json, "fires", UnityWorldRuntime.FireDomain, false);
-            AppendRuntimeMap(json, "creatures", UnityWorldRuntime.CreatureDomain, false);
             AppendRuntimeMap(json, "known_tech", UnityWorldRuntime.KnownTechDomain, false);
             AppendRuntimeMap(json, "story_goals", UnityWorldRuntime.StoryGoalDomain, false);
             AppendRuntimeMap(json, "pda_log", UnityWorldRuntime.PdaLogDomain, false);
@@ -545,6 +546,64 @@ namespace BelowZeroMultiplayer.WorldState
                 .Append(position.x.ToString("R", CultureInfo.InvariantCulture)).Append(',')
                 .Append(position.y.ToString("R", CultureInfo.InvariantCulture)).Append(',')
                 .Append(position.z.ToString("R", CultureInfo.InvariantCulture)).Append(']');
+        }
+
+        private void AppendBaseGeometry(StringBuilder json)
+        {
+            json.Append("  \"base_geometry\": [");
+            List<BaseGeometrySnapshot> bases = _plugin.CaptureBaseGeometryForTest();
+            for (int i = 0; i < bases.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                BaseGeometrySnapshot baseState = bases[i];
+                BaseGeometryMeta meta = baseState.Meta;
+                json.Append("\n    {\"key\":").Append(Quote(meta.BaseKey))
+                    .Append(",\"shape\":[").Append(meta.ShapeX).Append(',')
+                    .Append(meta.ShapeY).Append(',').Append(meta.ShapeZ).Append("]")
+                    .Append(",\"offset\":[").Append(meta.OffsetX).Append(',')
+                    .Append(meta.OffsetY).Append(',').Append(meta.OffsetZ).Append("]")
+                    .Append(",\"cells\":[");
+                for (int c = 0; c < baseState.Cells.Count; c++)
+                {
+                    if (c > 0) json.Append(',');
+                    BaseCellState cell = baseState.Cells[c];
+                    json.Append('[').Append(cell.X).Append(',').Append(cell.Y)
+                        .Append(',').Append(cell.Z).Append(',').Append(cell.CellType)
+                        .Append(',').Append(cell.Link).Append(',').Append(cell.Mask)
+                        .Append(',').Append(cell.IsGlass ? "true" : "false").Append(']');
+                }
+                json.Append("]}");
+            }
+            json.Append("\n  ],\n");
+        }
+
+        private void AppendDurableEntities(StringBuilder json)
+        {
+            json.Append("  \"durable_entities\": [");
+            List<DurableEntityObservation> entities =
+                _plugin.CaptureDurableEntitiesForTest();
+            entities.Sort(delegate(DurableEntityObservation a, DurableEntityObservation b)
+            {
+                int kind = string.CompareOrdinal(a.Kind, b.Kind);
+                return kind != 0 ? kind : string.CompareOrdinal(a.Uid, b.Uid);
+            });
+            for (int i = 0; i < entities.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                DurableEntityObservation entity = entities[i];
+                json.Append("\n    {\"kind\":").Append(Quote(entity.Kind))
+                    .Append(",\"uid\":").Append(Quote(entity.Uid)).Append(",\"fields\":{");
+                List<string> keys = new List<string>(entity.Fields.Keys);
+                keys.Sort(StringComparer.Ordinal);
+                for (int f = 0; f < keys.Count; f++)
+                {
+                    if (f > 0) json.Append(',');
+                    json.Append(Quote(keys[f])).Append(':')
+                        .Append(Quote(entity.Fields[keys[f]]));
+                }
+                json.Append("}}");
+            }
+            json.Append("\n  ],\n");
         }
 
         private void AppendRuntimeMap(StringBuilder json, string name,

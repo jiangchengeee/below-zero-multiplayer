@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using BelowZeroMultiplayer.WorldSync.Core;
 using Xunit;
 
@@ -217,7 +218,40 @@ namespace BelowZeroMultiplayer.WorldSync.Core.Tests
         public void ClientSend(int sender, string type, params string[] args)
         {
             if (sender != _hostId) return;
+            if (type == "WORLD_BATCH")
+            {
+                byte[] bytes = DecodeB64(args[0]);
+                string[] lines = Encoding.UTF8.GetString(bytes).Split('\n');
+                for (int i = 1; i < lines.Length; i++)
+                {
+                    if (lines[i].Length == 0) continue;
+                    string[] parts = lines[i].Split('\t');
+                    if (parts[0] == "SET")
+                    {
+                        SetCount++;
+                        Enqueue(sender, "WORLD_SET", parts[1], parts[2],
+                            Uri.UnescapeDataString(parts[3]));
+                    }
+                    else if (parts[0] == "REMOVE")
+                    {
+                        Enqueue(sender, "WORLD_REMOVE", parts[1], parts[2]);
+                    }
+                }
+                return;
+            }
             if (type == "WORLD_SET") SetCount++;
+            Enqueue(sender, type, args);
+        }
+
+        private static byte[] DecodeB64(string value)
+        {
+            string standard = value.Replace('-', '+').Replace('_', '/');
+            standard += new string('=', (4 - standard.Length % 4) % 4);
+            return Convert.FromBase64String(standard);
+        }
+
+        private void Enqueue(int sender, string type, params string[] args)
+        {
             string[] prefixed = new string[args.Length + 1];
             prefixed[0] = sender.ToString();
             Array.Copy(args, 0, prefixed, 1, args.Length);

@@ -32,6 +32,8 @@ namespace BelowZeroMultiplayer.WorldSync.Core
     {
         private const string WorldSet = "WORLD_SET";
         private const string WorldRemove = "WORLD_REMOVE";
+        private const string WorldBatch = "WORLD_BATCH";
+        private const int BatchChanges = 256;
 
         private readonly ISyncContext _context;
         private readonly IReplicatedMapWorld _world;
@@ -82,6 +84,7 @@ namespace BelowZeroMultiplayer.WorldSync.Core
 
         private void Publish(bool force)
         {
+            List<string> batch = new List<string>();
             for (int d = 0; d < _domains.Count; d++)
             {
                 MapSyncDomain domain = _domains[d];
@@ -94,7 +97,8 @@ namespace BelowZeroMultiplayer.WorldSync.Core
                     if (!force && _published.TryGetValue(composite, out previous)
                         && previous == pair.Value) continue;
                     _published[composite] = pair.Value;
-                    _sink.SendReliable(WorldSet, domain.Name, pair.Key, pair.Value ?? "");
+                    batch.Add("SET\t" + domain.Name + "\t" + pair.Key + "\t"
+                        + System.Uri.EscapeDataString(pair.Value ?? ""));
                 }
 
                 if (!domain.AllowRemove) continue;
@@ -112,10 +116,28 @@ namespace BelowZeroMultiplayer.WorldSync.Core
                 for (int i = 0; i < removed.Count; i++)
                 {
                     _published.Remove(domain.Name + "|" + removed[i]);
-                    _sink.SendReliable(WorldRemove, domain.Name, removed[i]);
+                    batch.Add("REMOVE\t" + domain.Name + "\t" + removed[i]);
                 }
             }
+            SendBatch(batch);
             if (_log != null) _log.Info("主机状态表已发布，共 " + _published.Count + " 项");
+        }
+
+        private void SendBatch(List<string> changes)
+        {
+            if (changes == null || changes.Count == 0) return;
+            for (int start = 0; start < changes.Count; start += BatchChanges)
+            {
+                int count = Math.Min(BatchChanges, changes.Count - start);
+                System.Text.StringBuilder text = new System.Text.StringBuilder();
+                text.Append("1\n");
+                for (int i = 0; i < count; i++)
+                    text.Append(changes[start + i]).Append('\n');
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text.ToString());
+                string encoded = System.Convert.ToBase64String(bytes)
+                    .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+                _sink.SendReliable(WorldBatch, encoded);
+            }
         }
 
         public bool HandleMessage(WorldMessage msg)

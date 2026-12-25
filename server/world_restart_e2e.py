@@ -15,6 +15,7 @@ import json
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,9 @@ class RestoreState:
     energy: dict[str, tuple[bool, str, int, float]] = field(default_factory=dict)
     bases: dict[str, list[str] | None] = field(default_factory=dict)
     ghosts: dict[str, list[str] | None] = field(default_factory=dict)
+    base_deltas: dict[str, list[str]] = field(default_factory=dict)
+    durable_entities: dict[str, dict[str, str]] = field(default_factory=dict)
+    player_state: str = ""
 
     def consume(self, message: list[str]) -> bool:
         typ = message[0]
@@ -122,6 +126,16 @@ class RestoreState:
                 self.ghosts[message[4]] = message[5:]
             else:
                 self.ghosts[message[4]] = None
+        elif typ == "WORLD_RESTORE_BASE_DELTA":
+            self.base_deltas[message[4]] = message[4:]
+        elif typ == "WORLD_RESTORE_ENTITY":
+            fields: dict[str, str] = {}
+            for pos in range(6, len(message), 2):
+                if pos + 1 < len(message):
+                    fields[message[pos]] = message[pos + 1]
+            self.durable_entities[message[3] + "|" + message[4]] = fields
+        elif typ == "WORLD_RESTORE_PLAYER_STATE":
+            self.player_state = message[4] if message[3] == "1" else ""
         return typ == "WORLD_RESTORE_END"
 
     def container_items(self, uid: str) -> list[tuple[str, int, str]]:
@@ -142,7 +156,32 @@ class RestoreState:
             "energy": {key: list(value) for key, value in sorted(self.energy.items())},
             "bases": {key: value for key, value in sorted(self.bases.items())},
             "ghosts": {key: value for key, value in sorted(self.ghosts.items())},
+            "base_deltas": self.base_deltas,
+            "durable_entities": self.durable_entities,
+            "player_state": self.player_state,
         }
+
+
+def encode_base_cells(cells: list[tuple[int, int, int, int, int, bytes]]) -> str:
+    data = bytearray(struct.pack("<BI", 1, len(cells)))
+    for x, y, z, cell_type, link, faces in cells:
+        if len(faces) != 6:
+            raise ValueError("base cell faces must contain six bytes")
+        data.extend(struct.pack(
+            "<iiiBBBB6s", x, y, z, cell_type, link, 0, 0, faces))
+    return base64.urlsafe_b64encode(bytes(data)).rstrip(b"=").decode()
+
+
+def base_delta_args(key: str) -> list[str]:
+    return [
+        key,
+        "5", "0", "0", "0", "0", "0", "1",
+        "4", "2", "4", "0", "0", "0", "0", "0", "0",
+        encode_base_cells([
+            (0, 0, 0, 1, 0, bytes([1, 1, 1, 1, 1, 1])),
+            (1, 0, 0, 4, 3, bytes([2, 2, 0, 0, 0, 0])),
+        ]),
+    ]
 
 
 def collect_restore(client: WorldClient, world_id: str, timeout: float = 8.0) -> RestoreState:
@@ -362,6 +401,36 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         host.send("ENERGY_SYNC_END", "energy-gen")
         guest.wait_for({"ENERGY_SET"}, predicate=lambda message: message[1] == str(guest.player_id))
 
+        # Entity-level base geometry: two stable cells persist independently.
+        host.acquire_lease("base:base-structured")
+        host.send("BASE_DELTA", *base_delta_args("base-structured"))
+        host.release_lease("base:base-structured")
+
+        # Distributed durable fields: any member may own the short lease.
+        host.acquire_lease("fire:fire-e2e")
+        host.send("ENTITY_FIELDS", "fire", "fire-e2e", "health", "0.75", "active", "1")
+        host.release_lease("fire:fire-e2e")
+        guest.acquire_lease("creature:fish-e2e")
+        guest.send("ENTITY_FIELDS", "creature", "fish-e2e",
+                   "health", "0", "maxhealth", "100", "dead", "1")
+        guest.release_lease("creature:fish-e2e")
+        guest.acquire_lease("worlditem:drop-e2e")
+        guest.send("ENTITY_FIELDS", "worlditem", "drop-e2e",
+                   "tech", "42", "kind", "drop",
+                   "x", "3", "y", "4", "z", "5",
+                   "qx", "0", "qy", "0", "qz", "0", "qw", "1")
+        guest.release_lease("worlditem:drop-e2e")
+        player_state = (
+            "1\n"
+            "INV\tplayer-item-1\t42\n"
+            "EQUIP\tplayer-tank-1\t43\tTank\n"
+            "QUICK\t0\tplayer-item-1\n"
+            "VITALS\t0.8\t50\t45\t37\t40\n"
+        )
+        player_state_payload = base64.urlsafe_b64encode(
+            player_state.encode()).rstrip(b"=").decode()
+        guest.send("PLAYER_STATE", player_state_payload)
+
         base_data = base64.b64encode(b"protobuf-base-fixture").decode()
         host.acquire_lease("base:base-a")
         host.send("BASE", "base-a", 1, 2, 3, 0, 0, 0, 1, base_data)
@@ -410,7 +479,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text())
     if manifest["creator"] != host_identity:
         raise RuntimeError(f"anonymous creator identity changed: {manifest}")
-    if manifest["latest_revision"] != 14 or manifest["checkpoint_revision"] != 14:
+    if manifest["latest_revision"] != 19 or manifest["checkpoint_revision"] != 19:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
     server = start_server(binary, root, port, work_dir / "server-2.log")
@@ -464,7 +533,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         )
         restored.consume(entered_source)
         expected = {
-            "revision": 14,
+            "revision": 19,
             "containers": {
                 "destination": [["item-a", 42, ""]],
                 "far-box": [["far-item", 43, ""]],
@@ -481,6 +550,32 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
                 "ghost-a": [str(value) for value in ghost_args[1:]],
                 "ghost-b": None,
             },
+            "base_deltas": {
+                "base-structured": base_delta_args("base-structured"),
+            },
+            "durable_entities": {
+                "creature|fish-e2e": {
+                    "dead": "1",
+                    "health": "0",
+                    "maxhealth": "100",
+                },
+                "fire|fire-e2e": {
+                    "active": "1",
+                    "health": "0.75",
+                },
+                "worlditem|drop-e2e": {
+                    "kind": "drop",
+                    "qw": "1",
+                    "qx": "0",
+                    "qy": "0",
+                    "qz": "0",
+                    "tech": "42",
+                    "x": "3",
+                    "y": "4",
+                    "z": "5",
+                },
+            },
+            "player_state": player_state_payload,
         }
         actual = restored.as_dict()
         if actual != expected:

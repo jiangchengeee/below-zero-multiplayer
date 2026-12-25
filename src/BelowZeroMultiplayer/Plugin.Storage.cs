@@ -16,6 +16,9 @@ namespace BelowZeroMultiplayer
     {
         private ContainerReplication _containerReplication;
         private EnergyReplication _energyReplication;
+        private BaseReplication _baseReplication;
+        private DurableEntityReplication _durableEntityReplication;
+        private PlayerStateReplication _playerStateReplication;
         private WorldRuntimeReplication _worldRuntimeReplication;
         private WorldLeaseReplication _worldLeaseReplication;
         private WorldStateTestDriver _worldStateTestDriver;
@@ -72,6 +75,32 @@ namespace BelowZeroMultiplayer
         }
 
         internal bool IsWorldRestoreReady { get { return _worldRestoreReady; } }
+        internal List<BaseGeometrySnapshot> CaptureBaseGeometryForTest()
+        {
+            return _baseReplication != null
+                ? _baseReplication.CaptureDebug()
+                : new List<BaseGeometrySnapshot>();
+        }
+        internal List<DurableEntityObservation> CaptureDurableEntitiesForTest()
+        {
+            return _durableEntityReplication != null
+                ? _durableEntityReplication.CaptureDebug()
+                : new List<DurableEntityObservation>();
+        }
+        internal string CapturePlayerStateForTest()
+        {
+            return _playerStateReplication != null
+                ? _playerStateReplication.CaptureDebug()
+                : "";
+        }
+        internal bool HasPendingLeaseMutationsForPlayerState
+        {
+            get
+            {
+                return _worldLeaseReplication != null
+                    && _worldLeaseReplication.HasPendingMutations;
+            }
+        }
         internal int LeaseDenialCountForTest
         {
             get
@@ -108,6 +137,13 @@ namespace BelowZeroMultiplayer
                 plugin._containerReplication.RequestPublish(0.25f);
             if (plugin._energyReplication != null)
                 plugin._energyReplication.RequestPublish(0.25f);
+            if (plugin._baseReplication != null)
+            {
+                plugin._baseReplication.ReportLoadedEntities();
+                plugin._baseReplication.ReportEntityCells();
+            }
+            if (plugin._durableEntityReplication != null)
+                plugin._durableEntityReplication.ResetSession();
             if (plugin._worldRuntimeReplication != null)
                 plugin._worldRuntimeReplication.OnPeerEnteredWorld();
             Plugin.Log.LogInfo("BZM: 已接管持久世界协调者，开始发布权威基线");
@@ -192,7 +228,9 @@ namespace BelowZeroMultiplayer
             if (!IsPersistentWorldSession || _net == null || !_net.Connected
                 || _net.PlayerId == 0)
                 return;
-            if (kind != "container" && kind != "energy")
+            if (kind != "container" && kind != "energy" && kind != "base"
+                && kind != "ghost" && kind != "baseruntime" && kind != "fire"
+                && kind != "creature" && kind != "vehicle" && kind != "worlditem")
                 throw new ArgumentException("Unsupported loaded entity kind.", nameof(kind));
 
             SortedSet<string> active = new SortedSet<string>(StringComparer.Ordinal);
@@ -259,6 +297,103 @@ namespace BelowZeroMultiplayer
         internal void ResetLoadedPresenceCache()
         {
             _lastLoadedPresence.Clear();
+        }
+
+        internal bool IsVehicleBeingDrivenForDurable(string uid)
+        {
+            if (string.IsNullOrEmpty(uid)) return false;
+            if (_localPilotedUids.Contains(uid)) return true;
+            EntTrack track;
+            if (_entTracks.TryGetValue(uid, out track) && track != null
+                && Clock.Elapsed.TotalSeconds - track.LastRecv < 1.5
+                && track.OwnerDriving)
+                return true;
+            return false;
+        }
+
+        internal bool ApplyDurableVehicleState(
+            string uid, IDictionary<string, string> fields)
+        {
+            UniqueIdentifier ui;
+            if (string.IsNullOrEmpty(uid) || fields == null
+                || !UniqueIdentifier.TryGetIdentifier(uid, out ui) || ui == null)
+                return false;
+            if (_localPilotedUids.Contains(uid)) return true;
+            string raw;
+            if (fields.TryGetValue("health", out raw))
+            {
+                float fraction;
+                if (float.TryParse(raw, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out fraction))
+                {
+                    LiveMixin live = ui.GetComponent<LiveMixin>();
+                    if (live == null) live = ui.GetComponentInParent<LiveMixin>();
+                    if (live != null && live.maxHealth > 0f)
+                        live.health = Mathf.Clamp01(fraction) * live.maxHealth;
+                }
+            }
+            if (fields.TryGetValue("power", out raw))
+            {
+                float fraction;
+                if (float.TryParse(raw, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out fraction))
+                    ApplyVehiclePower(ui, Mathf.Clamp01(fraction));
+            }
+            EntTrack activeTrack;
+            bool remoteDriving = _entTracks.TryGetValue(uid, out activeTrack)
+                && activeTrack != null
+                && Clock.Elapsed.TotalSeconds - activeTrack.LastRecv < 1.5
+                && activeTrack.OwnerDriving;
+            if (!remoteDriving && fields.ContainsKey("x") && fields.ContainsKey("y")
+                && fields.ContainsKey("z") && fields.ContainsKey("qx")
+                && fields.ContainsKey("qy") && fields.ContainsKey("qz")
+                && fields.ContainsKey("qw"))
+            {
+                float x, y, z, qx, qy, qz, qw;
+                if (float.TryParse(fields["x"], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
+                    && float.TryParse(fields["y"], NumberStyles.Float, CultureInfo.InvariantCulture, out y)
+                    && float.TryParse(fields["z"], NumberStyles.Float, CultureInfo.InvariantCulture, out z)
+                    && float.TryParse(fields["qx"], NumberStyles.Float, CultureInfo.InvariantCulture, out qx)
+                    && float.TryParse(fields["qy"], NumberStyles.Float, CultureInfo.InvariantCulture, out qy)
+                    && float.TryParse(fields["qz"], NumberStyles.Float, CultureInfo.InvariantCulture, out qz)
+                    && float.TryParse(fields["qw"], NumberStyles.Float, CultureInfo.InvariantCulture, out qw))
+                {
+                    ui.transform.position = new Vector3(x, y, z);
+                    ui.transform.rotation = new Quaternion(qx, qy, qz, qw);
+                }
+            }
+            return true;
+        }
+
+        internal bool ApplyDurableWorldItem(
+            string uid, bool present, IDictionary<string, string> fields)
+        {
+            if (!present)
+            {
+                Pickupable pickup = FindPickupableByUid(uid);
+                if (pickup == null) return false;
+                OnItemPick(new NetMessage
+                {
+                    Type = "ITEM_PICK", Args = new[] { "0", uid },
+                });
+                return true;
+            }
+            if (fields == null || !fields.ContainsKey("tech")
+                || !fields.ContainsKey("x") || !fields.ContainsKey("y")
+                || !fields.ContainsKey("z") || !fields.ContainsKey("qx")
+                || !fields.ContainsKey("qy") || !fields.ContainsKey("qz")
+                || !fields.ContainsKey("qw")) return true;
+            OnItemDrop(new NetMessage
+            {
+                Type = "ITEM_DROP",
+                Args = new[]
+                {
+                    "0", uid, fields["tech"],
+                    fields["x"], fields["y"], fields["z"],
+                    fields["qx"], fields["qy"], fields["qz"], fields["qw"],
+                },
+            });
+            return true;
         }
 
         internal int HoldContainerLeasesForTest(int holdMs)

@@ -318,6 +318,10 @@ namespace BelowZeroMultiplayer
             _worldLeaseReplication = new WorldLeaseReplication(this);
             _containerReplication = new ContainerReplication(this, _worldLeaseReplication);
             _energyReplication = new EnergyReplication(this);
+            _baseReplication = new BaseReplication(this, _worldLeaseReplication);
+            _durableEntityReplication =
+                new DurableEntityReplication(this, _worldLeaseReplication);
+            _playerStateReplication = new PlayerStateReplication(this);
             _worldRuntimeReplication = new WorldRuntimeReplication(this);
             Log.LogInfo("BZM: Hello from Below Zero multiplayer!");
 
@@ -897,6 +901,12 @@ namespace BelowZeroMultiplayer
                     _instance._worldLeaseReplication.ResetSession();
                 if (_instance._energyReplication != null)
                     _instance._energyReplication.ResetSession();
+                if (_instance._baseReplication != null)
+                    _instance._baseReplication.ResetSession();
+                if (_instance._durableEntityReplication != null)
+                    _instance._durableEntityReplication.ResetSession();
+                if (_instance._playerStateReplication != null)
+                    _instance._playerStateReplication.ResetSession();
                 if (_instance._worldRuntimeReplication != null)
                     _instance._worldRuntimeReplication.ResetSession();
                 _instance.ResetLoadedPresenceCache();
@@ -912,6 +922,8 @@ namespace BelowZeroMultiplayer
         {
             if (_instance == null || _instance._net == null
                 || !_instance.IsPersistentWorldSession) return;
+            if (_instance._baseReplication != null)
+                _instance._baseReplication.ReportLoadedEntities();
             if (_instance._containerReplication != null)
                 _instance._containerReplication.ReportLoadedEntities();
             if (_instance._energyReplication != null)
@@ -934,6 +946,10 @@ namespace BelowZeroMultiplayer
                 _instance._containerReplication.ReportEntityCells();
             if (_instance._energyReplication != null)
                 _instance._energyReplication.ReportEntityCells();
+            if (_instance._baseReplication != null)
+                _instance._baseReplication.ReportEntityCells();
+            if (_instance._playerStateReplication != null)
+                _instance._playerStateReplication.OnWorldRestoreComplete();
         }
 
         private static Texture2D _newGameThumb;
@@ -1141,7 +1157,18 @@ namespace BelowZeroMultiplayer
                     Log.LogWarning("BZM-ITEM 捡起的物品没有 UniqueIdentifier: " + p.name + "（跳过同步）");
                 return;
             }
-            inst._net.Send("ITEM_PICK", uid);
+            if (inst.IsPersistentWorldSession)
+            {
+                inst._worldLeaseReplication.QueueMutation("worlditem:" + uid, release =>
+                {
+                    inst._net.Send("ENTITY_REMOVE", "worlditem", uid);
+                    release();
+                });
+            }
+            else
+            {
+                inst._net.Send("ITEM_PICK", uid);
+            }
             Log.LogInfo("BZM-ITEM 本地捡起 → uid=" + uid + " " + p.GetTechType());
         }
 
@@ -1158,15 +1185,29 @@ namespace BelowZeroMultiplayer
             }
             Vector3 pos = p.transform.position;
             Quaternion rot = p.transform.rotation;
-            inst._net.Send("ITEM_DROP", uid,
-                ((int)p.GetTechType()).ToString(CultureInfo.InvariantCulture),
-                pos.x.ToString("R", CultureInfo.InvariantCulture),
-                pos.y.ToString("R", CultureInfo.InvariantCulture),
-                pos.z.ToString("R", CultureInfo.InvariantCulture),
-                rot.x.ToString("R", CultureInfo.InvariantCulture),
-                rot.y.ToString("R", CultureInfo.InvariantCulture),
-                rot.z.ToString("R", CultureInfo.InvariantCulture),
-                rot.w.ToString("R", CultureInfo.InvariantCulture));
+            string tech = ((int)p.GetTechType()).ToString(CultureInfo.InvariantCulture);
+            string px = pos.x.ToString("R", CultureInfo.InvariantCulture);
+            string py = pos.y.ToString("R", CultureInfo.InvariantCulture);
+            string pz = pos.z.ToString("R", CultureInfo.InvariantCulture);
+            string qx = rot.x.ToString("R", CultureInfo.InvariantCulture);
+            string qy = rot.y.ToString("R", CultureInfo.InvariantCulture);
+            string qz = rot.z.ToString("R", CultureInfo.InvariantCulture);
+            string qw = rot.w.ToString("R", CultureInfo.InvariantCulture);
+            if (inst.IsPersistentWorldSession)
+            {
+                inst._worldLeaseReplication.QueueMutation("worlditem:" + uid, release =>
+                {
+                    inst._net.Send("ENTITY_FIELDS", "worlditem", uid,
+                        "tech", tech, "kind", "drop",
+                        "x", px, "y", py, "z", pz,
+                        "qx", qx, "qy", qy, "qz", qz, "qw", qw);
+                    release();
+                });
+            }
+            else
+            {
+                inst._net.Send("ITEM_DROP", uid, tech, px, py, pz, qx, qy, qz, qw);
+            }
             Log.LogInfo("BZM-ITEM 本地丢下 → uid=" + uid + " " + p.GetTechType());
         }
 
@@ -1436,6 +1477,9 @@ namespace BelowZeroMultiplayer
             _containerReplication.Update();
             _worldLeaseReplication.Update();
             _energyReplication.Update();
+            _baseReplication.Update();
+            _durableEntityReplication.Update();
+            _playerStateReplication.Update();
             _worldRuntimeReplication.Update();
             if (_worldStateTestDriver != null) _worldStateTestDriver.Tick();
             SendAnimState();
@@ -1459,15 +1503,22 @@ namespace BelowZeroMultiplayer
             string goneKey;
             while (BaseGoneQueue.TryDequeue(out goneKey))
             {
-                _baseLast.Remove(goneKey);
-                if (_net != null)
+                if (IsPersistentWorldSession)
                 {
-                    string key = goneKey;
-                    _worldLeaseReplication.QueueMutation("base:" + key, release =>
+                    _baseReplication.ForgetLocalBase(goneKey);
+                }
+                else
+                {
+                    _baseLast.Remove(goneKey);
+                    if (_net != null)
                     {
-                        _net.Send("BASEGONE", key);
-                        release();
-                    });
+                        string key = goneKey;
+                        _worldLeaseReplication.QueueMutation("base:" + key, release =>
+                        {
+                            _net.Send("BASEGONE", key);
+                            release();
+                        });
+                    }
                 }
                 Log.LogInfo("BZM-BASE 拆掉了 → 发送 BASEGONE key=" + goneKey);
             }
@@ -2112,6 +2163,18 @@ namespace BelowZeroMultiplayer
                             }
                         }
                         break;
+                    case "WORLD_RESTORE_BASE_DELTA":
+                        if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
+                            _baseReplication.HandleNetworkMessage(msg);
+                        break;
+                    case "WORLD_RESTORE_ENTITY":
+                        if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
+                            _durableEntityReplication.HandleNetworkMessage(msg);
+                        break;
+                    case "WORLD_RESTORE_PLAYER_STATE":
+                        if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
+                            _playerStateReplication.HandleNetworkMessage(msg);
+                        break;
                     case "WORLD_RESTORE_GHOST":
                         if (_ui != null && msg.Arg(0) == _ui.WorldSessionId)
                         {
@@ -2148,8 +2211,18 @@ namespace BelowZeroMultiplayer
                     case "BASE":
                         OnBase(msg);
                         break;
+                    case "BASE_DELTA":
+                        _baseReplication.HandleNetworkMessage(msg);
+                        break;
+                    case "ENTITY_FIELDS":
+                    case "ENTITY_REMOVE":
+                        _durableEntityReplication.HandleNetworkMessage(msg);
+                        break;
                     case "BASEGONE":
-                        OnBaseGone(msg);
+                        if (IsPersistentWorldSession)
+                            _baseReplication.HandleNetworkMessage(msg);
+                        else
+                            OnBaseGone(msg);
                         break;
                     case "GHOST":
                         OnGhost(msg);
@@ -2181,6 +2254,9 @@ namespace BelowZeroMultiplayer
                         // 清掉本地残留的房间状态，不然 Ctrl+R 打开的是早就没了的旧房间。
                         _containerReplication.ResetSession();
                         _worldLeaseReplication.ResetSession();
+                        _baseReplication.ResetSession();
+                        _durableEntityReplication.ResetSession();
+                        _playerStateReplication.ResetSession();
                         if (_ui != null && _ui.HasActiveSession)
                         {
                             _ui.OnReconnected();
@@ -3042,6 +3118,13 @@ namespace BelowZeroMultiplayer
 
             Base[] bases = UnityEngine.Object.FindObjectsOfType<Base>();
             bool initial = Time.unscaledTime < _baseInitUntil;
+            if (IsPersistentWorldSession)
+            {
+                // BaseReplication owns persistent scans and BASE_DELTA.
+                // Ghost construction still uses its dedicated snapshot path.
+                PollGhostSync();
+                return;
+            }
             HashSet<string> activeBaseKeys = new HashSet<string>();
             for (int i = 0; i < bases.Length; i++)
             {

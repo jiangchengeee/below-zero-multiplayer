@@ -213,6 +213,7 @@ def main() -> int:
             cwd=run_dir,
             stdout=server_log,
             stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
         server_process._bzm_log_file = server_log  # type: ignore[attr-defined]
         wait_port("127.0.0.1", port)

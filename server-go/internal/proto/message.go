@@ -23,9 +23,13 @@ const (
 	TypeError    = "ERROR"    // S→C: ERROR <原因>（给客户端看的）
 
 	// 位置
-	TypePos          = "POS"           // 双向: POS <playerId> <x> <y> <z> <yaw>
-	TypeEntityCells  = "ENTITY_CELLS"  // C→S: <container|energy> [uid x y z]... (最多 8 个)
-	TypeEntityLoaded = "ENTITY_LOADED" // C→S: <container|energy|base|ghost> <uid>...（该玩家当前激活的完整集合）
+	TypePos            = "POS"             // 双向: POS <playerId> <x> <y> <z> <yaw>
+	TypeEntityCells    = "ENTITY_CELLS"    // C→S: <container|energy> [uid x y z]... (最多 8 个)
+	TypeEntityLoaded   = "ENTITY_LOADED"   // C→S: <container|energy|base|ghost> <uid>...（该玩家当前激活的完整集合）
+	TypeEntityFields   = "ENTITY_FIELDS"   // C→S: <kind> <uid> <field> <value>...；S→C 在前面加 playerId
+	TypeEntityRemove   = "ENTITY_REMOVE"   // C→S: <kind> <uid>；S→C 在前面加 playerId
+	TypeEntityBaseline = "ENTITY_BASELINE" // C→S: <base64 lines>；只补 server 缺失字段，绝不覆盖已有权威值
+	TypePlayerState    = "PLAYER_STATE"    // C→S: <base64 personal inventory/equipment/vitals>
 
 	// 动画参数（动作同步）
 	// 双向: ANIM <playerId> <名字=值> <名字=值> ...
@@ -76,42 +80,46 @@ const (
 	// S→C 在前面加 hostPlayerId。
 	TypeWorldSet    = "WORLD_SET"
 	TypeWorldRemove = "WORLD_REMOVE"
+	TypeWorldBatch  = "WORLD_BATCH" // C→S: <base64 lines>，一批 world.set/remove 原子提交
 
 	// 持久联机世界管理
-	TypeWorldCreate        = "WORLD_CREATE"
-	TypeWorldCreated       = "WORLD_CREATED"
-	TypeWorldList          = "WORLD_LIST"
-	TypeWorldItem          = "WORLD_ITEM"
-	TypeWorldListEnd       = "WORLD_LIST_END"
-	TypeWorldOpen          = "WORLD_OPEN"
-	TypeWorldJoin          = "WORLD_JOIN" // C→S: <worldId>；加入成员并进入同一 Session
-	TypeWorldOpened        = "WORLD_OPENED"
-	TypeWorldCoordinator   = "WORLD_COORDINATOR" // S→C: <worldId> <newPid> <identity> <epoch> <name>
-	TypeWorldClose         = "WORLD_CLOSE"
-	TypeWorldClosed        = "WORLD_CLOSED"
-	TypeWorldDelete        = "WORLD_DELETE"
-	TypeWorldDeleted       = "WORLD_DELETED"
-	TypeWorldRestore       = "WORLD_RESTORE"
-	TypeWorldRestored      = "WORLD_RESTORED"
-	TypeWorldError         = "WORLD_ERROR"
-	TypeWorldImportBegin   = "WORLD_IMPORT_BEGIN"     // C→S: <worldId> <gzipBytes> <fileCount>
-	TypeWorldImportFile    = "WORLD_IMPORT_FILE"      // C→S: <worldId> <relativePath> <originalSize>
-	TypeWorldImportReady   = "WORLD_IMPORT_READY_REQ" // C→S: <worldId>
-	TypeWorldImportTicket  = "WORLD_IMPORT_READY"     // S→C: <worldId> <token>
-	TypeWorldImportDone    = "WORLD_IMPORT_DONE"      // S→C: <worldId> <baseSaveId>
-	TypeWorldDownloadReq   = "WORLD_DOWNLOAD_REQ"     // C→S: <worldId>
-	TypeWorldDownloadFile  = "WORLD_DOWNLOAD_FILE"    // S→C: <worldId> <relativePath> <originalSize>
-	TypeWorldDownloadReady = "WORLD_DOWNLOAD_READY"   // S→C: <worldId> <token> <gzipBytes> <fileCount>
-	TypeWorldData          = "WDATA"                  // TCP 下载：<chunkIndex> <base64>
-	TypeWorldDataEnd       = "WDATA_END"
-	TypeWorldRestoreReq    = "WORLD_RESTORE_REQ"       // C→S: <worldId>
-	TypeWorldRestoreBegin  = "WORLD_RESTORE_BEGIN"     // S→C: <worldId> <revision> <entityCount>
-	TypeWorldRestoreCont   = "WORLD_RESTORE_CONTAINER" // S→C: <worldId> <revision> <uid> <chunk> <count> [item tech slot]...
-	TypeWorldRestoreSet    = "WORLD_RESTORE_SET"       // S→C: <worldId> <revision> <domain> <key> <exists> <value>
-	TypeWorldRestoreEnergy = "WORLD_RESTORE_ENERGY"    // S→C: <worldId> <revision> <owner> <index> <exists> <battery> <tech> <charge>
-	TypeWorldRestoreBase   = "WORLD_RESTORE_BASE"      // S→C: <worldId> <revision> <present> <base args...>
-	TypeWorldRestoreGhost  = "WORLD_RESTORE_GHOST"     // S→C: <worldId> <revision> <present> <ghost args...>
-	TypeWorldRestoreEnd    = "WORLD_RESTORE_END"       // S→C: <worldId> <revision>
+	TypeWorldCreate             = "WORLD_CREATE"
+	TypeWorldCreated            = "WORLD_CREATED"
+	TypeWorldList               = "WORLD_LIST"
+	TypeWorldItem               = "WORLD_ITEM"
+	TypeWorldListEnd            = "WORLD_LIST_END"
+	TypeWorldOpen               = "WORLD_OPEN"
+	TypeWorldJoin               = "WORLD_JOIN" // C→S: <worldId>；加入成员并进入同一 Session
+	TypeWorldOpened             = "WORLD_OPENED"
+	TypeWorldCoordinator        = "WORLD_COORDINATOR" // S→C: <worldId> <newPid> <identity> <epoch> <name>
+	TypeWorldClose              = "WORLD_CLOSE"
+	TypeWorldClosed             = "WORLD_CLOSED"
+	TypeWorldDelete             = "WORLD_DELETE"
+	TypeWorldDeleted            = "WORLD_DELETED"
+	TypeWorldRestore            = "WORLD_RESTORE"
+	TypeWorldRestored           = "WORLD_RESTORED"
+	TypeWorldError              = "WORLD_ERROR"
+	TypeWorldImportBegin        = "WORLD_IMPORT_BEGIN"     // C→S: <worldId> <gzipBytes> <fileCount>
+	TypeWorldImportFile         = "WORLD_IMPORT_FILE"      // C→S: <worldId> <relativePath> <originalSize>
+	TypeWorldImportReady        = "WORLD_IMPORT_READY_REQ" // C→S: <worldId>
+	TypeWorldImportTicket       = "WORLD_IMPORT_READY"     // S→C: <worldId> <token>
+	TypeWorldImportDone         = "WORLD_IMPORT_DONE"      // S→C: <worldId> <baseSaveId>
+	TypeWorldDownloadReq        = "WORLD_DOWNLOAD_REQ"     // C→S: <worldId>
+	TypeWorldDownloadFile       = "WORLD_DOWNLOAD_FILE"    // S→C: <worldId> <relativePath> <originalSize>
+	TypeWorldDownloadReady      = "WORLD_DOWNLOAD_READY"   // S→C: <worldId> <token> <gzipBytes> <fileCount>
+	TypeWorldData               = "WDATA"                  // TCP 下载：<chunkIndex> <base64>
+	TypeWorldDataEnd            = "WDATA_END"
+	TypeWorldRestoreReq         = "WORLD_RESTORE_REQ"          // C→S: <worldId>
+	TypeWorldRestoreBegin       = "WORLD_RESTORE_BEGIN"        // S→C: <worldId> <revision> <entityCount>
+	TypeWorldRestoreCont        = "WORLD_RESTORE_CONTAINER"    // S→C: <worldId> <revision> <uid> <chunk> <count> [item tech slot]...
+	TypeWorldRestoreSet         = "WORLD_RESTORE_SET"          // S→C: <worldId> <revision> <domain> <key> <exists> <value>
+	TypeWorldRestoreEnergy      = "WORLD_RESTORE_ENERGY"       // S→C: <worldId> <revision> <owner> <index> <exists> <battery> <tech> <charge>
+	TypeWorldRestoreBase        = "WORLD_RESTORE_BASE"         // S→C: <worldId> <revision> <present> <base args...>
+	TypeWorldRestoreBaseDelta   = "WORLD_RESTORE_BASE_DELTA"   // S→C: <worldId> <revision> <present> <base delta args...>
+	TypeWorldRestoreGhost       = "WORLD_RESTORE_GHOST"        // S→C: <worldId> <revision> <present> <ghost args...>
+	TypeWorldRestoreEntity      = "WORLD_RESTORE_ENTITY"       // S→C: <worldId> <revision> <kind> <uid> <present> <field> <value>...
+	TypeWorldRestorePlayerState = "WORLD_RESTORE_PLAYER_STATE" // S→C: <worldId> <revision> <present> <base64 state>
+	TypeWorldRestoreEnd         = "WORLD_RESTORE_END"          // S→C: <worldId> <revision>
 
 	// 短生命周期实体编辑权。只在当前 World Session 内有效，不写入 journal。
 	TypeLeaseAcquire = "LEASE_ACQUIRE" // C→S: <requestId> <entity> <kind> <ttlMs>
@@ -124,6 +132,9 @@ const (
 
 	// 基地快照：双向: BASE <playerId> <key> <base64 protobuf>
 	TypeBase = "BASE"
+	// 实体级基地变化：C→S 不带 playerId；S→C 在第一位加 playerId。
+	// <key> <pos7> <shape3> <offset3> <anchor3> <base64 cells>
+	TypeBaseDelta = "BASE_DELTA"
 
 	// 基地被拆空删掉：双向: BASEGONE <playerId> <key>
 	TypeBaseGone = "BASEGONE"

@@ -122,4 +122,15 @@ func TestGhostPersistenceKeepsHighestProgress(t *testing.T) {
 	if err != nil || second.LatestRevision != first.LatestRevision {
 		t.Fatalf("lower ghost created a revision: %#v, %v", second, err)
 	}
+
+	changedIdentity := ghost("0.9")
+	changedIdentity.Args[1] = "43"
+	f.acquireLease(t, f.host, "ghost-3", "ghost:ghost-progress")
+	f.server.handleGhost(f.host, changedIdentity)
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"ghost:ghost-progress"}})
+	assertSessionMessage(t, f.host, "WORLD_ERROR sync state_write_failed")
+	third, err := f.manager.GetForMember(f.creator, f.record.ID)
+	if err != nil || third.LatestRevision != first.LatestRevision {
+		t.Fatalf("identity-changing ghost was accepted: %#v, %v", third, err)
+	}
 }

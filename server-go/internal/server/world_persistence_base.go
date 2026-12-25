@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,9 @@ func sendRestoreBase(
 func (p *worldPersistence) applyGhost(
 	worldID string, actor identity.ID, present bool, args []string,
 ) error {
+	if present && len(args) < 13 {
+		return fmt.Errorf("ghost snapshot is incomplete")
+	}
 	return p.applyBuildArtifact(worldID, actor, "ghost:", "ghost.snapshot",
 		"ghost.removed", present, args)
 }
@@ -62,11 +66,22 @@ func (p *worldPersistence) applyBuildArtifact(
 	}
 	entity := prefix + args[0]
 	current := state.artifacts[entity]
-	if prefix == "ghost:" && present && current.Present &&
-		ghostProgress(args) <= ghostProgress(current.Args) {
-		// Both builders send monotonic progress snapshots. Persist only a new
-		// maximum so a slightly older packet cannot roll the world back.
-		return nil
+	if prefix == "ghost:" && present {
+		progress := ghostProgress(args)
+		if math.IsNaN(progress) || math.IsInf(progress, 0) ||
+			progress < 0 || progress > 1 {
+			return fmt.Errorf("invalid ghost progress")
+		}
+		if current.Present {
+			if !sameGhostIdentity(current.Args, args) {
+				return fmt.Errorf("ghost identity fields changed")
+			}
+			// Both builders send monotonic progress snapshots. Persist only a
+			// new maximum so a slightly older packet cannot roll the world back.
+			if progress <= ghostProgress(current.Args) {
+				return nil
+			}
+		}
 	}
 	payload := persistedBase{Present: present}
 	if present {
@@ -117,6 +132,28 @@ func ghostProgress(args []string) float64 {
 		return 0
 	}
 	return progress
+}
+
+func sameGhostIdentity(a, b []string) bool {
+	if len(a) < 13 || len(b) < 13 || a[1] != b[1] || a[10] != b[10] {
+		return false
+	}
+	// Position (3..5) and rotation (6..9) are immutable for one ghost key.
+	for index := 3; index <= 9; index++ {
+		left, errLeft := strconv.ParseFloat(a[index], 64)
+		right, errRight := strconv.ParseFloat(b[index], 64)
+		if errLeft != nil || errRight != nil {
+			return false
+		}
+		tolerance := 0.05
+		if index >= 6 {
+			tolerance = 0.001
+		}
+		if math.Abs(left-right) > tolerance {
+			return false
+		}
+	}
+	return true
 }
 
 func sendRestoreGhost(

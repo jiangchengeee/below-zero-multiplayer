@@ -845,6 +845,9 @@ namespace BelowZeroMultiplayer
                 case "WORLD_IMPORT_READY":
                 case "WORLD_IMPORT_DONE":
                 case "WORLD_RESTORE_BEGIN":
+                case "WORLD_RESTORE_BASE_DELTA":
+                case "WORLD_RESTORE_ENTITY":
+                case "WORLD_RESTORE_PLAYER_STATE":
                 case "WORLD_RESTORE_END":
                 case "WORLD_ERROR":
                     OnWorldServerMessage(msg);

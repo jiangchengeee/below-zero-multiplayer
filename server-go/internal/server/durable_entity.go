@@ -1,0 +1,609 @@
+package server
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldspatial"
+)
+
+const maxDurableBaselineEntities = 512
+
+type persistedDurableEntity struct {
+	Kind    string            `json:"kind"`
+	UID     string            `json:"uid"`
+	Present bool              `json:"present"`
+	Fields  map[string]string `json:"fields,omitempty"`
+}
+
+var durableFields = map[string]map[string]string{
+	"baseruntime": {
+		"power": "float", "maxpower": "nonnegative",
+		"health": "fraction", "hull": "signed", "leaking": "bool",
+	},
+	"fire": {
+		"health": "fraction", "active": "bool",
+	},
+	"creature": {
+		"health": "fraction", "maxhealth": "positive", "dead": "bool",
+	},
+	"vehicle": {
+		"health": "fraction", "power": "fraction", "maxpower": "nonnegative",
+		"docked": "bool", "x": "coord", "y": "coord", "z": "coord",
+		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
+	},
+	"worlditem": {
+		"tech": "tech", "kind": "itemkind",
+		"x": "coord", "y": "coord", "z": "coord",
+		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
+	},
+}
+
+func validDurableKind(kind string) bool {
+	_, ok := durableFields[kind]
+	return ok
+}
+
+func validDurableUID(uid string) bool {
+	return uid != "" && len(uid) <= 256 && !strings.ContainsAny(uid, "\r\n\x00")
+}
+
+func validDurableField(kind, field, value string) bool {
+	schema, ok := durableFields[kind]
+	if !ok {
+		return false
+	}
+	fieldType, ok := schema[field]
+	if !ok || len(value) > 64 {
+		return false
+	}
+	switch fieldType {
+	case "bool":
+		return value == "0" || value == "1"
+	case "itemkind":
+		return value == "drop" || value == "resource"
+	case "tech":
+		number, err := strconv.Atoi(value)
+		return err == nil && number >= 0
+	case "float":
+		number, err := strconv.ParseFloat(value, 64)
+		return err == nil && finiteDurable(number)
+	case "fraction":
+		number, err := strconv.ParseFloat(value, 64)
+		return err == nil && finiteDurable(number) && number >= 0 && number <= 1
+	case "nonnegative":
+		number, err := strconv.ParseFloat(value, 64)
+		return err == nil && finiteDurable(number) && number >= 0 && number <= 1_000_000
+	case "positive":
+		number, err := strconv.ParseFloat(value, 64)
+		return err == nil && finiteDurable(number) && number > 0 && number <= 1_000_000
+	case "signed":
+		number, err := strconv.ParseFloat(value, 64)
+		return err == nil && finiteDurable(number) && math.Abs(number) <= 100_000
+	case "coord":
+		number, err := strconv.ParseFloat(value, 64)
+		return err == nil && finiteDurable(number) && math.Abs(number) <= 10_000_000
+	case "unit":
+		number, err := strconv.ParseFloat(value, 64)
+		return err == nil && finiteDurable(number) && math.Abs(number) <= 1.001
+	default:
+		return false
+	}
+}
+
+func finiteDurable(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func durableEntityKey(kind, uid string) string {
+	return "entity:" + kind + ":" + uid
+}
+
+func durablePresenceKey(kind, uid string) string {
+	return kind + ":" + uid
+}
+
+func mergeDurableEntity(
+	current persistedDurableEntity, kind, uid string,
+	incoming map[string]string, remove bool,
+) (next persistedDurableEntity, changed map[string]string, err error) {
+	next = persistedDurableEntity{Kind: kind, UID: uid, Present: !remove,
+		Fields: make(map[string]string)}
+	if current.Present {
+		for field, value := range current.Fields {
+			next.Fields[field] = value
+		}
+	}
+	changed = make(map[string]string)
+	if remove {
+		if current.Present {
+			changed["present"] = "0"
+			return next, changed, nil
+		}
+		if current.Kind == "" {
+			// A base-save resource has no materialized entity yet. Its first
+			// removal must still create a durable tombstone.
+			changed["present"] = "0"
+			return next, changed, nil
+		}
+		return current, changed, nil
+	}
+	if kind == "worlditem" && current.Kind != "" && !current.Present {
+		// Picked/destroyed world items are gone permanently; a delayed drop
+		// or nearby-loot scan must not resurrect the old UID.
+		return current, changed, nil
+	}
+	if current.Present && kind == "worlditem" {
+		if oldTech, ok := current.Fields["tech"]; ok &&
+			incoming["tech"] != "" && incoming["tech"] != oldTech {
+			return persistedDurableEntity{}, nil, errors.New("world item tech is immutable")
+		}
+		if oldKind, ok := current.Fields["kind"]; ok &&
+			incoming["kind"] != "" && incoming["kind"] != oldKind {
+			return persistedDurableEntity{}, nil, errors.New("world item kind is immutable")
+		}
+	}
+
+	for field, value := range incoming {
+		if !validDurableField(kind, field, value) {
+			return persistedDurableEntity{}, nil, errors.New("invalid durable field")
+		}
+		if kind == "fire" && current.Present &&
+			current.Fields["active"] == "0" {
+			continue // extinguished fires cannot reignite from a stale packet
+		}
+		if kind == "creature" && current.Present &&
+			current.Fields["dead"] == "1" {
+			continue // dead creatures cannot be resurrected
+		}
+		if previous, exists := next.Fields[field]; !exists || previous != value {
+			next.Fields[field] = value
+			changed[field] = value
+		}
+	}
+	if kind == "fire" && next.Fields["active"] == "0" {
+		if next.Fields["health"] != "0" {
+			next.Fields["health"] = "0"
+			changed["health"] = "0"
+		}
+	}
+	if kind == "creature" && next.Fields["dead"] == "1" {
+		if next.Fields["health"] != "0" {
+			next.Fields["health"] = "0"
+			changed["health"] = "0"
+		}
+	}
+	if !current.Present && len(changed) > 0 {
+		changed["present"] = "1"
+	}
+	return next, changed, nil
+}
+
+func (p *worldPersistence) applyDurableEntity(
+	worldID string, actor identity.ID, kind, uid string,
+	incoming map[string]string, remove bool,
+) (map[string]string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return nil, errors.New("world persistence session is not active")
+	}
+	entity := durableEntityKey(kind, uid)
+	current := state.durableEntities[entity]
+	next, changed, err := mergeDurableEntity(current, kind, uid, incoming, remove)
+	if err != nil {
+		return nil, err
+	}
+	if len(changed) == 0 {
+		return changed, nil
+	}
+	coalesce := current.Present && durableFieldCoalesces(kind, next, changed)
+	if coalesce {
+		updateDurableMemory(state, next)
+		state.durableDirty[entity] = dirtyDurableEntity{
+			Entity: entity, State: next, Actor: actor,
+		}
+		last := state.durableWroteAt[entity]
+		if last.IsZero() || time.Since(last) >= 2*time.Second {
+			if err := p.flushDirtyDurableLocked(worldID, state); err != nil {
+				return nil, err
+			}
+		}
+		return changed, nil
+	}
+	if err := p.flushDirtyDurableLocked(worldID, state); err != nil {
+		return nil, err
+	}
+	if err := p.persistDurableStatesLocked(
+		worldID, state, actor, []persistedDurableEntity{next},
+	); err != nil {
+		return nil, err
+	}
+	delete(state.durableDirty, entity)
+	updateDurableMemory(state, next)
+	return changed, nil
+}
+
+func durableFieldCoalesces(
+	kind string, next persistedDurableEntity, changed map[string]string,
+) bool {
+	switch kind {
+	case "fire":
+		_, activeChanged := changed["active"]
+		return !activeChanged && next.Fields["active"] == "1"
+	case "creature":
+		_, deadChanged := changed["dead"]
+		return !deadChanged && next.Fields["dead"] != "1"
+	case "baseruntime":
+		_, leakChanged := changed["leaking"]
+		return !leakChanged
+	default:
+		return false
+	}
+}
+
+func updateDurableMemory(
+	state *persistentWorldState, next persistedDurableEntity,
+) {
+	entity := durableEntityKey(next.Kind, next.UID)
+	state.durableEntities[entity] = next
+	key := durablePresenceKey(next.Kind, next.UID)
+	if next.Present {
+		if coordinates, ok := durableEntityPosition(next); ok {
+			state.durableCells[key] = worldspatial.CellOf(coordinates)
+		}
+	} else {
+		delete(state.durableCells, key)
+	}
+}
+
+func (p *worldPersistence) persistDurableStatesLocked(
+	worldID string, state *persistentWorldState, actor identity.ID,
+	entities []persistedDurableEntity,
+) error {
+	if len(entities) == 0 {
+		return nil
+	}
+	changes := make([]worlddelta.Change, 0, len(entities))
+	for _, entity := range entities {
+		payload, err := json.Marshal(entity)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, worlddelta.Change{
+			Entity: durableEntityKey(entity.Kind, entity.UID),
+			Kind:   "entity." + entity.Kind, Payload: payload,
+		})
+	}
+	result, err := state.store.Apply(
+		state.nextActionID("entity-batch"), actor, state.epoch, changes,
+	)
+	if err != nil {
+		return err
+	}
+	state.nextMutation++
+	now := time.Now()
+	for _, entity := range entities {
+		state.durableWroteAt[durableEntityKey(entity.Kind, entity.UID)] = now
+	}
+	return p.recordMutationLocked(worldID, state, result.Revision)
+}
+
+func (p *worldPersistence) flushDirtyDurableLocked(
+	worldID string, state *persistentWorldState,
+) error {
+	if len(state.durableDirty) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(state.durableDirty))
+	for entity := range state.durableDirty {
+		keys = append(keys, entity)
+	}
+	sort.Strings(keys)
+	entities := make([]persistedDurableEntity, 0, len(keys))
+	actor := identity.ID("")
+	for _, entity := range keys {
+		dirty := state.durableDirty[entity]
+		entities = append(entities, dirty.State)
+		if !actor.Valid() && dirty.Actor.Valid() {
+			actor = dirty.Actor
+		}
+	}
+	if !actor.Valid() {
+		return errors.New("durable dirty state has no valid actor")
+	}
+	if err := p.persistDurableStatesLocked(worldID, state, actor, entities); err != nil {
+		return err
+	}
+	for _, entity := range keys {
+		delete(state.durableDirty, entity)
+	}
+	return nil
+}
+
+func (p *worldPersistence) applyDurableBaseline(
+	worldID string, actor identity.ID, incoming []persistedDurableEntity,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return errors.New("world persistence session is not active")
+	}
+	changes := make([]worlddelta.Change, 0, len(incoming))
+	updated := make(map[string]persistedDurableEntity, len(incoming))
+	for _, sample := range incoming {
+		entity := durableEntityKey(sample.Kind, sample.UID)
+		current, exists := state.durableEntities[entity]
+		if exists && !current.Present {
+			continue // tombstones are authoritative
+		}
+		next := persistedDurableEntity{
+			Kind: sample.Kind, UID: sample.UID, Present: true,
+			Fields: make(map[string]string),
+		}
+		if exists {
+			for field, value := range current.Fields {
+				next.Fields[field] = value
+			}
+		}
+		changed := false
+		for field, value := range sample.Fields {
+			if !validDurableField(sample.Kind, field, value) {
+				return errors.New("invalid durable baseline field")
+			}
+			if _, present := next.Fields[field]; present {
+				continue
+			}
+			next.Fields[field] = value
+			changed = true
+		}
+		if !changed {
+			continue
+		}
+		updated[entity] = next
+		payload, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, worlddelta.Change{
+			Entity: entity, Kind: "entity." + sample.Kind, Payload: payload,
+		})
+	}
+	if len(changes) == 0 {
+		now := time.Now()
+		for _, sample := range incoming {
+			state.durableWroteAt[durableEntityKey(sample.Kind, sample.UID)] = now
+		}
+		return nil
+	}
+	result, err := state.store.Apply(
+		state.nextActionID("entity-baseline"), actor, state.epoch, changes,
+	)
+	if err != nil {
+		return err
+	}
+	state.nextMutation++
+	for _, next := range updated {
+		updateDurableMemory(state, next)
+	}
+	if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, sample := range incoming {
+		state.durableWroteAt[durableEntityKey(sample.Kind, sample.UID)] = now
+	}
+	return nil
+}
+
+func durableEntityPosition(entity persistedDurableEntity) (worldspatial.Position, bool) {
+	if entity.Kind == "worlditem" || entity.Kind == "vehicle" {
+		x, errX := parseDurableCoordinate(entity.Fields["x"])
+		y, errY := parseDurableCoordinate(entity.Fields["y"])
+		z, errZ := parseDurableCoordinate(entity.Fields["z"])
+		if errX == nil && errY == nil && errZ == nil {
+			position := worldspatial.Position{X: x, Y: y, Z: z}
+			return position, position.Valid()
+		}
+	}
+	return worldspatial.Position{}, false
+}
+
+func parseDurableCoordinate(raw string) (float64, error) {
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || !finiteDurable(value) {
+		return 0, errors.New("invalid coordinate")
+	}
+	return value, nil
+}
+
+func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 4 ||
+		len(msg.Args) > 2+32 || (len(msg.Args)-2)%2 != 0 {
+		return
+	}
+	kind, uid := msg.Arg(0), msg.Arg(1)
+	if !validDurableKind(kind) || !validDurableUID(uid) {
+		return
+	}
+	actor, ok := s.requireLease(c, kind+":"+uid)
+	if !ok {
+		return
+	}
+	fields := make(map[string]string, (len(msg.Args)-2)/2)
+	for index := 2; index+1 < len(msg.Args); index += 2 {
+		field, value := msg.Arg(index), msg.Arg(index+1)
+		if _, duplicate := fields[field]; duplicate ||
+			!validDurableField(kind, field, value) {
+			s.worldError(c, "entity", "invalid_entity_fields")
+			return
+		}
+		fields[field] = value
+	}
+	changed, err := s.worldPersistence.applyDurableEntity(
+		c.Room.ID, actor, kind, uid, fields, false,
+	)
+	if err != nil {
+		log.Printf("[实体] 写入失败 kind=%s uid=%s: %v", kind, uid, err)
+		s.worldError(c, "entity", "state_write_failed")
+		return
+	}
+	if len(changed) == 0 {
+		return
+	}
+	args := []string{strconv.Itoa(c.PlayerID), kind, uid}
+	for _, field := range sortedDurableFields(changed) {
+		if field == "present" {
+			continue
+		}
+		args = append(args, field, changed[field])
+	}
+	message := proto.Build(proto.TypeEntityFields, args...)
+	s.broadcastDurableEntity(c.Room, kind, uid, message, c.PlayerID)
+}
+
+func (s *Server) handleEntityRemove(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) != 2 {
+		return
+	}
+	kind, uid := msg.Arg(0), msg.Arg(1)
+	if !validDurableKind(kind) || !validDurableUID(uid) {
+		return
+	}
+	actor, ok := s.requireLease(c, kind+":"+uid)
+	if !ok {
+		return
+	}
+	changed, err := s.worldPersistence.applyDurableEntity(
+		c.Room.ID, actor, kind, uid, nil, true,
+	)
+	if err != nil || len(changed) == 0 {
+		return
+	}
+	message := proto.Build(proto.TypeEntityRemove,
+		strconv.Itoa(c.PlayerID), kind, uid)
+	s.broadcastDurableEntity(c.Room, kind, uid, message, c.PlayerID)
+}
+
+func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
+	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) != 1 {
+		return
+	}
+	actor, ok := s.leaseActor(c)
+	if !ok {
+		return
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(msg.Arg(0))
+	if err != nil || len(raw) == 0 || len(raw) > 256*1024 {
+		s.worldError(c, "entity", "invalid_entity_baseline")
+		return
+	}
+	lines := strings.Split(string(raw), "\n")
+	if len(lines) < 2 || strings.TrimSpace(lines[0]) != "1" ||
+		len(lines)-1 > maxDurableBaselineEntities {
+		s.worldError(c, "entity", "invalid_entity_baseline")
+		return
+	}
+	samples := make([]persistedDurableEntity, 0, len(lines)-1)
+	for _, line := range lines[1:] {
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) < 4 || (len(parts)-2)%2 != 0 ||
+			!validDurableKind(parts[0]) || !validDurableUID(parts[1]) {
+			s.worldError(c, "entity", "invalid_entity_baseline")
+			return
+		}
+		fields := make(map[string]string, (len(parts)-2)/2)
+		for index := 2; index+1 < len(parts); index += 2 {
+			field, value := parts[index], parts[index+1]
+			if _, duplicate := fields[field]; duplicate ||
+				!validDurableField(parts[0], field, value) {
+				s.worldError(c, "entity", "invalid_entity_baseline")
+				return
+			}
+			fields[field] = value
+		}
+		samples = append(samples, persistedDurableEntity{
+			Kind: parts[0], UID: parts[1], Present: true, Fields: fields,
+		})
+	}
+	if err := s.worldPersistence.applyDurableBaseline(
+		c.Room.ID, actor, samples,
+	); err != nil {
+		log.Printf("[实体] baseline 写入失败: %v", err)
+		s.worldError(c, "entity", "state_write_failed")
+	}
+}
+
+func (s *Server) broadcastDurableEntity(
+	r *room.Room, kind, uid string, message []byte, senderPlayerID int,
+) {
+	if s.worldPersistence == nil || !s.worldPersistence.isActive(r.ID) {
+		r.Broadcast(message, 0)
+		return
+	}
+	entity := durableEntityKey(kind, uid)
+	for _, member := range r.Members() {
+		if member.Sender == nil {
+			continue
+		}
+		if member.PlayerID == senderPlayerID ||
+			s.worldPersistence.shouldDeliverEntity(r.ID, member.PlayerID, entity, true) {
+			member.Sender.SendMessage(message)
+			s.worldPersistence.noteEntityDelivery(r.ID, member.PlayerID, entity)
+		}
+	}
+}
+
+func sortedDurableFields(fields map[string]string) []string {
+	result := make([]string, 0, len(fields))
+	for field := range fields {
+		result = append(result, field)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func sendRestoreDurableEntity(
+	c *hub.Client, worldID string, revision uint64, entity persistedDurableEntity,
+) {
+	message := buildRestoreDurableEntityMessage(worldID, revision, entity)
+	if message != nil {
+		c.SendMessage(message)
+	}
+}
+
+func buildRestoreDurableEntityMessage(
+	worldID string, revision uint64, entity persistedDurableEntity,
+) []byte {
+	present := "0"
+	if entity.Present {
+		present = "1"
+	}
+	args := []string{
+		worldID, strconv.FormatUint(revision, 10),
+		entity.Kind, entity.UID, present,
+	}
+	if entity.Present {
+		for _, field := range sortedDurableFields(entity.Fields) {
+			args = append(args, field, entity.Fields[field])
+		}
+	}
+	return proto.Build(proto.TypeWorldRestoreEntity, args...)
+}

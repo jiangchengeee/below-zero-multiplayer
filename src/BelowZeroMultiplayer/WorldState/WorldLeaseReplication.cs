@@ -53,6 +53,10 @@ namespace BelowZeroMultiplayer.WorldState
 
         public int DeniedCount { get { return _deniedCount; } }
         public int HeldCount { get { return _held.Count; } }
+        public bool HasPendingMutations
+        {
+            get { return _queues.Count > 0 || _requests.Count > 0 || _inFlight.Count > 0; }
+        }
 
         public WorldLeaseReplication(Plugin plugin)
         {
