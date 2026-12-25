@@ -25,6 +25,8 @@ namespace BelowZeroMultiplayer
         private SeaTruckTopologyReplication _seaTruckTopology;
 #if BZM_E2E
         private WorldStateTestDriver _worldStateTestDriver;
+        private string _detachedSeaTruckHeadUid = "";
+        private string _detachedSeaTruckTailUid = "";
 #endif
         private readonly Dictionary<string, string> _lastLoadedPresence =
             new Dictionary<string, string>(StringComparer.Ordinal);
@@ -337,9 +339,70 @@ namespace BelowZeroMultiplayer
                     if (tail.rb != null) tail.rb.position = separated;
                     else tail.transform.position = separated;
                 }
+                _detachedSeaTruckHeadUid = headUid;
+                _detachedSeaTruckTailUid = tailUid;
                 return headUid + "->" + tailUid;
             }
             return "";
+        }
+
+        internal string ReattachSeaTruckTailForTest()
+        {
+            if (string.IsNullOrEmpty(_detachedSeaTruckHeadUid)
+                || string.IsNullOrEmpty(_detachedSeaTruckTailUid))
+                return "";
+            SeaTruckSegment[] segments =
+                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            SeaTruckSegment head = null;
+            SeaTruckSegment tail = null;
+            for (int i = 0; i < segments.Length; i++)
+            {
+                SeaTruckSegment segment = segments[i];
+                if (segment == null) continue;
+                string uid = UidOf(segment.transform);
+                if (uid == _detachedSeaTruckHeadUid) head = segment;
+                if (uid == _detachedSeaTruckTailUid) tail = segment;
+            }
+            if (head == null || tail == null
+                || head.rearConnection == null
+                || tail.frontConnection == null)
+                return "";
+            if (tail.frontConnection.GetConnection() == head.rearConnection
+                && head.rearConnection.GetConnection()
+                    == tail.frontConnection)
+                return _detachedSeaTruckHeadUid + "->"
+                    + _detachedSeaTruckTailUid;
+
+            UnityEngine.Vector3 shift =
+                head.rearConnection.connectionPoint.position
+                - tail.frontConnection.connectionPoint.position;
+            UnityEngine.Quaternion rotation =
+                UnityEngine.Quaternion.LookRotation(
+                    head.transform.forward, head.transform.up);
+            if (tail.rb != null)
+            {
+                tail.rb.position += shift;
+                tail.rb.rotation = rotation;
+                tail.rb.velocity = UnityEngine.Vector3.zero;
+                tail.rb.angularVelocity = UnityEngine.Vector3.zero;
+            }
+            else
+            {
+                tail.transform.position += shift;
+                tail.transform.rotation = rotation;
+            }
+            UnityEngine.Physics.SyncTransforms();
+
+            string headUid = UidOf(head.transform);
+            string tailUid = UidOf(tail.transform);
+            tail.frontConnection.SetConnectedTo(
+                head.rearConnection);
+            if (tail.frontConnection.GetConnection()
+                    != head.rearConnection
+                || head.rearConnection.GetConnection()
+                    != tail.frontConnection)
+                return "";
+            return headUid + "->" + tailUid;
         }
 
         internal string StartFabricatorCraftForTest()

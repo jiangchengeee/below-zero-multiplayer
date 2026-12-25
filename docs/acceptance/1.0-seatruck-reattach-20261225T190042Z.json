@@ -1,0 +1,40 @@
+{
+  "recorded_at": "2026-12-25T19:00:42Z",
+  "scenario": "persistent-seatruck",
+  "ok": true,
+  "errors": [],
+  "action": {
+    "detach": "4b21582c-ecfc-49f7-bd94-cacf07e78edb->c903bece-02fe-4f13-9a5b-ebae1d79e416",
+    "attach": "4b21582c-ecfc-49f7-bd94-cacf07e78edb->c903bece-02fe-4f13-9a5b-ebae1d79e416"
+  },
+  "generation": {
+    "host": 3,
+    "guest": 3,
+    "reopen": 3
+  },
+  "group_count": {
+    "after_detach": 2,
+    "final_host": 1,
+    "final_guest": 1,
+    "final_reopen": 1
+  },
+  "snapshots_equal_after_restart": true,
+  "chain": {
+    "head": "4b21582c-ecfc-49f7-bd94-cacf07e78edb",
+    "classes_in_order": [
+      "main",
+      "module",
+      "module",
+      "module",
+      "module",
+      "module"
+    ],
+    "segment_count": 6
+  },
+  "checks": [
+    "guest used the native SeaTruck detach flow and the server accepted generation 2",
+    "guest reattached the exact detached module through the native SetConnectedTo lifecycle",
+    "host, guest and reopen converged to generation 3 and one main group",
+    "all six segments returned to one canonical chain and the three snapshots matched"
+  ]
+}

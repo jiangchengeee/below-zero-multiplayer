@@ -74,6 +74,8 @@ namespace BelowZeroMultiplayer.WorldState
         private string _attackBefore = "";
         private double _attackWaitingSince;
         private double _waitDiagAt;
+        private int _seaTruckCycleStage;
+        private double _seaTruckDetachedAt;
 
         private sealed class SpatialTarget
         {
@@ -744,6 +746,44 @@ namespace BelowZeroMultiplayer.WorldState
                 Plugin.Log.LogInfo("BZM-E2E 已拆分海蛟号: " + _actionResult);
                 Advance(Phase.AfterAction);
                 return;
+            }
+            if (_action == "seatruckcycle")
+            {
+                if (_seaTruckCycleStage == 0)
+                {
+                    string detached = _plugin.DetachSeaTruckTailForTest();
+                    if (string.IsNullOrEmpty(detached))
+                    {
+                        Fail("没有找到可拆分的海蛟号车厢链");
+                        return;
+                    }
+                    _actionResult = "detach=" + detached;
+                    _seaTruckDetachedAt = Plugin.Clock.Elapsed.TotalSeconds;
+                    _seaTruckCycleStage = 1;
+                    Plugin.Log.LogInfo("BZM-E2E 已拆分海蛟号: " + detached);
+                    return;
+                }
+                if (_seaTruckCycleStage == 1)
+                {
+                    if (_plugin.SeaTruckTopologyGroupCountForTest < 2)
+                    {
+                        if (Plugin.Clock.Elapsed.TotalSeconds
+                            - _seaTruckDetachedAt > 8.0)
+                            Fail("等待拆分拓扑成为权威状态超时");
+                        return;
+                    }
+                    string attached = _plugin.ReattachSeaTruckTailForTest();
+                    if (string.IsNullOrEmpty(attached))
+                    {
+                        Fail("海蛟号拆分后无法重新拼接");
+                        return;
+                    }
+                    _actionResult += "|attach=" + attached;
+                    _seaTruckCycleStage = 2;
+                    Plugin.Log.LogInfo("BZM-E2E 已重新拼接海蛟号: " + attached);
+                    Advance(Phase.AfterAction);
+                    return;
+                }
             }
             if (_action == "machinecraft")
             {

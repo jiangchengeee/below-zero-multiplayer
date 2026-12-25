@@ -177,7 +177,7 @@ def launch_game(
         action = "oxygen" if role == "guest" else "none"
         action_actor = "guest"
     elif args.scenario == "persistent-seatruck":
-        action = "seatruckdetach" if role == "guest" else "none"
+        action = "seatruckcycle" if role == "guest" else "none"
         action_actor = "guest"
     elif args.scenario == "persistent-machines":
         if args.single_client:
@@ -342,6 +342,7 @@ def compare_reports(
     *,
     compare_time: bool = True,
     compare_runtime_state: bool = True,
+    compare_containers: bool = True,
 ) -> list[str]:
     errors: list[str] = []
     if not host.get("ok"):
@@ -351,25 +352,26 @@ def compare_reports(
     if host.get("room_id") != guest.get("room_id"):
         errors.append("双方 room_id 不同")
 
-    host_state = canonical_containers(host)
-    guest_state = canonical_containers(guest)
-    for role, report_data in (("host", host), ("guest", guest)):
-        for container in report_data.get("containers", []):
-            seen: set[str] = set()
-            for item in container.get("items", []):
-                uid = item.get("uid", "")
-                if uid in seen:
-                    errors.append(
-                        f"{role} 容器 {container['uid']} 出现重复物品 {uid}")
-                seen.add(uid)
-    all_uids = sorted(set(host_state) | set(guest_state))
-    for uid in all_uids:
-        if uid not in host_state:
-            errors.append(f"guest 独有容器 {uid}")
-        elif uid not in guest_state:
-            errors.append(f"host 独有容器 {uid}")
-        elif host_state[uid] != guest_state[uid]:
-            errors.append(f"容器 {uid} 内容不一致")
+    if compare_containers:
+        host_state = canonical_containers(host)
+        guest_state = canonical_containers(guest)
+        for role, report_data in (("host", host), ("guest", guest)):
+            for container in report_data.get("containers", []):
+                seen: set[str] = set()
+                for item in container.get("items", []):
+                    uid = item.get("uid", "")
+                    if uid in seen:
+                        errors.append(
+                            f"{role} 容器 {container['uid']} 出现重复物品 {uid}")
+                    seen.add(uid)
+        all_uids = sorted(set(host_state) | set(guest_state))
+        for uid in all_uids:
+            if uid not in host_state:
+                errors.append(f"guest 独有容器 {uid}")
+            elif uid not in guest_state:
+                errors.append(f"host 独有容器 {uid}")
+            elif host_state[uid] != guest_state[uid]:
+                errors.append(f"容器 {uid} 内容不一致")
 
     for role, report_data in (("host", host), ("guest", guest)):
         installed: dict[str, str] = {}
@@ -589,8 +591,9 @@ def compare_seatruck_acceptance(
     errors: list[str] = []
     if host is None or guest is None or reopen is None:
         return ["SeaTruck 验收缺少 host/guest/reopen 报告"]
-    if not guest.get("action_result"):
-        errors.append("guest 没有执行真实 SeaTruck 分离动作")
+    action_result = str(guest.get("action_result", ""))
+    if "detach=" not in action_result or "attach=" not in action_result:
+        errors.append("guest 没有完成真实 SeaTruck 拆分再拼接动作")
     snapshots = {
         "host": str(host.get("seatruck_topology", "")),
         "guest": str(guest.get("seatruck_topology", "")),
@@ -605,7 +608,7 @@ def compare_seatruck_acceptance(
         for role, report in (
             ("host", host), ("guest", guest), ("reopen", reopen))
     }
-    if len(set(generations.values())) != 1 or generations["guest"] < 2:
+    if len(set(generations.values())) != 1 or generations["guest"] < 3:
         errors.append(f"SeaTruck 拓扑 generation 未收敛: {generations}")
     if snapshots["guest"]:
         try:
@@ -618,8 +621,10 @@ def compare_seatruck_acceptance(
             groups = {line.split("\t")[-1] for line in lines[1:] if line}
             if not any(group.startswith("main:") for group in groups):
                 errors.append("SeaTruck 拓扑缺少主舱组")
-            if not any(group.startswith("mod:") for group in groups):
-                errors.append("SeaTruck 分离后没有独立模块组")
+            if any(group.startswith("mod:") for group in groups):
+                errors.append("SeaTruck 重新拼接后仍残留独立模块组")
+            if len(groups) != 1:
+                errors.append(f"SeaTruck 重新拼接后分组未合并: {groups}")
     return errors
 
 
@@ -1005,6 +1010,10 @@ def main() -> int:
                         reopen_report,
                         compare_time=False,
                         compare_runtime_state=False,
+                        # SeaTruck acceptance isolates topology from the
+                        # native filtration output covered by GAM-08.
+                        compare_containers=(
+                            args.scenario != "persistent-seatruck"),
                     ))
                     if guest_report.get("world_id") != reopen_report.get("world_id"):
                         errors.append("重启前后 world_id 不一致")

@@ -40,6 +40,22 @@ class ReportComparisonTests(unittest.TestCase):
         errors = run_container_e2e.compare_reports(host, guest)
         self.assertEqual(["容器 box 内容不一致"], errors)
 
+    def test_container_comparison_can_be_isolated_for_seatruck(self):
+        host = report("host", [{"uid": "box", "items": []}])
+        guest = report("guest", [{
+            "uid": "box",
+            "items": [{"uid": "water", "tech": 9, "slot": ""}],
+        }])
+        self.assertEqual(
+            ["容器 box 内容不一致"],
+            run_container_e2e.compare_reports(host, guest),
+        )
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_reports(
+                host, guest, compare_containers=False),
+        )
+
     def test_duplicate_uid_is_reported_even_when_dictionary_would_hide_it(self):
         duplicated = [{
             "uid": "box",
