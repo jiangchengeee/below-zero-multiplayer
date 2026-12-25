@@ -1,0 +1,52 @@
+{
+  "recorded_at": "2026-12-25T19:36:27.994976+00:00",
+  "ok": true,
+  "duration_seconds": 20.068,
+  "worlds": 4,
+  "connections": 16,
+  "messages_sent": 5936,
+  "messages_per_second": 295.8,
+  "rss_mib": {
+    "average": 16.6,
+    "peak": 17.02,
+    "budget": 64.0
+  },
+  "cpu_percent": {
+    "average": 9.1,
+    "peak": 22.4,
+    "budget": 30.0
+  },
+  "samples": 37,
+  "server_to_client_per_connection": {
+    "machine_entity": {
+      "messages_per_second": 36.152,
+      "payload_bytes_per_second": 2884.7
+    },
+    "creature_entity": {
+      "messages_per_second": 18.138,
+      "payload_bytes_per_second": 812.8
+    },
+    "simulation_lease": {
+      "messages_per_second": 7.773,
+      "payload_bytes_per_second": 701.0
+    },
+    "player_position": {
+      "messages_per_second": 5.531,
+      "payload_bytes_per_second": 79.9
+    },
+    "seatruck_topology": {
+      "messages_per_second": 0.486,
+      "payload_bytes_per_second": 59.2
+    },
+    "container": {
+      "messages_per_second": 0.461,
+      "payload_bytes_per_second": 18.5
+    }
+  },
+  "checks": [
+    "four active worlds with four real TCP clients each",
+    "machine continuous values, creature values, simulation/lease renewals, positions, topology and container traffic were counted separately",
+    "peak RSS and CPU stayed below the 64 MiB and 30 percent budgets",
+    "the 20-30 minute soak remains separately tracked by PRF-02"
+  ]
+}

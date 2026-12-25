@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import datetime as dt
 import json
 import shutil
@@ -11,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 from world_restart_e2e import (
@@ -23,10 +25,67 @@ from world_restart_e2e import (
     upload_base,
 )
 
+TOPOLOGY_CHAIN = "MgpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdlCUEJLQltYWluOkEK"
+TOPOLOGY_SPLIT = "MgpTCUEJbWFpbgktCS0JbWFpbjpBClMJQglzdG9yYWdlCS0JLQltb2Q6Qgo"
+TOPOLOGY_RECHAIN = "MgpECW1vZDpCClMJQQltYWluCS0JQgltYWluOkEKUwlCCXN0b3JhZ2UJQQktCW1haW46QQo"
 
-def drain(client: WorldClient, stop: threading.Event) -> None:
+
+class TrafficCounter:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.values: dict[str, dict[str, int]] = collections.defaultdict(
+            lambda: {"messages": 0, "payload_bytes": 0})
+
+    def record(self, message: list[str]) -> None:
+        category = classify_message(message)
+        encoded_size = len(message[0]) + 1
+        for arg in message[1:]:
+            encoded_size += len(urllib.parse.quote(str(arg), safe="")) + 1
+        with self.lock:
+            self.values[category]["messages"] += 1
+            self.values[category]["payload_bytes"] += encoded_size
+
+    def snapshot(self, elapsed: float, connections: int) -> dict:
+        result = {}
+        for category, values in sorted(self.values.items()):
+            result[category] = {
+                "messages": values["messages"],
+                "payload_bytes": values["payload_bytes"],
+                "messages_per_connection_second": round(
+                    values["messages"] / elapsed / connections, 3),
+                "bytes_per_connection_second": round(
+                    values["payload_bytes"] / elapsed / connections, 1),
+            }
+        return result
+
+
+def classify_message(message: list[str]) -> str:
+    kind = message[0] if message else ""
+    if kind.startswith(("SIM_", "LEASE_")):
+        return "simulation_lease"
+    if kind == "POS" or kind.startswith(("REMOTE_", "PLAYER_")):
+        return "player_position"
+    if kind.startswith("CONT_") or kind == "CONT_MOVE":
+        return "container"
+    if kind == "ENTITY_FIELDS" and len(message) >= 3:
+        entity = message[2]
+        if entity == "basemachine":
+            return "machine_entity"
+        if entity == "creature":
+            return "creature_entity"
+        if entity == "seatrucktopology":
+            return "seatruck_topology"
+        return "other_entity"
+    return "other"
+
+
+def drain(
+    client: WorldClient, stop: threading.Event, traffic: TrafficCounter,
+) -> None:
     while not stop.is_set():
-        client.connection.read_line(0.1)
+        message = client.connection.read_line(0.1)
+        if message is not None:
+            traffic.record(message)
 
 
 def join(client: WorldClient, world_id: str, owner: bool) -> None:
@@ -61,6 +120,7 @@ def run(
     reader_stop = threading.Event()
     readers: list[threading.Thread] = []
     sent = 0
+    traffic = TrafficCounter()
     try:
         world_ids: list[str] = []
         connection_index = 0
@@ -88,6 +148,54 @@ def run(
                 connection_index += 1
                 join(member, world_id, False)
 
+        topology_owners: list[WorldClient] = []
+        containers: list[tuple[WorldClient, str, str, str]] = []
+        for world_index, world_id in enumerate(world_ids):
+            creator = clients[world_index * clients_per_world]
+            creator.acquire_lease("seatrucktopology:world")
+            creator.send(
+                "ENTITY_FIELDS", "seatrucktopology", "world",
+                "delta", TOPOLOGY_CHAIN,
+            )
+            creator.wait_for(
+                {"ENTITY_FIELDS", "WORLD_ERROR"},
+                predicate=lambda message: message[0] == "WORLD_ERROR"
+                or (message[2] == "seatrucktopology"
+                    and message[3] == "world" and message[5] == "1"),
+            )
+            topology_owners.append(creator)
+            source = f"load-box-a-{world_index}"
+            destination = f"load-box-b-{world_index}"
+            item = f"load-item-{world_index}"
+            creator.acquire_lease("container:" + source)
+            creator.acquire_lease("container:" + destination)
+            generation = f"load-container-{world_index}"
+            creator.send("CONT_SYNC_BEGIN", generation)
+            creator.wait_for(
+                {"CONT_SYNC_BEGIN", "WORLD_ERROR"},
+                predicate=lambda message: message[0] == "WORLD_ERROR"
+                or message[2] == generation,
+            )
+            creator.send(
+                "CONT_SYNC", source, generation, 0, 1, item, 42, "",
+            )
+            creator.wait_for(
+                {"CONT_SYNC", "WORLD_ERROR"},
+                predicate=lambda message: message[0] == "WORLD_ERROR"
+                or message[2] == source,
+            )
+            creator.send(
+                "CONT_SYNC", destination, generation, 0, 1,
+                f"load-filler-{world_index}", 43, "",
+            )
+            creator.wait_for(
+                {"CONT_SYNC", "WORLD_ERROR"},
+                predicate=lambda message: message[0] == "WORLD_ERROR"
+                or message[2] == destination,
+            )
+            creator.send("CONT_SYNC_END", generation)
+            containers.append((creator, item, source, destination))
+
         owned: list[tuple[WorldClient, str, str]] = []
         for index, client in enumerate(clients):
             machine_uid = f"basemachine:filtration:load-{index}"
@@ -111,7 +219,8 @@ def run(
 
         for client in clients:
             reader = threading.Thread(
-                target=drain, args=(client, reader_stop), daemon=True)
+                target=drain, args=(client, reader_stop, traffic),
+                daemon=True)
             reader.start()
             readers.append(reader)
 
@@ -122,6 +231,8 @@ def run(
         next_second = started
         next_renew = started + 1.5
         tick = 0
+        topology_generation = 1
+        container_forward = True
         while time.monotonic() - started < duration:
             now = time.monotonic()
             if now >= next_sample:
@@ -147,9 +258,27 @@ def run(
                 if tick % 2 == 0:
                     client.send(
                         "ENTITY_FIELDS", "creature", f"load-{index}",
-                        "health", f"{0.5 + (index % 4) * 0.05:.2f}",
+                        "health", f"{0.4 + ((tick + index) % 50) * 0.01:.2f}",
                     )
                     sent += 1
+            if tick % 20 == 0:
+                for world_index, creator in enumerate(topology_owners):
+                    topology_generation += 1
+                    delta = (
+                        TOPOLOGY_SPLIT
+                        if topology_generation % 2 == 0
+                        else TOPOLOGY_RECHAIN
+                    )
+                    creator.send(
+                        "ENTITY_FIELDS", "seatrucktopology", "world",
+                        "delta", delta,
+                    )
+                    sent += 1
+                    client, item, source, destination = containers[world_index]
+                    target = destination if container_forward else source
+                    client.send("CONT_MOVE", item, target, 42)
+                    sent += 1
+                container_forward = not container_forward
             if now >= next_renew:
                 for index, (client, machine, _) in enumerate(owned):
                     client.lease_sequence += 1
@@ -175,6 +304,26 @@ def run(
                         f"creature:load-{index}", "12000",
                     )
                     sent += 4
+                for world_index, creator in enumerate(topology_owners):
+                    creator.lease_sequence += 1
+                    creator.send(
+                        "LEASE_RENEW",
+                        f"{creator.name}-lr-{creator.lease_sequence}-t",
+                        "seatrucktopology:world", "3000",
+                    )
+                    source = containers[world_index][2]
+                    destination = containers[world_index][3]
+                    creator.send(
+                        "LEASE_RENEW",
+                        f"{creator.name}-lr-{creator.lease_sequence}-a",
+                        "container:" + source, "3000",
+                    )
+                    creator.send(
+                        "LEASE_RENEW",
+                        f"{creator.name}-lr-{creator.lease_sequence}-b",
+                        "container:" + destination, "3000",
+                    )
+                    sent += 3
                 next_renew = now + 1.5
             if server.poll() is not None:
                 raise RuntimeError("server exited during load")
@@ -184,8 +333,16 @@ def run(
         elapsed = time.monotonic() - started
         rss_peak = max(rss_samples)
         cpu_peak = max(cpu_samples)
+        traffic_report = traffic.snapshot(elapsed, len(clients))
+        required_traffic = {
+            "machine_entity", "creature_entity", "simulation_lease",
+            "seatruck_topology", "container",
+        }
         return {
-            "ok": rss_peak <= 64.0 and cpu_peak <= 30.0,
+            "ok": (
+                rss_peak <= 64.0 and cpu_peak <= 30.0
+                and required_traffic.issubset(traffic_report)
+            ),
             "duration_seconds": round(elapsed, 3),
             "worlds": worlds,
             "connections": len(clients),
@@ -202,6 +359,7 @@ def run(
                 "budget": 30.0,
             },
             "samples": len(rss_samples),
+            "server_to_client": traffic_report,
             "world_ids": world_ids,
             "recorded_at": dt.datetime.now(
                 dt.timezone.utc).isoformat(),
