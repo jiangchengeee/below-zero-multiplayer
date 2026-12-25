@@ -42,6 +42,20 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 - 合法空值（空手、空搜索、空 room 名称、空 container slot）仍保留；
 - 512 KiB 帧、384 KiB 单参数和 1200 B 裸 UDP 边界写入 [通信协议与边界](../18-通信协议与边界.md)。
 
+### 稳定错误码与本地化
+
+记录：[1.0-error-codes-20261225T133632Z.json](1.0-error-codes-20261225T133632Z.json)
+
+真实 Go 进程验证：
+
+- 非法人数：`ERROR room_max_players_range`；
+- 不存在房间：`ERROR room_not_found missing-room`；
+- 未入房聊天：`ERROR room_not_joined`；
+- 超大存档上传：`ERROR save_too_large`；
+- 协议 shape 错误继续统一返回 `ERROR protocol_invalid`。
+
+客户端 `Loc.ServerError` 按 code 输出中英文，`WorldErrorText` 补齐 base/entity/topology/machine/storage 状态码；完整目录见 [错误码与恢复提示](../19-错误码与恢复提示.md)。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

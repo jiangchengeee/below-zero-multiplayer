@@ -857,7 +857,7 @@ namespace BelowZeroMultiplayer
                     break;
 
                 case "ERROR":
-                    _hint.text = Loc.Server(msg.Arg(0));
+                    _hint.text = Loc.ServerError(msg);
                     // 出错了就重拉一次房间信息（清掉可能残留的申请行）
                     if (InRoom)
                     {

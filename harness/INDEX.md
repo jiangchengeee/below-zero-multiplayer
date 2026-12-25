@@ -230,3 +230,6 @@
 | R-51 | C→S 统一 schema 先行；TCP/KCP/Raw 有硬帧上限 | ✅ |
 | P-101 | 逐 handler 参数检查不一致、ReadString 无界、未知消息静默 | ✅ 已修 |
 | D-52 | 集中入站 schema + 传输硬上限；语义/权限仍在 domain | ✅ |
+| R-52 | ERROR/拒绝消息只发稳定 code + 数据 detail，客户端本地化 | ✅ |
+| P-102 | 自由英文 ERROR 与字符串翻译脆弱，World code 映射不全 | ✅ 已修 |
+| D-53 | 错误码是稳定协议契约，不是英文文案 | ✅ |

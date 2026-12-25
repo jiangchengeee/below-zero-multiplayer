@@ -1136,6 +1136,47 @@ namespace BelowZeroMultiplayer
                 case "read_only":
                 case "read_only_cannot_coordinate":
                     return Loc.T("你是只读成员，只能查看世界", "You are a read-only member");
+                case "not_found":
+                    return Loc.T("没有找到这个联机世界", "That persistent world was not found");
+                case "invalid_import":
+                    return Loc.T("导入的基础存档过大或不完整", "The imported base save is too large or incomplete");
+                case "size_mismatch":
+                    return Loc.T("上传的世界存档大小不一致", "The uploaded world save size does not match");
+                case "invalid_max_players":
+                    return Loc.T("世界人数上限无效", "The world player limit is invalid");
+                case "invalid_identity":
+                    return Loc.T("玩家身份格式无效", "The player identity is invalid");
+                case "invalid_role":
+                    return Loc.T("成员角色无效", "The member role is invalid");
+                case "invalid_state":
+                    return Loc.T("当前世界状态不允许此操作", "The world state does not allow that action");
+                case "invalid_base_delta":
+                    return Loc.T("基地变化数据无效，已拒绝写入", "The base delta was invalid and was rejected");
+                case "invalid_entity_fields":
+                    return Loc.T("实体字段无效，已拒绝写入", "The entity fields were invalid and were rejected");
+                case "invalid_entity_cells":
+                case "invalid_entity_cell":
+                    return Loc.T("实体空间位置数据无效", "The entity position data was invalid");
+                case "invalid_entity_kind":
+                case "invalid_entity_loaded":
+                    return Loc.T("实体类型或加载集合无效", "The entity kind or loaded set was invalid");
+                case "invalid_entity_baseline":
+                    return Loc.T("实体基线数据无效", "The entity baseline was invalid");
+                case "invalid_topology_delta":
+                case "topology_state_invalid":
+                    return Loc.T("海蛟号拓扑数据无效，已保留旧连接", "The SeaTruck topology was invalid; the previous chain was kept");
+                case "invalid_world_batch":
+                    return Loc.T("世界批量状态无效", "The world state batch was invalid");
+                case "invalid_player_state":
+                    return Loc.T("玩家私人状态无效", "The private player state was invalid");
+                case "simulation_not_owned":
+                    return Loc.T("当前客户端没有该对象的模拟权", "This client does not own that simulation");
+                case "state_unavailable":
+                    return Loc.T("世界状态暂时不可用，请重新打开", "World state is temporarily unavailable; open it again");
+                case "state_write_failed":
+                    return Loc.T("世界状态保存失败，操作没有生效", "Saving world state failed; the action did not apply");
+                case "internal_error":
+                    return Loc.T("服务器内部错误，请查看服务器日志", "Server internal error; check the server log");
                 default: return Loc.T("世界操作失败：", "World operation failed: ") + code;
             }
         }

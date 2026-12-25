@@ -372,7 +372,7 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 	if err := proto.ValidateClientMessage(msg); err != nil {
 		log.Printf("[协议] 拒绝连接 %d 的畸形消息: %v", c.ID, err)
 		if msg.Type != proto.TypeProtocolRejected {
-			c.SendMessage(proto.Build(proto.TypeError, "protocol_invalid"))
+			sendError(c, proto.ErrorProtocolInvalid)
 		}
 		return
 	}
@@ -1681,6 +1681,33 @@ func (s *Server) worldError(c *hub.Client, operation, code string) {
 	c.SendMessage(proto.Build(proto.TypeWorldError, operation, code))
 }
 
+func sendError(c room.Sender, code string, details ...string) {
+	if c == nil || code == "" {
+		return
+	}
+	args := make([]string, 0, 1+len(details))
+	args = append(args, code)
+	args = append(args, details...)
+	c.SendMessage(proto.Build(proto.TypeError, args...))
+}
+
+func roomErrorCode(err error, fallback string) string {
+	switch {
+	case errors.Is(err, room.ErrRoomFull):
+		return proto.ErrorRoomFull
+	case errors.Is(err, room.ErrRoomExists):
+		return proto.ErrorRoomIDInUse
+	case errors.Is(err, room.ErrNoRoomID):
+		return proto.ErrorRoomIDEmpty
+	case errors.Is(err, room.ErrNotMember):
+		return proto.ErrorRoomNotJoined
+	case errors.Is(err, room.ErrNoPending):
+		return proto.ErrorRoomRequestNotFound
+	default:
+		return fallback
+	}
+}
+
 func worldErrorCode(err error) string {
 	switch {
 	case errors.Is(err, worldstore.ErrNotFound):
@@ -1978,7 +2005,7 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if c.Room != nil {
-		c.SendMessage(proto.Build(proto.TypeError, "You are already in a room"))
+		sendError(c, proto.ErrorAlreadyInRoom)
 		return
 	}
 
@@ -1987,11 +2014,11 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 	name := msg.Arg(0)
 	limit, err := msg.IntArg(1)
 	if err != nil {
-		c.SendMessage(proto.Build(proto.TypeError, "Max players must be a number"))
+		sendError(c, proto.ErrorRoomMaxPlayersInvalid)
 		return
 	}
 	if limit < minPlayers || limit > maxPlayers {
-		c.SendMessage(proto.Build(proto.TypeError, "Max players must be 2-4"))
+		sendError(c, proto.ErrorRoomMaxPlayersRange)
 		return
 	}
 
@@ -2009,7 +2036,7 @@ func (s *Server) handleRoomCreate(c *hub.Client, msg proto.Message) {
 
 	r, err := s.reg.Create(id, name, c.Name, saveName, c.PlayerID, limit, mode, public, c)
 	if err != nil {
-		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		sendError(c, roomErrorCode(err, proto.ErrorRoomCreateFailed))
 		return
 	}
 	r.Icons = msg.Arg(5) // 存档小图标（SavedSeatruck,SavedSnowfox,SavedExo）
@@ -2073,7 +2100,7 @@ func (s *Server) handleRoomPeek(c *hub.Client, msg proto.Message) {
 	id := msg.Arg(0)
 	r, ok := s.reg.Get(id)
 	if !ok {
-		c.SendMessage(proto.Build(proto.TypeError, "No such room: "+id))
+		sendError(c, proto.ErrorRoomNotFound, id)
 		return
 	}
 	for _, m := range r.Members() {
@@ -2093,21 +2120,21 @@ func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if c.Room != nil {
-		c.SendMessage(proto.Build(proto.TypeError, "You are already in a room"))
+		sendError(c, proto.ErrorAlreadyInRoom)
 		return
 	}
 
 	id := msg.Arg(0)
 	r, ok := s.reg.Get(id)
 	if !ok {
-		c.SendMessage(proto.Build(proto.TypeError, "No such room: "+id))
+		sendError(c, proto.ErrorRoomNotFound, id)
 		return
 	}
 
 	// 申请制：进队列，等房主点
 	if r.JoinMode == room.JoinApply {
 		if err := r.AddPending(c.PlayerID, c.Name, c); err != nil {
-			c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+			sendError(c, roomErrorCode(err, proto.ErrorRoomActionFailed))
 			return
 		}
 		c.PendingRoom = r
@@ -2119,7 +2146,7 @@ func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
 
 	// 直接加入
 	if err := r.AddMember(c.PlayerID, c.Name, c, false); err != nil {
-		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		sendError(c, roomErrorCode(err, proto.ErrorRoomActionFailed))
 		return
 	}
 	c.Room = r
@@ -2134,7 +2161,7 @@ func (s *Server) handleRoomJoin(c *hub.Client, msg proto.Message) {
 func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 	r := c.Room
 	if r == nil || !r.IsHost(c.PlayerID) {
-		c.SendMessage(proto.Build(proto.TypeError, "Only the host can approve"))
+		sendError(c, proto.ErrorRoomHostRequired)
 		return
 	}
 
@@ -2145,19 +2172,19 @@ func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 
 	p, err := r.TakePending(targetID)
 	if err != nil {
-		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		sendError(c, roomErrorCode(err, proto.ErrorRoomActionFailed))
 		return
 	}
 
 	// 这个人可能早就掉线了（申请还留着）—— 别把幽灵加进房间
 	if cl, ok := s.clientOf(p.PlayerID); !ok || cl == nil {
-		c.SendMessage(proto.Build(proto.TypeError, p.Name+" has disconnected"))
+		sendError(c, proto.ErrorRoomApplicantOffline, p.Name)
 		r.RemovePending(p.PlayerID)
 		return
 	}
 
 	if err := r.AddMember(p.PlayerID, p.Name, p.Sender, false); err != nil {
-		p.Sender.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		sendError(p.Sender, roomErrorCode(err, proto.ErrorRoomActionFailed))
 		return
 	}
 
@@ -2179,7 +2206,7 @@ func (s *Server) handleRoomApprove(c *hub.Client, msg proto.Message) {
 func (s *Server) handleRoomReject(c *hub.Client, msg proto.Message) {
 	r := c.Room
 	if r == nil || !r.IsHost(c.PlayerID) {
-		c.SendMessage(proto.Build(proto.TypeError, "Only the host can reject"))
+		sendError(c, proto.ErrorRoomHostRequired)
 		return
 	}
 
@@ -2190,17 +2217,17 @@ func (s *Server) handleRoomReject(c *hub.Client, msg proto.Message) {
 
 	p, err := r.TakePending(targetID)
 	if err != nil {
-		c.SendMessage(proto.Build(proto.TypeError, err.Error()))
+		sendError(c, roomErrorCode(err, proto.ErrorRoomActionFailed))
 		return
 	}
-	p.Sender.SendMessage(proto.Build(proto.TypeError, "The host rejected your request"))
+	sendError(p.Sender, proto.ErrorRoomJoinRejected)
 	log.Printf("[拒绝] %s 的申请", p.Name)
 }
 
 func (s *Server) handleRoomInfo(c *hub.Client) {
 	r := c.Room
 	if r == nil {
-		c.SendMessage(proto.Build(proto.TypeError, "You are not in a room"))
+		sendError(c, proto.ErrorRoomNotJoined)
 		return
 	}
 
@@ -2238,7 +2265,7 @@ func (s *Server) handleRoomDissolve(c *hub.Client) {
 		return
 	}
 	if !r.IsHost(c.PlayerID) {
-		c.SendMessage(proto.Build(proto.TypeError, "Only the host can dissolve the room"))
+		sendError(c, proto.ErrorRoomHostRequired)
 		return
 	}
 	if s.worldRuntime.isManaged(r.ID) {
@@ -2336,7 +2363,7 @@ func (s *Server) handleChat(c *hub.Client, msg proto.Message) {
 		return
 	}
 	if c.Room == nil {
-		c.SendMessage(proto.Build(proto.TypeError, "You are not in a room, cannot chat"))
+		sendError(c, proto.ErrorRoomNotJoined)
 		return
 	}
 

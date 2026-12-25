@@ -646,3 +646,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `internal/proto/schema.go` 成为全部入站类型单一事实源，dispatch/Raw 前统一校验；共享 `readBoundedLine` 为 TCP/KCP 设 512 KiB 帧上限；单参数 384 KiB，裸 UDP 1200 B；错误返回 `ERROR protocol_invalid`；新增 `docs/18-通信协议与边界.md`。
 - **依据**: `server-go/internal/proto/schema.go`；`server-go/internal/transport/line.go`；`server-go/internal/server/server.go:dispatch/HandleRaw`。
 - **验证**: schema 测试遍历全部入站类型的最小值、缺参、多参、必填空值和超长参数；真实 Go 进程测试输出见 `docs/acceptance/1.0-protocol-schema-20261225T132221Z.json`。
+
+**P-102 `ERROR` 携带自由英文句子，客户端靠精确/前缀字符串翻译，新增措辞就会退化成英文或漏提示** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 错误响应 / 客户端本地化
+- **症状/风险**: room 和 save 错误直接发送英文句子；动态字符串依赖 `Loc.Server` 前后缀规则，任何改写都会失去中文提示。World 错误目录也缺少部分 P2 code。
+- **修法**: 服务端 `ERROR <code> [detail...]`；房间错误经 `roomErrorCode`，存档和协议使用 `proto/errors.go` 常量；客户端 `Loc.ServerError` 按 code 本地化，`WorldErrorText` 补齐 entity/base/topology/machine/storage code。
+- **依据**: `server-go/internal/proto/errors.go`；`Loc.ServerError`；`docs/19-错误码与恢复提示.md`。
+- **验证**: 真实 Go 进程输出 `room_max_players_range`、`room_not_found missing-room`、`room_not_joined`、`save_too_large`；见 `docs/acceptance/1.0-error-codes-20261225T133632Z.json`，Release 构建 0 警告。

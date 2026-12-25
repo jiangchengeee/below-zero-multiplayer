@@ -1,0 +1,70 @@
+{
+  "ok": true,
+  "timestamp_utc": "2026-12-25T13:36:33.773629+00:00",
+  "duration_ms": 1294.66,
+  "max_frame_payload_bytes": 524288,
+  "cases": [
+    {
+      "name": "too-few-args",
+      "response": [
+        "ERROR",
+        "protocol_invalid"
+      ]
+    },
+    {
+      "name": "unknown-message",
+      "response": [
+        "ERROR",
+        "protocol_invalid"
+      ]
+    },
+    {
+      "name": "uneven-fields",
+      "response": [
+        "ERROR",
+        "protocol_invalid"
+      ]
+    },
+    {
+      "name": "room-limit-invalid",
+      "response": [
+        "ERROR",
+        "room_max_players_range"
+      ]
+    },
+    {
+      "name": "room-not-found",
+      "response": [
+        "ERROR",
+        "room_not_found",
+        "missing-room"
+      ]
+    },
+    {
+      "name": "chat-before-room",
+      "response": [
+        "ERROR",
+        "room_not_joined"
+      ]
+    },
+    {
+      "name": "room-create-ok",
+      "response": [
+        "ROOM_CREATED",
+        "6BEN"
+      ]
+    },
+    {
+      "name": "save-too-large",
+      "response": [
+        "ERROR",
+        "save_too_large"
+      ]
+    },
+    {
+      "name": "oversized-frame",
+      "connection_closed": true,
+      "payload_bytes": 524292
+    }
+  ]
+}

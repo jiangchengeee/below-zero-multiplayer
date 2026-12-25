@@ -78,6 +78,37 @@ def main() -> int:
         if response != ["ERROR", "protocol_invalid"]:
             raise RuntimeError(f"uneven response: {response}")
 
+        connection.send(
+            "ROOM_CREATE", "Bad room", "9", "open", "1", "", "")
+        response = read_until(connection, {"ERROR"})
+        cases.append({"name": "room-limit-invalid", "response": response})
+        if response != ["ERROR", "room_max_players_range"]:
+            raise RuntimeError(f"room limit response: {response}")
+
+        connection.send("ROOM_JOIN", "missing-room")
+        response = read_until(connection, {"ERROR"})
+        cases.append({"name": "room-not-found", "response": response})
+        if response != ["ERROR", "room_not_found", "missing-room"]:
+            raise RuntimeError(f"room not found response: {response}")
+
+        connection.send("CHAT", "hello")
+        response = read_until(connection, {"ERROR"})
+        cases.append({"name": "chat-before-room", "response": response})
+        if response != ["ERROR", "room_not_joined"]:
+            raise RuntimeError(f"chat error response: {response}")
+
+        connection.send(
+            "ROOM_CREATE", "Schema room", "4", "open", "1", "", "")
+        created = read_until(connection, {"ROOM_CREATED", "ERROR"})
+        cases.append({"name": "room-create-ok", "response": created})
+        if created is None or created[0] != "ROOM_CREATED":
+            raise RuntimeError(f"valid room creation failed: {created}")
+        connection.send("SAVE_BEGIN", "67108865", "0")
+        response = read_until(connection, {"ERROR"})
+        cases.append({"name": "save-too-large", "response": response})
+        if response != ["ERROR", "save_too_large"]:
+            raise RuntimeError(f"save error response: {response}")
+
         oversized = ProtocolConnection("127.0.0.1", port)
         oversized.send("HELLO", "Oversized", IDENTITY, "1")
         if read_until(oversized, {"WELCOME"}) is None:
