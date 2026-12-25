@@ -83,6 +83,16 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 
 随机模型实际发现并修复了 Renew 未推进 epoch 高水位的漏洞；连接级 owner 修复也关闭了旧连接释放新 owner 的路径。
 
+### SeaTruck topology 图与 fuzz
+
+记录：[1.0-seatruck-topology-fuzz-20261225T134500Z.json](1.0-seatruck-topology-fuzz-20261225T134500Z.json)
+
+- snapshot canonical round-trip：10 workers、3 秒、670,993 次执行、223,641 次/秒，PASS；
+- delta apply：10 workers、3 秒、354,109 次执行、118,028 次/秒，PASS；
+- Go 4 个常规测试、2 个 fuzz target，C# Core 8 个 topology 测试；
+- 服务端非法矩阵覆盖单向边、环、重复 UID、跨组边、主舱非链头和超限 payload，全部拒绝，manifest revision 保持 0；
+- 修复 Go/C# 编码器未检查 base64 后 32 KiB 上限的问题，保证接受的图可以规范化 re-encode/re-parse。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

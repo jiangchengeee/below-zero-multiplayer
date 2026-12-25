@@ -239,3 +239,5 @@
 | R-54 | simulation 绑定 identity+playerID；epoch 单调高水位 | ✅ |
 | P-104 | holder-only 授权/释放泄漏旧连接；Renew 未推进 epoch 高水位 | ✅ 已修 |
 | D-55 | Simulation 是连接级租约；重连接管使旧连接立即失效 | ✅ |
+| R-55 | topology 编解码双长度上限；accepted graph 必须 canonical round-trip | ✅ |
+| P-105 | 只限原始长度会生成 parser 拒绝的超长编码拓扑 | ✅ 已修 |

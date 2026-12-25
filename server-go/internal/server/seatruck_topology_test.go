@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
@@ -86,5 +87,58 @@ func TestSeaTruckTopologyRequiresLeaseMergesAndPersists(t *testing.T) {
 	f.server.worldPersistence.mu.Unlock()
 	if !entity.Present || entity.Fields["generation"] != "2" {
 		t.Fatalf("persisted topology = %#v", entity)
+	}
+}
+
+func TestInvalidSeaTruckGraphsNeverAdvanceRevision(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.acquireLease(t, f.host, "topology-invalid", "seatrucktopology:world")
+	cases := []struct {
+		raw    string
+		expect string
+	}{
+		{
+			raw:    "2\nS\tA\tmain\t-\tB\tmain:A\nS\tB\tstorage\t-\t-\tmain:A\n",
+			expect: "WORLD_ERROR seatruck invalid_topology_delta",
+		},
+		{
+			raw:    "2\nS\tA\tmain\tB\tB\tmain:A\nS\tB\tstorage\tA\tA\tmain:A\n",
+			expect: "WORLD_ERROR seatruck invalid_topology_delta",
+		},
+		{
+			raw:    "2\nS\tA\tmain\t-\t-\tmain:A\nS\tA\tstorage\t-\t-\tmod:A\n",
+			expect: "WORLD_ERROR seatruck invalid_topology_delta",
+		},
+		{
+			raw:    "2\nS\tA\tmain\t-\tB\tmain:A\nS\tB\tstorage\tA\t-\tmod:B\n",
+			expect: "WORLD_ERROR seatruck invalid_topology_delta",
+		},
+		{
+			raw:    "2\nS\tA\tmodule\tB\t-\tmod:A\nS\tB\tmain\t-\tA\tmod:A\n",
+			expect: "WORLD_ERROR seatruck invalid_topology_delta",
+		},
+	}
+	for _, test := range cases {
+		encoded := base64.RawURLEncoding.EncodeToString([]byte(test.raw))
+		f.server.handleEntityFields(f.host, proto.Message{
+			Type: proto.TypeEntityFields,
+			Args: []string{"seatrucktopology", "world", "delta", encoded},
+		})
+		assertSessionMessage(t, f.host, test.expect)
+	}
+	oversized := "A" + strings.Repeat("x", 32*1024)
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"seatrucktopology", "world", "delta", oversized},
+	})
+	assertSessionMessage(t, f.host, "WORLD_ERROR entity invalid_entity_fields")
+	record, err := f.manager.Get(f.record.ID)
+	if err != nil || record.LatestRevision != 0 {
+		t.Fatalf("invalid topology advanced revision: %#v, %v", record, err)
+	}
+	if entity, ok := f.server.worldPersistence.currentDurableEntity(
+		f.record.ID, "seatrucktopology", "world"); ok || entity.Present {
+		t.Fatalf("invalid topology became materialized: %#v", entity)
 	}
 }

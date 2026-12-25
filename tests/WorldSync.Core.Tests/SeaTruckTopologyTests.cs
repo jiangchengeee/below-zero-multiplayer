@@ -103,5 +103,23 @@ namespace BelowZeroMultiplayer.WorldSync.Core.Tests
                 encoded, out state, out error));
             Assert.NotEqual("", error);
         }
+
+        [Fact]
+        public void EncodeRejectsStateWhoseEncodedPayloadExceedsSharedLimit()
+        {
+            SeaTruckTopologyState state = new SeaTruckTopologyState();
+            for (int i = 0; i < 100; i++)
+            {
+                string uid = i.ToString("D3") + new string('x', 125);
+                state.Nodes[uid] = new SeaTruckTopologyNode
+                {
+                    Uid = uid, Class = "module", Front = "-", Rear = "-",
+                    Group = "mod:" + uid,
+                };
+            }
+            string error;
+            Assert.Equal("", SeaTruckTopology.EncodeSnapshot(state, out error));
+            Assert.Contains("too large", error);
+        }
     }
 }

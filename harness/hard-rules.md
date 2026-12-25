@@ -192,3 +192,6 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 
 **R-54 simulation ownership 必须绑定 `identity + playerID`，epoch 使用进程内高水位。**
 同 identity 新连接接管后，旧连接不得 renew、authorize、release 或通过 holder cleanup 释放新 owner。每次成功 acquire/exclusive/renew 都推进高水位；释放/过期不得让旧 epoch 重用（P-104）。
+
+**R-55 SeaTruck topology 的 Go/C# 编码器必须同时检查原始长度和编码后长度，并保持 canonical round-trip。**
+接受任意图后必须保证再次 Encode→Parse 字节一致；拒绝环、断边、跨组、重复 UID、主舱非头、超限 payload，任何拒绝不得推进 revision（P-105）。

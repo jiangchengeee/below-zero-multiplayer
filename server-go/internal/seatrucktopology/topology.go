@@ -363,5 +363,9 @@ func encode(raw []byte) (string, error) {
 	if len(raw) == 0 || len(raw) > MaxEncodedSize {
 		return "", errors.New("invalid topology payload size")
 	}
-	return base64.RawURLEncoding.EncodeToString(raw), nil
+	encoded := base64.RawURLEncoding.EncodeToString(raw)
+	if len(encoded) > MaxEncodedSize {
+		return "", errors.New("encoded topology payload is too large")
+	}
+	return encoded, nil
 }

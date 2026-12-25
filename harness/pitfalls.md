@@ -673,3 +673,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: `Authorize`、`Renew`、`Release`、`ReleaseHolder` 都要求当前 playerID；同一 identity 新 playerID acquire 会递增 epoch，旧连接返回 `ErrNoOwner`。Registry 保存每实体 epoch 高水位，acquire/exclusive/renew 全部经 `nextEpochLocked`。
 - **依据**: `server-go/internal/worldsim/registry.go`；`world_leases.go:sessionActor`；`world_simulation.go`。
 - **验证**: 10 个 `-race` 测试通过，包含 3,000 步随机操作与参考模型逐步比较、12 goroutine 并发；数据见 `docs/acceptance/1.0-worldsim-invariants-20261225T134048Z.json`。
+
+**P-105 topology 编码器只限制原始 32 KiB，不限制 base64 后 32 KiB，可能生成自己的 parser 会拒绝的快照** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: SeaTruck topology 跨语言 codec
+- **症状/风险**: 100 个合法 128 字符 UID 的原始规范文本低于 32 KiB，编码后超过 32 KiB；Go/C# Encode 仍返回字符串，但重新 Parse 因编码长度上限失败，破坏 canonical round-trip。
+- **修法**: Go `encode` 与 C# `TryEncode` 在 base64 后再次检查 `MaxEncodedSize`；增加大 UID 状态拒绝测试、Go snapshot/delta fuzz 和非法图服务端矩阵。
+- **依据**: `server-go/internal/seatrucktopology/topology.go:encode`；`SeaTruckTopology.TryEncode`。
+- **验证**: snapshot fuzz 3 秒 670,993 次、delta fuzz 3 秒 354,109 次无失败；服务端 5 类非法图及超限 payload 全部拒绝且 revision=0；见 `docs/acceptance/1.0-seatruck-topology-fuzz-20261225T134500Z.json`。
