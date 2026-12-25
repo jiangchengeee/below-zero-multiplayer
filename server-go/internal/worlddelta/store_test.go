@@ -71,6 +71,66 @@ func TestApplyIsDurableAndActionIDIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestAppliedActionHistoryIsBoundedAcrossCheckpointReopen(t *testing.T) {
+	dir := t.TempDir()
+	actor := testActor(t, "bounded-idempotency")
+	store, err := Open(dir, Options{
+		CheckpointInterval:     1000,
+		AppliedActionRetention: 8,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := 1; index <= 40; index++ {
+		action := fmt.Sprintf("action-%02d", index)
+		if _, err := store.Apply(action, actor, 1, []Change{
+			change("entity", "set", fmt.Sprintf(`{"value":%d}`, index)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot := store.Snapshot()
+	if len(snapshot.AppliedAction) != 8 {
+		t.Fatalf("applied actions = %d, want 8", len(snapshot.AppliedAction))
+	}
+	if _, ok := snapshot.AppliedAction["action-33"]; !ok {
+		t.Fatal("oldest retained action is missing")
+	}
+	if _, ok := snapshot.AppliedAction["action-32"]; ok {
+		t.Fatal("expired action survived retention window")
+	}
+	if err := store.Checkpoint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(dir, Options{
+		CheckpointInterval:     1000,
+		AppliedActionRetention: 8,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if len(reopened.Snapshot().AppliedAction) != 8 {
+		t.Fatal("checkpoint reopen changed retention size")
+	}
+	duplicate, err := reopened.Apply("action-40", actor, 1, []Change{
+		change("entity", "set", `{"value":999}`),
+	})
+	if err != nil || !duplicate.Replayed || duplicate.Revision != 40 {
+		t.Fatalf("retained duplicate = %#v, %v", duplicate, err)
+	}
+	expired, err := reopened.Apply("action-01", actor, 1, []Change{
+		change("entity", "set", `{"value":41}`),
+	})
+	if err != nil || expired.Replayed || expired.Revision != 41 {
+		t.Fatalf("expired action was silently ignored: %#v, %v", expired, err)
+	}
+}
+
 func TestOpenTruncatesOnlyPartialTailRecord(t *testing.T) {
 	dir := t.TempDir()
 	actor := testActor(t, "partial")

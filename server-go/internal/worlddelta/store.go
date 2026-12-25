@@ -20,10 +20,11 @@ import (
 )
 
 type Options struct {
-	MaxRecordBytes      int
-	MaxSnapshotBytes    int
-	CheckpointInterval  int
-	CheckpointRetention int
+	MaxRecordBytes         int
+	MaxSnapshotBytes       int
+	CheckpointInterval     int
+	CheckpointRetention    int
+	AppliedActionRetention int
 }
 
 // fileSystem is the small persistence boundary used by Store. Keeping file
@@ -103,6 +104,9 @@ func optionsWithDefaults(options Options) Options {
 	}
 	if options.CheckpointRetention <= 0 {
 		options.CheckpointRetention = 2
+	}
+	if options.AppliedActionRetention <= 0 {
+		options.AppliedActionRetention = 256
 	}
 	return options
 }
@@ -395,6 +399,7 @@ func (s *Store) loadLatestCheckpoint() error {
 		if s.applied == nil {
 			s.applied = make(map[string]uint64)
 		}
+		s.pruneAppliedLocked()
 		return nil
 	}
 	if len(problems) > 0 {
@@ -564,6 +569,33 @@ func (s *Store) materialize(record Record) {
 		s.lastEpoch = record.Epoch
 	}
 	s.applied[record.ActionID] = record.Revision
+	s.pruneAppliedLocked()
+}
+
+// AppliedAction retention is a bounded online idempotency window, not an
+// append-only audit log (durable journal records remain the audit trail).
+func (s *Store) pruneAppliedLocked() {
+	limit := s.options.AppliedActionRetention
+	if len(s.applied) <= limit {
+		return
+	}
+	type applied struct {
+		action   string
+		revision uint64
+	}
+	ordered := make([]applied, 0, len(s.applied))
+	for action, revision := range s.applied {
+		ordered = append(ordered, applied{action: action, revision: revision})
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].revision != ordered[j].revision {
+			return ordered[i].revision < ordered[j].revision
+		}
+		return ordered[i].action < ordered[j].action
+	})
+	for index := 0; index < len(ordered)-limit; index++ {
+		delete(s.applied, ordered[index].action)
+	}
 }
 
 func (s *Store) newJournalPath(startRevision uint64) (string, error) {

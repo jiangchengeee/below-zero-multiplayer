@@ -29,6 +29,19 @@ MACHINE_UID = "basemachine:filtration:cycle"
 MACHINE_ENTITY = "basemachine:" + MACHINE_UID
 
 
+def disk_stats(root: Path, world_id: str) -> dict[str, int]:
+    world_root = root / world_id
+    journal = list((world_root / "journal").glob("*"))
+    checkpoints = list((world_root / "checkpoints").glob("*"))
+    return {
+        "world_root_bytes": sum(
+            path.stat().st_size for path in world_root.rglob("*")
+            if path.is_file()),
+        "journal_files": len(journal),
+        "checkpoint_files": len(checkpoints),
+    }
+
+
 def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
     root = work / "worlds"
     root.mkdir()
@@ -38,6 +51,7 @@ def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
     restarts = 0
     expected = "box-a"
     expected_machine_water = 0.0
+    growth_samples: list[dict[str, int]] = []
     started = time.monotonic()
     try:
         client.send("WORLD_CREATE", "Cycle World", 2)
@@ -119,6 +133,11 @@ def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
             closed = client.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
             if closed[0] != "WORLD_CLOSED":
                 raise RuntimeError(f"cycle {cycle}: {closed}")
+            if (cycle + 1) % 20 == 0:
+                growth_samples.append({
+                    "cycle": cycle + 1,
+                    **disk_stats(root, world_id),
+                })
             if (cycle + 1) % 10 == 0:
                 client.close()
                 stop_server(server)
@@ -161,12 +180,25 @@ def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
         client.send("WORLD_CLOSE", world_id)
         client.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
         manifest = json.loads((root / world_id / "manifest.json").read_text())
+        final_disk = disk_stats(root, world_id)
         sizes = {
             "manifest": (root / world_id / "manifest.json").stat().st_size,
             "journal": sum(p.stat().st_size for p in (root / world_id / "journal").glob("*")),
             "checkpoint": sum(
                 p.stat().st_size for p in (root / world_id / "checkpoints").glob("*")),
         }
+        # Reopening the final World creates one active segment in addition to
+        # the previous-checkpoint fallback segment and the new-checkpoint one.
+        if final_disk["journal_files"] > 3:
+            mistakes.append(
+                f"journal files={final_disk['journal_files']}, expected<=3")
+        if final_disk["checkpoint_files"] > 2:
+            mistakes.append(
+                f"checkpoint files={final_disk['checkpoint_files']}, expected<=2")
+        if final_disk["world_root_bytes"] > 128 * 1024:
+            mistakes.append(
+                f"world-root bytes={final_disk['world_root_bytes']}, "
+                "expected<=131072")
         return {
             "ok": not mistakes,
             "cycles": cycles,
@@ -182,6 +214,8 @@ def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
             "revision": manifest["latest_revision"],
             "checkpoint_revision": manifest["checkpoint_revision"],
             "bytes": sizes,
+            "disk": final_disk,
+            "growth_samples": growth_samples,
             "errors": mistakes,
         }
     finally:

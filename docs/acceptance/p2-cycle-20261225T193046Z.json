@@ -1,0 +1,59 @@
+{
+  "ok": true,
+  "cycles": 100,
+  "restarts": 10,
+  "duration_seconds": 9.404,
+  "world_id": "world_8349d0871c90a0fa",
+  "expected_container": "box-a",
+  "actual_container": "box-a",
+  "expected_topology_generation": 100,
+  "actual_topology_generation": 100,
+  "expected_machine_water": 100.0,
+  "actual_machine_water": 100.0,
+  "revision": 300,
+  "checkpoint_revision": 300,
+  "bytes": {
+    "manifest": 697,
+    "journal": 1408,
+    "checkpoint": 13997
+  },
+  "disk": {
+    "world_root_bytes": 16112,
+    "journal_files": 3,
+    "checkpoint_files": 2
+  },
+  "growth_samples": [
+    {
+      "cycle": 20,
+      "world_root_bytes": 6919,
+      "journal_files": 2,
+      "checkpoint_files": 2
+    },
+    {
+      "cycle": 40,
+      "world_root_bytes": 9614,
+      "journal_files": 2,
+      "checkpoint_files": 2
+    },
+    {
+      "cycle": 60,
+      "world_root_bytes": 12374,
+      "journal_files": 2,
+      "checkpoint_files": 2
+    },
+    {
+      "cycle": 80,
+      "world_root_bytes": 15133,
+      "journal_files": 2,
+      "checkpoint_files": 2
+    },
+    {
+      "cycle": 100,
+      "world_root_bytes": 16112,
+      "journal_files": 2,
+      "checkpoint_files": 2
+    }
+  ],
+  "errors": [],
+  "recorded_at": "2026-12-25T19:30:46.125949+00:00"
+}
