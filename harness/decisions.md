@@ -268,3 +268,8 @@ ANIM 节流也 0.033s。
 背景：持久身份用于 World 归属，但同一 identity 可能在重连窗口出现新旧两个连接。若 simulation 只比较 identity，旧连接能继续续租、写结果，甚至 disconnect cleanup 释放新 owner。
 决定：Lease 同时保存 Holder identity 和当前 PlayerID；authorize/renew/release/ReleaseHolder 必须两者都匹配。每实体 epoch 在 Registry 生命周期内采用高水位，acquire、exclusive、renew 都递增，release/expiry 不清零。World 关闭仍由 ReleaseScope 一次性清除所有当前 lease。
 后果：重连接管后旧连接立即失去模拟权；stale epoch/旧连接清理不会伤害新 owner；协议字段无需额外携带 epoch，服务端仍以当前 registry 记录为唯一授权源。
+
+**D-56 磁盘 schema v1 采用显式版本和 fail-closed 读取，不做自动就地迁移**
+背景：1.0 前磁盘记录携带 JSON、二进制帧和私人文本等多种结构；Go 默认忽略未知字段会把未来版本静默降级解释，损坏 fingerprint 也可能进入权威状态。
+决定：新写 durable/player wrapper 显式携带 `schema_version=1`；只有当前文档登记的 legacy 缺版本解释为 v1。未知顶层字段、尾随 JSON、未来版本、非法字段和 fingerprint 不符都拒绝打开 World，不自动改写文件。旧 World 保持原字节，等待兼容版本处理；未来需要迁移时先单独设计并保留备份，不在读取器里猜。
+后果：旧 v1 数据可继续读取，未来数据不会被旧服务端误写覆盖；schema 演进比“自动忽略字段”更严格，但故障可预测且不会悄悄丢状态。新增可选字段只允许不改变旧记录语义且能严格验证的情况，否则必须 bump schema。

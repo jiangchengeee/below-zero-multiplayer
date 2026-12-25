@@ -1,11 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"math"
 	"strconv"
@@ -17,10 +19,13 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
 )
 
+const playerStateSchemaVersion = 1
+
 type persistedPlayerState struct {
-	Present     bool   `json:"present"`
-	Payload     string `json:"payload,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
+	SchemaVersion int    `json:"schema_version,omitempty"`
+	Present       bool   `json:"present"`
+	Payload       string `json:"payload,omitempty"`
+	Fingerprint   string `json:"fingerprint,omitempty"`
 }
 
 func playerStateEntity(actor identity.ID) string {
@@ -140,9 +145,10 @@ func (p *worldPersistence) applyPlayerState(
 		return nil
 	}
 	next := persistedPlayerState{
-		Present:     true,
-		Payload:     base64.RawURLEncoding.EncodeToString(raw),
-		Fingerprint: fingerprint,
+		SchemaVersion: playerStateSchemaVersion,
+		Present:       true,
+		Payload:       base64.RawURLEncoding.EncodeToString(raw),
+		Fingerprint:   fingerprint,
 	}
 	payload, err := json.Marshal(next)
 	if err != nil {
@@ -160,6 +166,36 @@ func (p *worldPersistence) applyPlayerState(
 	state.nextMutation++
 	state.playerStates[entity] = next
 	return p.recordMutationLocked(worldID, state, result.Revision)
+}
+
+func decodePersistedPlayerState(
+	payload []byte,
+) (persistedPlayerState, error) {
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.DisallowUnknownFields()
+	var state persistedPlayerState
+	if err := decoder.Decode(&state); err != nil {
+		return persistedPlayerState{}, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return persistedPlayerState{}, errors.New("trailing player state JSON")
+	}
+	if state.SchemaVersion == 0 {
+		state.SchemaVersion = playerStateSchemaVersion
+	}
+	if state.SchemaVersion != playerStateSchemaVersion {
+		return persistedPlayerState{}, errors.New("unsupported player state wrapper schema")
+	}
+	if state.Present {
+		raw, err := base64.RawURLEncoding.DecodeString(state.Payload)
+		digest := sha256.Sum256(raw)
+		if err != nil || validatePlayerState(raw) != nil ||
+			state.Fingerprint != hex.EncodeToString(digest[:]) {
+			return persistedPlayerState{}, errors.New("invalid persisted player state")
+		}
+	}
+	return state, nil
 }
 
 func (s *Server) handlePlayerState(c *hub.Client, msg proto.Message) {

@@ -241,3 +241,7 @@
 | D-55 | Simulation 是连接级租约；重连接管使旧连接立即失效 | ✅ |
 | R-55 | topology 编解码双长度上限；accepted graph 必须 canonical round-trip | ✅ |
 | P-105 | 只限原始长度会生成 parser 拒绝的超长编码拓扑 | ✅ 已修 |
+| R-56 | 磁盘边界校验版本/未知字段/尾随数据/完整性；legacy 例外显式登记 | ✅ |
+| P-106 | prepare 局部 entity kind 白名单会漏掉 P2 新域，重启不恢复权威 | ✅ 已修 |
+| P-107 | checkpoint 接受尾随 envelope；player fingerprint 只检查非空 | ✅ 已修 |
+| D-56 | 磁盘 schema v1 显式版本、fail-closed、无自动就地迁移 | ✅ |

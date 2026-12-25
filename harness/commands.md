@@ -137,6 +137,15 @@ go test ./internal/seatrucktopology -run '^$' \
 ```
 fuzz 只验证 panic 和 canonical round-trip；真实双 Unity 拆分/重连仍按 `persistent-seatruck` 验。
 
+持久化 schema 与兼容性：
+```bash
+cd server-go
+go test -race -count=1 -json ./internal/server ./internal/worldstore ./internal/worlddelta
+go vet ./...
+cd .. && python3 server/world_restart_e2e.py
+```
+新写磁盘 wrapper 必须带当前 schema version；读取器必须有 legacy 例外、未知字段和尾随 JSON 的拒绝测试，player_state 还必须重算并比较 fingerprint。字段矩阵与新增字段决策树见 `docs/20-持久化Schema与兼容策略.md`。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

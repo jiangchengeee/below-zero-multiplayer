@@ -682,3 +682,21 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: Go `encode` 与 C# `TryEncode` 在 base64 后再次检查 `MaxEncodedSize`；增加大 UID 状态拒绝测试、Go snapshot/delta fuzz 和非法图服务端矩阵。
 - **依据**: `server-go/internal/seatrucktopology/topology.go:encode`；`SeaTruckTopology.TryEncode`。
 - **验证**: snapshot fuzz 3 秒 670,993 次、delta fuzz 3 秒 354,109 次无失败；服务端 5 类非法图及超限 payload 全部拒绝且 revision=0；见 `docs/acceptance/1.0-seatruck-topology-fuzz-20261225T134500Z.json`。
+
+**P-106 World prepare 只枚举早期五种 entity kind，新增 basemachine/seatrucktopology 在重启后不会回到权威内存表** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 持久 World 恢复 / durable entity registry
+- **症状/风险**: journal 和 checkpoint 中有完整 P2 durable wrapper，但 prepare 的局部 switch 只解码 fire/creature/baseruntime/vehicle/worlditem；重启恢复和后续合并可能丢掉机器或拓扑的最新权威状态。
+- **修法**: prepare 改为按 journal `value.Kind` 的 `entity.` 前缀加载全部 wrapper，由 `decodePersistedDurableEntity` 统一验证 kind/UID/field/value；不再维护与领域 schema 分离的恢复白名单。
+- **依据**: `server-go/internal/server/world_persistence.go:prepare`；`durable_entity.go:decodePersistedDurableEntity`。
+- **验证**: `TestRestartLoadsExtendedDurableKindsIntoAuthorityMap`；真实 `world_restart_e2e.py` 恢复 basemachine、seatrucktopology 等动态实体，revision 22。
+
+**P-107 checkpoint/private schema 看似严格，但 envelope 未拒绝尾随 JSON，player fingerprint 只检查非空** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: checkpoint / player_state 持久化读取
+- **症状/风险**: checkpoint decoder 只解第一个 envelope，后面再跟任意 JSON 仍被当合法；player_state wrapper 的 fingerprint 即使全错也接受，完整性字段退化成装饰。
+- **修法**: envelope 解码后再次 Decode 并要求 `io.EOF`； player_state 解码后重算 payload SHA-256，与 fingerprint 精确比较，不一致拒绝 World 打开。
+- **依据**: `server-go/internal/worlddelta/store.go:loadCheckpoint`；`server-go/internal/server/player_state.go:decodePersistedPlayerState`。
+- **验证**: `TestJournalAndCheckpointRejectFutureVersionsAndUnknownFields` 覆盖 checkpoint 尾随 envelope；`TestPlayerStateSchemaWrapperAcceptsLegacyV1AndRejectsUnknownOrFuture` 覆盖错误 fingerprint；三层 104 个 race 测试通过。

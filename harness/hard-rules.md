@@ -195,3 +195,8 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 
 **R-55 SeaTruck topology 的 Go/C# 编码器必须同时检查原始长度和编码后长度，并保持 canonical round-trip。**
 接受任意图后必须保证再次 Encode→Parse 字节一致；拒绝环、断边、跨组、重复 UID、主舱非头、超限 payload，任何拒绝不得推进 revision（P-105）。
+
+**R-56 磁盘持久化边界必须显式校验版本、未知字段、尾随数据和完整性元数据。**
+World manifest、journal、checkpoint、durable entity 与 player_state 新写都携带当前 schema version；只有策略文档明确登记的 legacy 缺版本可解释为 v1，未来版本一律 fail closed（P-106/P-107）。
+durable/player wrapper 使用 `DisallowUnknownFields` 并检查尾随 JSON；player_state fingerprint 必须与解码后 payload 的 SHA-256 一致。新增持久字段先按 `docs/20` 的决策树判定可选字段或 bump schema，不靠 Go JSON 默认忽略未知字段。
+读取不受领域 kind 的局部白名单限制：World prepare 装载所有 `entity.*` wrapper，具体合法性由统一 schema 校验，避免新增领域重启丢失。

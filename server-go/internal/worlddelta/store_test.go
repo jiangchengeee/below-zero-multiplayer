@@ -1,6 +1,9 @@
 package worlddelta
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -276,6 +279,125 @@ func TestApplyDoesNotReportFailureAfterJournalWasDurable(t *testing.T) {
 	defer reopened.Close()
 	if reopened.LatestRevision() != 1 {
 		t.Fatalf("journal did not survive checkpoint failure: %d", reopened.LatestRevision())
+	}
+}
+
+func TestJournalAndCheckpointRejectFutureVersionsAndUnknownFields(t *testing.T) {
+	dir := t.TempDir()
+	actor := testActor(t, "schema-version")
+	store, err := Open(dir, Options{CheckpointInterval: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Apply("action-schema", actor, 1, []Change{
+		change("entity", "set", `{"value":1}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	logPath := onlyJournal(t, dir)
+	original, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payloadLength := int(binary.BigEndian.Uint32(original[6:10]))
+	var payload map[string]any
+	if err := json.Unmarshal(original[10:10+payloadLength], &payload); err != nil {
+		t.Fatal(err)
+	}
+	payload["future_field"] = true
+	rewriteJournalFrame(t, logPath, payload, SchemaVersion)
+	if _, err := Open(dir, Options{CheckpointInterval: 100}); !errors.Is(err, ErrCorruptJournal) {
+		t.Fatalf("unknown journal field error = %v", err)
+	}
+	rewriteJournalFrame(t, logPath, payloadWithoutFuture(payload), SchemaVersion+1)
+	if _, err := Open(dir, Options{CheckpointInterval: 100}); !errors.Is(err, ErrCorruptJournal) {
+		t.Fatalf("future journal version error = %v", err)
+	}
+
+	dir2 := t.TempDir()
+	store2, err := Open(dir2, Options{CheckpointInterval: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store2.Apply("checkpoint-schema", actor, 1, []Change{
+		change("entity", "set", `{"value":1}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store2.Checkpoint(); err != nil {
+		t.Fatal(err)
+	}
+	_ = store2.Close()
+	entries, err := os.ReadDir(filepath.Join(dir2, "checkpoints"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("checkpoint files = %v, %v", entries, err)
+	}
+	checkpointPath := filepath.Join(dir2, "checkpoints", entries[0].Name())
+	data, err := os.ReadFile(checkpointPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	envelope["future_field"] = true
+	data, _ = json.Marshal(envelope)
+	if err := os.WriteFile(checkpointPath, data, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir2, Options{CheckpointInterval: 100}); !errors.Is(err, ErrCorruptSnapshot) {
+		t.Fatalf("unknown checkpoint field error = %v", err)
+	}
+	delete(envelope, "future_field")
+	envelope["version"] = SchemaVersion + 1
+	data, _ = json.Marshal(envelope)
+	if err := os.WriteFile(checkpointPath, data, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir2, Options{CheckpointInterval: 100}); !errors.Is(err, ErrCorruptSnapshot) {
+		t.Fatalf("future checkpoint version error = %v", err)
+	}
+	envelope["version"] = SchemaVersion
+	data, _ = json.Marshal(envelope)
+	if err := os.WriteFile(checkpointPath, append(data, []byte(" {}")...), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir2, Options{CheckpointInterval: 100}); !errors.Is(err, ErrCorruptSnapshot) {
+		t.Fatalf("trailing checkpoint envelope error = %v", err)
+	}
+}
+
+func payloadWithoutFuture(payload map[string]any) map[string]any {
+	copy := make(map[string]any, len(payload))
+	for key, value := range payload {
+		if key != "future_field" {
+			copy[key] = value
+		}
+	}
+	return copy
+}
+
+func rewriteJournalFrame(
+	t *testing.T, path string, payload map[string]any, version int,
+) {
+	t.Helper()
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame bytes.Buffer
+	frame.Write(recordMagic[:])
+	_ = binary.Write(&frame, binary.BigEndian, uint16(version))
+	_ = binary.Write(&frame, binary.BigEndian, uint32(len(body)))
+	frame.Write(body)
+	digest := sha256.Sum256(frame.Bytes())
+	frame.Write(digest[:])
+	if err := os.WriteFile(path, frame.Bytes(), 0o640); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -1,9 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"math"
 	"sort"
@@ -20,12 +22,14 @@ import (
 )
 
 const maxDurableBaselineEntities = 512
+const durableEntitySchemaVersion = 1
 
 type persistedDurableEntity struct {
-	Kind    string            `json:"kind"`
-	UID     string            `json:"uid"`
-	Present bool              `json:"present"`
-	Fields  map[string]string `json:"fields,omitempty"`
+	SchemaVersion int               `json:"schema_version,omitempty"`
+	Kind          string            `json:"kind"`
+	UID           string            `json:"uid"`
+	Present       bool              `json:"present"`
+	Fields        map[string]string `json:"fields,omitempty"`
 }
 
 var durableFields = map[string]map[string]string{
@@ -181,7 +185,7 @@ func mergeDurableEntity(
 	incoming map[string]string, remove bool,
 ) (next persistedDurableEntity, changed map[string]string, err error) {
 	next = persistedDurableEntity{Kind: kind, UID: uid, Present: !remove,
-		Fields: make(map[string]string)}
+		SchemaVersion: durableEntitySchemaVersion, Fields: make(map[string]string)}
 	if current.Present {
 		for field, value := range current.Fields {
 			next.Fields[field] = value
@@ -460,7 +464,8 @@ func (p *worldPersistence) applyDurableBaseline(
 			continue // tombstones are authoritative
 		}
 		next := persistedDurableEntity{
-			Kind: sample.Kind, UID: sample.UID, Present: true,
+			SchemaVersion: durableEntitySchemaVersion,
+			Kind:          sample.Kind, UID: sample.UID, Present: true,
 			Fields: make(map[string]string),
 		}
 		if exists {
@@ -516,6 +521,37 @@ func (p *worldPersistence) applyDurableBaseline(
 		state.durableWroteAt[durableEntityKey(sample.Kind, sample.UID)] = now
 	}
 	return nil
+}
+
+func decodePersistedDurableEntity(
+	payload []byte,
+) (persistedDurableEntity, error) {
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.DisallowUnknownFields()
+	var entity persistedDurableEntity
+	if err := decoder.Decode(&entity); err != nil {
+		return persistedDurableEntity{}, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return persistedDurableEntity{}, errors.New("trailing durable entity JSON")
+	}
+	if entity.SchemaVersion == 0 {
+		// Records written before the wrapper carried a version are legacy v1.
+		entity.SchemaVersion = durableEntitySchemaVersion
+	}
+	if entity.SchemaVersion != durableEntitySchemaVersion {
+		return persistedDurableEntity{}, errors.New("unsupported durable entity schema")
+	}
+	if !validDurableKind(entity.Kind) || !validDurableUID(entity.UID) {
+		return persistedDurableEntity{}, errors.New("invalid durable entity identity")
+	}
+	for field, value := range entity.Fields {
+		if !validDurableField(entity.Kind, field, value) {
+			return persistedDurableEntity{}, errors.New("invalid durable entity field")
+		}
+	}
+	return entity, nil
 }
 
 func durableEntityPosition(entity persistedDurableEntity) (worldspatial.Position, bool) {

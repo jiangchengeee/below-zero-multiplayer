@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "race": true,
+  "passed_tests": 104,
+  "packages": [
+    {
+      "package": "github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/server",
+      "elapsed_seconds": 7.619
+    },
+    {
+      "package": "github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta",
+      "elapsed_seconds": 1.733
+    },
+    {
+      "package": "github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore",
+      "elapsed_seconds": 4.91
+    }
+  ],
+  "schema_tests": [
+    "TestJournalAndCheckpointRejectFutureVersionsAndUnknownFields",
+    "TestDurableEntitySchemaAcceptsLegacyV1AndRejectsUnknownOrFuture",
+    "TestPlayerStateSchemaWrapperAcceptsLegacyV1AndRejectsUnknownOrFuture",
+    "TestRestartLoadsExtendedDurableKindsIntoAuthorityMap",
+    "TestManifestSchemaVersionAndUnknownFieldsAreStrict"
+  ],
+  "real_process_restart_e2e": {
+    "ok": true,
+    "revision": 22,
+    "command": "python3 server/world_restart_e2e.py"
+  }
+}

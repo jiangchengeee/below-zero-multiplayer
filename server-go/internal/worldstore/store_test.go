@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -182,5 +183,45 @@ func TestInvalidAndTraversalIDsAreRejected(t *testing.T) {
 		if _, err := store.Get(id); !errors.Is(err, ErrInvalidID) {
 			t.Fatalf("Get(%q) error = %v", id, err)
 		}
+	}
+}
+
+func TestManifestSchemaVersionAndUnknownFieldsAreStrict(t *testing.T) {
+	store, _ := Open(t.TempDir())
+	testWorld(t, store, "world_schema123")
+	path := filepath.Join(store.WorldDir("world_schema123"), manifestName)
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(original, &fields); err != nil {
+		t.Fatal(err)
+	}
+	write := func() {
+		data, marshalErr := json.Marshal(fields)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		if err := os.WriteFile(path, data, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fields["version"] = world.SchemaVersion + 1
+	write()
+	if _, err := store.Get("world_schema123"); !errors.Is(err, world.ErrInvalidRecord) {
+		t.Fatalf("future manifest version error = %v", err)
+	}
+	fields["version"] = world.SchemaVersion
+	fields["future_field"] = true
+	write()
+	if _, err := store.Get("world_schema123"); !errors.Is(err, ErrInvalidManifest) {
+		t.Fatalf("unknown manifest field error = %v", err)
+	}
+	delete(fields, "future_field")
+	delete(fields, "version")
+	write()
+	if _, err := store.Get("world_schema123"); !errors.Is(err, world.ErrInvalidRecord) {
+		t.Fatalf("missing manifest version error = %v", err)
 	}
 }

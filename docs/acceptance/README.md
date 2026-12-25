@@ -93,6 +93,21 @@ python3 tools/run_p1_stress_e2e.py --timeout 900 --settle 10
 - 服务端非法矩阵覆盖单向边、环、重复 UID、跨组边、主舱非链头和超限 payload，全部拒绝，manifest revision 保持 0；
 - 修复 Go/C# 编码器未检查 base64 后 32 KiB 上限的问题，保证接受的图可以规范化 re-encode/re-parse。
 
+### 持久化 schema 与兼容策略
+
+记录：[1.0-schema-compat-20261225T134534Z.json](1.0-schema-compat-20261225T134534Z.json)
+
+`go test -race -count=1` 实际执行 server/worlddelta/worldstore 共 104 个测试，全部通过：
+
+- World manifest 当前版本 1，未来版本、缺版本和未知字段均拒绝；
+- journal frame/JSON 与 checkpoint envelope/snapshot 保持版本 1，严格拒绝未知字段、尾随 JSON、损坏校验和未来版本；
+- durable entity wrapper 新写显式 `schema_version=1`，历史缺版本记录只按已登记的 legacy v1 读取；未知 kind/UID/field/value 拒绝；
+- player_state 外层显式版本 1，旧 wrapper 兼容读取；内层 header 版本、未知 record、base64 与 SHA-256 fingerprint 都必须一致；
+- World prepare 改为加载所有 `entity.*` durable wrapper，避免新增 `basemachine`/`seatrucktopology` 在重启时被局部 kind 白名单漏掉；
+- 同一版本代码完成真实 Go 进程 `world_restart_e2e.py`：导入、双玩家修改、优雅关世界、重启恢复，restored revision 22。
+
+完整字段矩阵、legacy 例外面与未来字段决策树见 [持久化 Schema 与兼容策略](../20-持久化Schema与兼容策略.md)。
+
 ## 最终通过数据
 
 文件：[p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json)

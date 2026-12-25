@@ -423,6 +423,10 @@ func loadCheckpoint(
 	if err := decoder.Decode(&envelope); err != nil {
 		return Snapshot{}, fmt.Errorf("%w: %v", ErrCorruptSnapshot, err)
 	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return Snapshot{}, fmt.Errorf("%w: trailing envelope json", ErrCorruptSnapshot)
+	}
 	if envelope.Version != SchemaVersion || len(envelope.Snapshot) == 0 {
 		return Snapshot{}, fmt.Errorf("%w: version", ErrCorruptSnapshot)
 	}
@@ -436,7 +440,6 @@ func loadCheckpoint(
 	if err := decoder.Decode(&snapshot); err != nil {
 		return Snapshot{}, fmt.Errorf("%w: %v", ErrCorruptSnapshot, err)
 	}
-	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return Snapshot{}, fmt.Errorf("%w: trailing json", ErrCorruptSnapshot)
 	}

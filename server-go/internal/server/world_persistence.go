@@ -207,21 +207,25 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 				state.baseCells[cell.BaseKey] = cells
 			}
 			cells[baseCellKey(cell.X, cell.Y, cell.Z)] = cell
-		case "entity.fire", "entity.creature", "entity.baseruntime",
-			"entity.vehicle", "entity.worlditem":
-			var durable persistedDurableEntity
-			if err := json.Unmarshal(value.Payload, &durable); err != nil {
-				_ = store.Close()
-				return fmt.Errorf("decode durable entity %q: %w", entity, err)
-			}
-			state.durableEntities[entity] = durable
 		case "player.state":
-			var playerState persistedPlayerState
-			if err := json.Unmarshal(value.Payload, &playerState); err != nil {
+			playerState, err := decodePersistedPlayerState(value.Payload)
+			if err != nil {
 				_ = store.Close()
 				return fmt.Errorf("decode player state %q: %w", entity, err)
 			}
 			state.playerStates[entity] = playerState
+		default:
+			// Durable entity kinds are domain-extensible. Loading by wrapper
+			// prefix avoids a second registry that silently drops new kinds
+			// after restart; decodePersistedDurableEntity enforces the schema.
+			if strings.HasPrefix(value.Kind, "entity.") {
+				durable, err := decodePersistedDurableEntity(value.Payload)
+				if err != nil {
+					_ = store.Close()
+					return fmt.Errorf("decode durable entity %q: %w", entity, err)
+				}
+				state.durableEntities[entity] = durable
+			}
 		}
 	}
 	if err := loadPersistedEnergy(snapshot, state); err != nil {
@@ -850,8 +854,8 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 			sendRestoreBaseDelta(c, worldID, snapshot.Revision,
 				baseMetadata[metadata.Meta.Key], baseCells[metadata.Meta.Key])
 		case strings.HasPrefix(value.Kind, "entity."):
-			var durable persistedDurableEntity
-			if json.Unmarshal(value.Payload, &durable) != nil {
+			durable, err := decodePersistedDurableEntity(value.Payload)
+			if err != nil {
 				continue
 			}
 			if durable.Present {
@@ -859,8 +863,8 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 			}
 			sendRestoreDurableEntity(c, worldID, snapshot.Revision, durable)
 		case value.Kind == "player.state":
-			var playerState persistedPlayerState
-			if json.Unmarshal(value.Payload, &playerState) != nil {
+			playerState, err := decodePersistedPlayerState(value.Payload)
+			if err != nil {
 				continue
 			}
 			sendRestorePlayerState(c, worldID, snapshot.Revision, playerState)
