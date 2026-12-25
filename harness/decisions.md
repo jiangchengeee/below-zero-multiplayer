@@ -212,3 +212,13 @@ ANIM 节流也 0.033s。
 背景：持久 World 的 base save 不包含后续 Delta；新协调者在容器/能量 prefab 重建尚未完成时捕获全量快照，会以旧状态覆盖权威 journal（P-93）。
 决定：把 snapshot 发布许可从“连接可发消息”收紧为“持久恢复完成 + pending 重建为空 + 稳定 3 秒”。等待期间的 publish 请求不丢弃，由 Core Tick 在许可恢复后发送。空间验收同时保留协议级显式 `ENTITY_LOADED` 隔离测试，真实 Unity 则记录实际 active fanout，不把全 active 误当成裁剪失败。
 后果：reopen、handoff 和新成员进入不会再用半恢复 baseline 覆盖服务器状态；真实 Unity 测试更慢，但能区分适配器恢复、容量限制、延迟时间和测试机原生崩溃。
+
+**D-45 玩家私人状态允许向后兼容的可选记录；creature 行为结果由协调者独占**
+背景：旧客户端只有 INV/EQUIP/QUICK/VITALS；P2 需要恢复氧气和床/复活点，同时不能破坏旧 payload。Creature 若允许多人写 pose，四个本地 AI 会互相覆盖。
+决定：player_state schema v1 保持 header，新增 `OXYGEN`、`RESPAWN` 作为可选严格记录；新客户端发送，旧端可忽略未知可选记录。Creature pose/velocity 只由协调者 capture 和提交，服务端拒绝普通成员写行为字段，跟随端只 apply。完整载具模块、基地模块和特殊 prefab 必须逐域建模，不能把该机制泛化成任意组件字段。
+后果：同 identity 重连后恢复氧气和 respawn UID；creature 行为保持单一权威并继续走 2 秒 dirty batch。真实测试区分测试动作与富氧环境自然回氧 drift。
+
+**D-46 P2 只持久化经过真实样本确认的字段，未知模块状态不制造默认值**
+背景：游戏内部组件会跨版本/存档变化，反射读到字段名不等于其语义可安全写回。真实成熟存档没有暴露明确的 BaseHatch/BaseDoor/BaseWindow 布尔样本。
+决定：`basemodule` 使用稳定 base key + 类型 + 组件路径；仅当明确读到 open/sealed 布尔字段才产生记录，恢复优先 `SetOpen/SetSealed`，读不到就不发送，不能默认成关闭。Vehicle 增加不可变 class 和真实 maxpower；Creature pose/velocity 由协调者独占。每个新领域必须同时有 Go schema、Unity capture/apply、真实样本和重启数据。
+后果：反射适配不会悄悄覆盖未知组件状态；P2 可以按领域逐步扩展，但动态 SeaTruck 拓扑、高级基地机器和完整 AI mind 必须经过产品范围确认后再做。

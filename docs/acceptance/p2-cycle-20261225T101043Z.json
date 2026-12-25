@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "cycles": 100,
+  "restarts": 10,
+  "duration_seconds": 8.488,
+  "world_id": "world_6eb4d423e9107924",
+  "expected_container": "box-a",
+  "actual_container": "box-a",
+  "revision": 100,
+  "checkpoint_revision": 100,
+  "bytes": {
+    "manifest": 697,
+    "journal": 445,
+    "checkpoint": 4978
+  },
+  "errors": [],
+  "recorded_at": "2026-12-25T10:10:43.933711+00:00"
+}

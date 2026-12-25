@@ -168,3 +168,6 @@ host/guest/member2/member3 全部 ready 前不得进入 settle/action/report；�
 
 **R-46 持久 World 恢复后不得立即发布全量 baseline。**
 协调者只有在本进程 `worldRestoreReady`、容器 pending 重建清空、稳定至少 3 秒后才能发 `CONT_SYNC/ENERGY_SYNC`；恢复 Delta 未稳定前捕获的是 base-save 旧状态，会覆盖服务器 materialized authority（P-93）。
+
+**R-47 creature 行为结果只能由协调者写入。**
+`x/y/z/qx..qw/vx..vz` 是协调者 AI 计算后的权威结果；普通成员即使持有 lease 也不能写这些字段。跟随端只 apply，不能用本地 AI 覆盖（D-45）。

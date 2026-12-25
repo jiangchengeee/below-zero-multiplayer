@@ -579,3 +579,12 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 测试搬运在 `RunApplying` 内只迁移对象并显式排队 source TAKE / destination MOVE；远端 reconcile 先把对象摘除为 orphan，若目标 desired 接手则复用，否则延迟销毁；已重建/同步对象按实例和短 desired 窗口抑制 computed echo。
 - **依据**: `UnityContainerWorld.MoveNearestAvailableItem/DetachWithoutDestroy/InstallInItemsContainer`；`ContainerReplication.MoveNearestAvailableItemForTest`。
 - **验证**: 四 Unity checkpoint 四个目标容器均正确；协议级空间测试四端 `own=1/foreign=0`；reopen 四区全通过。
+
+**P-95 直接反射写 `oxygenAvailable` 返回值仍不可靠，氧气恢复必须走游戏 `AddOxygen` 语义** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 私人状态 / OxygenManager
+- **症状**: 测试动作试图把氧气设为 `90/225` 时，首个实现只反射写字段并返回失败；真实氧气管理还维护 cache/事件，不只是裸字段。
+- **修法**: `SetOxygen` 优先调用 `OxygenManager.AddOxygen(delta)` 并用 `GetOxygenAvailable` 校验；字段写入仅作兜底，恢复也复用同一路径。
+- **依据**: `UnityPlayerStateWorld.SetOxygen/ApplyVitals`。
+- **验证**: 真实动作返回 `90/225`，guest/reopen 的 OXYGEN/RESPAWN payload 完全一致；角色在富氧环境自然回满的 drift 单独记录。

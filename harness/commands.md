@@ -77,6 +77,14 @@ python3 server/world_spatial_e2e.py
 ```
 脚本传送到四组成熟存档容器区，逐项验证 checkpoint、跨区恢复、Go 重启和 reopen 四区；结果写 `docs/acceptance/p1-spatial-*.json`。
 
+P2 私人状态与长期恢复：
+```bash
+python3 tools/run_container_e2e.py \
+  --scenario persistent-playerstate --timeout 900 --settle 3 --after-action 5
+python3 server/world_cycle_e2e.py --cycles 100
+```
+前者验证氧气/床位可选记录和真实 Unity 恢复；后者每 10 轮真实重启 Go，记录 revision、checkpoint、文件大小和错误。
+
 P1 多 World 协议机器人与网络故障（至少 8 连接；正式长跑建议 180 秒）：
 ```bash
 python3 tools/run_p1_bot_stress.py \

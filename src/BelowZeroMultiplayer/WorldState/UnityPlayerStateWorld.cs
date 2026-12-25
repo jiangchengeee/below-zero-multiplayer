@@ -26,6 +26,13 @@ namespace BelowZeroMultiplayer.WorldState
         public float Water;
         public float Heat = 50f;
         public float MaxHeat = 100f;
+        public float OxygenAvailable;
+        public float OxygenCapacity;
+        public bool RespawnPresent;
+        public float RespawnX;
+        public float RespawnY;
+        public float RespawnZ;
+        public string RespawnInteriorUid = "";
     }
 
     /// <summary>
@@ -140,6 +147,12 @@ namespace BelowZeroMultiplayer.WorldState
                     snapshot.Heat = heat.currentBodyHeatValue;
                     snapshot.MaxHeat = Math.Max(1f, heat.maxBodyHeatValue);
                 }
+                if (player.oxygenMgr != null)
+                {
+                    snapshot.OxygenAvailable = player.oxygenMgr.GetOxygenAvailable();
+                    snapshot.OxygenCapacity = player.oxygenMgr.GetOxygenCapacity();
+                }
+                CaptureRespawn(player, snapshot);
             }
             return snapshot;
         }
@@ -170,6 +183,19 @@ namespace BelowZeroMultiplayer.WorldState
                 _applying--;
             }
             return true;
+        }
+
+        internal string SetOxygenFractionForTest(float fraction)
+        {
+            Player player = Player.main;
+            if (player == null || player.oxygenMgr == null) return "";
+            float capacity = player.oxygenMgr.GetOxygenCapacity();
+            if (capacity <= 0f) return "";
+            float target = Mathf.Clamp01(fraction) * capacity;
+            if (!SetOxygen(player.oxygenMgr, target)) return "";
+            return player.oxygenMgr.GetOxygenAvailable().ToString(
+                "R", CultureInfo.InvariantCulture)
+                + "/" + capacity.ToString("R", CultureInfo.InvariantCulture);
         }
 
         private void ReconcileInventory(
@@ -336,6 +362,182 @@ namespace BelowZeroMultiplayer.WorldState
                 heat.currentColdMeterValue = Mathf.Clamp(
                     max - snapshot.Heat, 0f, max);
             }
+            if (player.oxygenMgr != null && snapshot.OxygenCapacity > 0f)
+            {
+                float available = Mathf.Clamp(
+                    snapshot.OxygenAvailable, 0f, snapshot.OxygenCapacity);
+                SetOxygen(player.oxygenMgr, available);
+            }
+            if (snapshot.RespawnPresent)
+                ApplyRespawn(player, snapshot);
+        }
+
+        private static void CaptureRespawn(
+            Player player, PlayerStateSnapshot snapshot)
+        {
+            try
+            {
+                System.Reflection.MethodInfo method = typeof(Player).GetMethod(
+                    "GetRespawnInterior",
+                    System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.NonPublic);
+                object interior = method != null ? method.Invoke(player, null) : null;
+                if (interior == null
+                    || interior is UnityEngine.Object obj && obj == null) return;
+                Vector3 position = player.GetRespawnPosition();
+                if (!IsFinite(position)) return;
+                snapshot.RespawnPresent = true;
+                snapshot.RespawnX = position.x;
+                snapshot.RespawnY = position.y;
+                snapshot.RespawnZ = position.z;
+                Component component = interior as Component;
+                if (component != null)
+                {
+                    UniqueIdentifier ui = component.GetComponent<UniqueIdentifier>();
+                    if (ui == null)
+                        ui = component.GetComponentInParent<UniqueIdentifier>();
+                    if (ui != null && !string.IsNullOrEmpty(ui.Id))
+                        snapshot.RespawnInteriorUid = ui.Id;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM-PLAYER 捕获复活点失败: " + e.Message);
+            }
+        }
+
+        private static void ApplyRespawn(
+            Player player, PlayerStateSnapshot snapshot)
+        {
+            if (string.IsNullOrEmpty(snapshot.RespawnInteriorUid)) return;
+            MonoBehaviour[] behaviours =
+                Resources.FindObjectsOfTypeAll<MonoBehaviour>();
+            object interior = null;
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                MonoBehaviour behaviour = behaviours[i];
+                if (behaviour == null || !(behaviour is IInteriorSpace)) continue;
+                UniqueIdentifier ui = behaviour.GetComponent<UniqueIdentifier>();
+                if (ui == null)
+                    ui = behaviour.GetComponentInParent<UniqueIdentifier>();
+                if (ui != null && ui.Id == snapshot.RespawnInteriorUid)
+                {
+                    interior = behaviour;
+                    break;
+                }
+            }
+            if (interior == null) return;
+            SetObjectField(player, interior,
+                "respawnInterior", "currentRespawnInterior");
+            SetStringField(player, snapshot.RespawnInteriorUid,
+                "respawnInteriorUID", "currentRespawnInteriorUID");
+        }
+
+        private static bool SetNumericField(
+            object target, float value, params string[] names)
+        {
+            if (target == null) return false;
+            Type type = target.GetType();
+            while (type != null)
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    System.Reflection.FieldInfo field = type.GetField(
+                        names[i],
+                        System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.DeclaredOnly);
+                    if (field == null) continue;
+                    try
+                    {
+                        field.SetValue(target, value);
+                        return true;
+                    }
+                    catch { }
+                }
+                type = type.BaseType;
+            }
+            return false;
+        }
+
+        private static bool SetOxygen(OxygenManager manager, float target)
+        {
+            if (manager == null) return false;
+            float current = manager.GetOxygenAvailable();
+            if (Mathf.Abs(current - target) > 0.01f)
+            {
+                System.Reflection.MethodInfo add = typeof(OxygenManager).GetMethod(
+                    "AddOxygen",
+                    System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic);
+                if (add != null)
+                {
+                    try
+                    {
+                        System.Reflection.ParameterInfo[] parameters =
+                            add.GetParameters();
+                        if (parameters.Length == 1)
+                        {
+                            add.Invoke(manager, new object[] { target - current });
+                        }
+                    }
+                    catch { }
+                }
+            }
+            if (Mathf.Abs(manager.GetOxygenAvailable() - target) <= 0.25f)
+                return true;
+            return SetNumericField(manager, target,
+                "oxygenAvailable", "currentOxygen");
+        }
+
+        private static bool SetObjectField(
+            object target, object value, params string[] names)
+        {
+            return SetField(target, value, names);
+        }
+
+        private static bool SetStringField(
+            object target, string value, params string[] names)
+        {
+            return SetField(target, value, names);
+        }
+
+        private static bool SetField(
+            object target, object value, params string[] names)
+        {
+            if (target == null) return false;
+            Type type = target.GetType();
+            while (type != null)
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    System.Reflection.FieldInfo field = type.GetField(
+                        names[i],
+                        System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.DeclaredOnly);
+                    if (field == null || !field.FieldType.IsInstanceOfType(value))
+                        continue;
+                    try
+                    {
+                        field.SetValue(target, value);
+                        return true;
+                    }
+                    catch { }
+                }
+                type = type.BaseType;
+            }
+            return false;
+        }
+
+        private static bool IsFinite(Vector3 value)
+        {
+            return !float.IsNaN(value.x) && !float.IsInfinity(value.x)
+                && !float.IsNaN(value.y) && !float.IsInfinity(value.y)
+                && !float.IsNaN(value.z) && !float.IsInfinity(value.z);
         }
 
         private void Discard(Pickupable pickupable)

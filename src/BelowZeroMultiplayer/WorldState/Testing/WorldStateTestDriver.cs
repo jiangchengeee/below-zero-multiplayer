@@ -688,6 +688,18 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "oxygen")
+            {
+                _actionResult = _plugin.SetOxygenForTest(0.4f);
+                if (string.IsNullOrEmpty(_actionResult))
+                {
+                    Fail("无法写入测试氧气值");
+                    return;
+                }
+                Plugin.Log.LogInfo("BZM-E2E 已调整氧气: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
             if (_action == "runtime")
             {
                 string time = _runtime.DebugAdvanceTime(30);
@@ -721,7 +733,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-handoff"
                     || _scenario == "persistent-conflict"
                     || _scenario == "persistent-p1"
-                    || _scenario == "persistent-spatial";
+                    || _scenario == "persistent-spatial"
+                    || _scenario == "persistent-playerstate";
             }
         }
 

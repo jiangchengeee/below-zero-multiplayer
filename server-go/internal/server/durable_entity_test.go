@@ -118,6 +118,82 @@ func TestDurableCreatureDeathAndWorldItemIdentityAreMonotonic(t *testing.T) {
 	assertSessionMessage(t, f.host, "WORLD_ERROR entity state_write_failed")
 }
 
+func TestCreatureBehaviorFieldsRequireCoordinatorAuthority(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+
+	f.acquireLease(t, f.member, "member-creature", "creature:fish-behavior")
+	f.server.handleEntityFields(f.member, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"creature", "fish-behavior",
+			"x", "1", "y", "2", "z", "3",
+			"qx", "0", "qy", "0", "qz", "0", "qw", "1",
+			"vx", "0.5", "vy", "0", "vz", "0",
+		},
+	})
+	assertSessionMessage(t, f.member,
+		"WORLD_ERROR entity host_authority_required")
+	f.server.handleLeaseRelease(f.member, proto.Message{Args: []string{
+		"creature:fish-behavior",
+	}})
+
+	f.acquireLease(t, f.host, "host-creature", "creature:fish-behavior")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"creature", "fish-behavior",
+			"x", "1", "y", "2", "z", "3",
+			"qx", "0", "qy", "0", "qz", "0", "qw", "1",
+			"vx", "0.5", "vy", "0", "vz", "0",
+		},
+	})
+	assertSessionMessage(t, f.host, "")
+}
+
+func TestVehicleClassIsImmutableAndMaxPowerPersists(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.acquireLease(t, f.host, "truck-1", "vehicle:truck-1")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"vehicle", "truck-1", "class", "seatruck",
+			"power", "0.5", "maxpower", "100",
+		},
+	})
+	assertSessionMessage(t, f.host, "")
+	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"vehicle:truck-1"}})
+
+	f.acquireLease(t, f.member, "truck-2", "vehicle:truck-1")
+	f.server.handleEntityFields(f.member, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"vehicle", "truck-1", "class", "exosuit"},
+	})
+	assertSessionMessage(t, f.member,
+		"WORLD_ERROR entity state_write_failed")
+}
+
+func TestBaseModuleBooleanStatePersists(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.acquireLease(t, f.host, "module-1", "basemodule:hatch:base/path")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"basemodule", "hatch:base/path", "open", "1", "sealed", "0",
+		},
+	})
+	assertSessionMessage(t, f.host, "")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"basemodule", "hatch:base/path", "open", "2"},
+	})
+	assertSessionMessage(t, f.host, "WORLD_ERROR entity invalid_entity_fields")
+}
+
 func TestDurableBaselineNeverOverwritesAuthorityOrResurrectsTombstone(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)

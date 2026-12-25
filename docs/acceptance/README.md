@@ -238,6 +238,75 @@ P1 完成部署：
 - 公网真实 Unity 双客户端 KCP 存档快照通过；
 - 本机插件 DLL：`9255399ca767f5c9f296dea2ddd2ae09e3aee45b02b47b5822e3c0ea74b619b5`。
 
+## P2 状态覆盖迭代
+
+### 玩家氧气/复活点与基地 runtime
+
+真实双 Unity + Go 重启记录：
+
+- [p2-player-base-20261225T175924Z.json](p2-player-base-20261225T175924Z.json)
+- [p2-playerstate-20261225T180538Z.json](p2-playerstate-20261225T180538Z.json)
+
+严格检查：
+
+- guest 与 reopen 的完整 `player_state` payload 完全相同；
+- `OXYGEN 225/225`、`RESPAWN -177.453659/-5.846783/-488.9987`、
+  bed/interior UID `4b21582c-ecfc-49f7-bd94-cacf07e78edb` 逐字段一致；
+- 测试动作确实把 oxygen 写到 `90/225`；重新加载时角色已回到有氧环境并自然
+  回满，因此最终 225 是环境恢复值，不把自然回氧误报成丢状态；
+- 两个 base runtime 的真实 durable 字段均包含 hull/leaking：
+  `9/0` 与 `6.31477356/0`；
+- host 捕获 41 个 creature，41/41 均包含 x/y/z、四元数和 vx/vy/vz；跟随端
+  capture 不写行为字段，服务端拒绝非 host 的行为 mutation。
+
+### 100 次会话与进程重启
+
+记录：[p2-cycle-20261225T100350Z.json](p2-cycle-20261225T100350Z.json)
+
+```text
+cycles=100, restarts=10, duration=6.67s
+revision=100, checkpoint=100
+final item=box-a, expected=box-a, errors=0
+manifest=697 B, journal=445 B, checkpoint=4978 B
+```
+
+每轮真实打开、lease、搬运、关闭与 checkpoint；每 10 轮真实停止并重建 Go
+进程。该数据验证 journal 分段切换和重复恢复，不使用内存 mock。
+
+### 15 分钟高负载 soak
+
+记录：[p1-bot-passed-20261225T102432Z.json](p1-bot-passed-20261225T102432Z.json)
+
+| 指标 | 真实值 |
+|---|---:|
+| 结果 | 通过，0 error / 0 write failure / 0 panic |
+| 时长 / 采样 | 906.97 s / 1,748 samples / 905.298 s |
+| 在线连接 | 16（4 World × 4） |
+| mutation 确认 | 29,647 / 30,027 attempted |
+| 同 identity restore | 379 |
+| RSS 平均 / 峰值 | 17.30 / 21.17 MiB |
+| CPU 平均 / 峰值 | 3.06% / 14.2% |
+| revision 合计峰值 | 30,955 |
+| checkpoint 合计峰值 | 30,832 |
+| world-root 峰值 | 1,884,359 B |
+| journal / checkpoint 峰值 | 442,556 / 1,657,722 B |
+| 转发 / 丢 / 重 / 乱序 / 延迟 / 断线 | 571,518 / 764 / 20,356 / 2,721 / 288,219 / 380 |
+
+最终四个 World revision 7674/7704/7727/7852；每个 World 8 个容器逐项一致且
+16 个物品各只有一个副本。低于 180 秒短跑的峰值来自 checkpoint 分段清理后
+稳定态，CPU/RSS 没有随 revision 数线性增长。
+
+### 域覆盖真实样本
+
+记录：[p2-domain-coverage-20261225T180912Z.json](p2-domain-coverage-20261225T180912Z.json)
+
+- 7/7 载具记录包含 `class`，样本为 `seatruck`、`power=.994949937`、
+  `maxpower=400`、`docked=0`、`health=.981643558`；
+- 2/2 base runtime 包含 power/maxpower/health/hull/leaking；
+- 37 个当前激活 creature 全部包含 pose + velocity；
+- 该成熟存档没有暴露带明确布尔状态的 BaseHatch/BaseDoor/BaseWindow 样本，
+  适配器跳过空状态，不制造 `open=0` 假记录；后续用具体模块存档补实机验收。
+
 开发过程保留 18 份 `p1-spatial-failed-*.json` 迭代记录，暴露并修复了：
 
 - 多个 Unity 同时加载时 Mono 原生崩溃 → guest、member2、member3 串行 ready；

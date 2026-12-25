@@ -33,13 +33,20 @@ var durableFields = map[string]map[string]string{
 		"power": "float", "maxpower": "nonnegative",
 		"health": "fraction", "hull": "signed", "leaking": "bool",
 	},
+	"basemodule": {
+		"open": "bool", "sealed": "bool",
+	},
 	"fire": {
 		"health": "fraction", "active": "bool",
 	},
 	"creature": {
 		"health": "fraction", "maxhealth": "positive", "dead": "bool",
+		"x": "coord", "y": "coord", "z": "coord",
+		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
+		"vx": "signed", "vy": "signed", "vz": "signed",
 	},
 	"vehicle": {
+		"class":  "vehiclekind",
 		"health": "fraction", "power": "fraction", "maxpower": "nonnegative",
 		"docked": "bool", "x": "coord", "y": "coord", "z": "coord",
 		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
@@ -74,6 +81,8 @@ func validDurableField(kind, field, value string) bool {
 		return value == "0" || value == "1"
 	case "itemkind":
 		return value == "drop" || value == "resource"
+	case "vehiclekind":
+		return value == "seatruck" || value == "exosuit" || value == "hoverbike"
 	case "tech":
 		number, err := strconv.Atoi(value)
 		return err == nil && number >= 0
@@ -153,6 +162,12 @@ func mergeDurableEntity(
 		if oldKind, ok := current.Fields["kind"]; ok &&
 			incoming["kind"] != "" && incoming["kind"] != oldKind {
 			return persistedDurableEntity{}, nil, errors.New("world item kind is immutable")
+		}
+	}
+	if current.Present && kind == "vehicle" {
+		if oldClass, ok := current.Fields["class"]; ok &&
+			incoming["class"] != "" && incoming["class"] != oldClass {
+			return persistedDurableEntity{}, nil, errors.New("vehicle class is immutable")
 		}
 	}
 
@@ -454,6 +469,13 @@ func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
 		}
 		fields[field] = value
 	}
+	if kind == "creature" && c.Room != nil && !c.Room.IsHost(c.PlayerID) &&
+		containsBehaviorField(fields) {
+		worldError := proto.Build(proto.TypeWorldError,
+			"entity", "host_authority_required")
+		c.SendMessage(worldError)
+		return
+	}
 	changed, err := s.worldPersistence.applyDurableEntity(
 		c.Room.ID, actor, kind, uid, fields, false,
 	)
@@ -474,6 +496,17 @@ func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
 	}
 	message := proto.Build(proto.TypeEntityFields, args...)
 	s.broadcastDurableEntity(c.Room, kind, uid, message, c.PlayerID)
+}
+
+func containsBehaviorField(fields map[string]string) bool {
+	for _, key := range []string{
+		"x", "y", "z", "qx", "qy", "qz", "qw", "vx", "vy", "vz",
+	} {
+		if _, ok := fields[key]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleEntityRemove(c *hub.Client, msg proto.Message) {
@@ -523,6 +556,7 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 		return
 	}
 	samples := make([]persistedDurableEntity, 0, len(lines)-1)
+	hostAuthor := c.Room.IsHost(c.PlayerID)
 	for _, line := range lines[1:] {
 		if line == "" {
 			continue
@@ -536,6 +570,10 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 		fields := make(map[string]string, (len(parts)-2)/2)
 		for index := 2; index+1 < len(parts); index += 2 {
 			field, value := parts[index], parts[index+1]
+			if parts[0] == "creature" && !hostAuthor &&
+				containsBehaviorField(map[string]string{field: value}) {
+				continue
+			}
 			if _, duplicate := fields[field]; duplicate ||
 				!validDurableField(parts[0], field, value) {
 				s.worldError(c, "entity", "invalid_entity_baseline")

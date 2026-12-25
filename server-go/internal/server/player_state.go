@@ -73,11 +73,43 @@ func validatePlayerState(raw []byte) error {
 					return errors.New("invalid vitals value")
 				}
 			}
+		case "OXYGEN":
+			if len(parts) != 3 {
+				return errors.New("invalid oxygen state")
+			}
+			available, errAvailable := strconv.ParseFloat(parts[1], 64)
+			capacity, errCapacity := strconv.ParseFloat(parts[2], 64)
+			if errAvailable != nil || errCapacity != nil ||
+				!validPlayerFloat(available) || !validPlayerFloat(capacity) ||
+				available < 0 || capacity < 0 || available > capacity+0.05 {
+				return errors.New("invalid oxygen values")
+			}
+		case "RESPAWN":
+			if len(parts) != 6 {
+				return errors.New("invalid respawn state")
+			}
+			for index := 1; index <= 3; index++ {
+				value, err := strconv.ParseFloat(parts[index], 64)
+				if err != nil || !validPlayerFloat(value) ||
+					math.Abs(value) > 10_000_000 {
+					return errors.New("invalid respawn coordinate")
+				}
+			}
+			if parts[4] != "0" && parts[4] != "1" ||
+				len(parts[5]) > 128 ||
+				strings.ContainsAny(parts[5], "\r\n\x00") {
+				return errors.New("invalid respawn interior")
+			}
 		default:
 			return errors.New("unknown player state record")
 		}
 	}
 	return nil
+}
+
+func validPlayerFloat(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0) &&
+		math.Abs(value) <= 10_000_000
 }
 
 func validPlayerItem(uid, techRaw string) bool {

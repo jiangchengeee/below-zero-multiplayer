@@ -131,6 +131,12 @@ namespace BelowZeroMultiplayer
                 _ui.RequestWorldResync();
         }
 
+        internal string SetOxygenForTest(float fraction)
+        {
+            return _playerStateReplication != null
+                ? _playerStateReplication.DebugSetOxygen(fraction) : "";
+        }
+
         internal static void OnWorldCoordinatorChanged(string worldId, int coordinatorPid)
         {
             Plugin plugin = _instance;
@@ -360,6 +366,28 @@ namespace BelowZeroMultiplayer
                 if (float.TryParse(raw, NumberStyles.Float,
                     CultureInfo.InvariantCulture, out fraction))
                     ApplyVehiclePower(ui, Mathf.Clamp01(fraction));
+            }
+            if (fields.TryGetValue("docked", out raw))
+            {
+                Dockable dockable = ui.GetComponent<Dockable>();
+                if (dockable == null) dockable = ui.GetComponentInParent<Dockable>();
+                if (dockable != null && !_localPilotedUids.Contains(uid))
+                {
+                    try
+                    {
+                        System.Reflection.MethodInfo setter = typeof(Dockable).GetMethod(
+                            "SetDocked",
+                            System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.Public
+                            | System.Reflection.BindingFlags.NonPublic);
+                        if (setter != null)
+                            setter.Invoke(dockable, new object[] { raw == "1" });
+                    }
+                    catch (Exception e)
+                    {
+                        Log.LogWarning("BZM-VEH 写回 docking 失败 " + uid + ": " + e.Message);
+                    }
+                }
             }
             EntTrack activeTrack;
             bool remoteDriving = _entTracks.TryGetValue(uid, out activeTrack)

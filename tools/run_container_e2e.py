@@ -39,7 +39,7 @@ def parse_args() -> argparse.Namespace:
         choices=[
             "snapshot", "move", "battery", "runtime",
             "persistent-world", "persistent-newgame", "persistent-handoff",
-            "persistent-conflict",
+            "persistent-conflict", "persistent-playerstate",
         ],
         default="snapshot",
     )
@@ -163,6 +163,9 @@ def launch_game(
     elif args.scenario == "persistent-conflict":
         action = "leasehold" if role == "host" else "move" if role == "guest" else "none"
         action_actor = role
+    elif args.scenario == "persistent-playerstate":
+        action = "oxygen" if role == "guest" else "none"
+        action_actor = "guest"
     else:
         action = (
             "move" if args.scenario in {"persistent-world", "persistent-handoff"}
@@ -431,7 +434,7 @@ def main() -> int:
     args = parse_args()
     persistent = args.scenario in {
         "persistent-world", "persistent-newgame", "persistent-handoff",
-        "persistent-conflict",
+        "persistent-conflict", "persistent-playerstate",
     }
     game_dir = Path(args.game_dir).expanduser()
     if plugin_processes_running() and not args.allow_running:

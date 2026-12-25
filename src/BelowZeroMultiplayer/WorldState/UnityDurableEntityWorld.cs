@@ -19,6 +19,7 @@ namespace BelowZeroMultiplayer.WorldState
         {
             List<DurableEntityObservation> result = new List<DurableEntityObservation>();
             CaptureBaseRuntime(result);
+            CaptureBaseModules(result);
             CaptureFires(result);
             CaptureCreatures(result);
             CaptureVehicles(result);
@@ -41,6 +42,7 @@ namespace BelowZeroMultiplayer.WorldState
                 switch (kind)
                 {
                     case "baseruntime": return ApplyBaseRuntime(uid, fields, present);
+                    case "basemodule": return ApplyBaseModule(uid, fields, present);
                     case "fire": return ApplyFire(uid, fields, present);
                     case "creature": return ApplyCreature(uid, fields, present);
                     case "vehicle":
@@ -102,7 +104,157 @@ namespace BelowZeroMultiplayer.WorldState
             }
         }
 
-        private static void CaptureCreatures(List<DurableEntityObservation> result)
+        private static void CaptureBaseModules(List<DurableEntityObservation> result)
+        {
+            Component[] components = Resources.FindObjectsOfTypeAll<Component>();
+            for (int i = 0; i < components.Length; i++)
+            {
+                Component component = components[i];
+                if (component == null) continue;
+                string type = component.GetType().Name;
+                if (type == "BaseHatch") AddBaseModule(result, component, "hatch");
+                else if (type == "BaseDoor") AddBaseModule(result, component, "door");
+                else if (type == "BaseWindow") AddBaseModule(result, component, "window");
+            }
+        }
+
+        private static void AddBaseModule(
+            List<DurableEntityObservation> result, Component component, string type)
+        {
+            if (component == null || !component.gameObject.scene.IsValid()
+                || !component.gameObject.activeInHierarchy) return;
+            string uid = BaseModuleKey(component, type);
+            if (string.IsNullOrEmpty(uid)) return;
+            DurableEntityObservation entity = New(
+                "basemodule", uid, component.transform.position);
+            bool value;
+            if (TryReadBool(component, out value, "isOpen", "open", "opened"))
+                entity.Fields["open"] = value ? "1" : "0";
+            if (TryReadBool(component, out value, "isSealed", "sealed"))
+                entity.Fields["sealed"] = value ? "1" : "0";
+            if (entity.Fields.Count > 0) result.Add(entity);
+        }
+
+        private static bool ApplyBaseModule(
+            string uid, IDictionary<string, string> fields, bool present)
+        {
+            if (!present || fields == null) return true;
+            Component module = FindBaseModule(uid);
+            if (module == null) return false;
+            string raw;
+            if (fields.TryGetValue("open", out raw))
+                SetModuleBool(module, raw == "1", "SetOpen",
+                    "isOpen", "open", "opened");
+            if (fields.TryGetValue("sealed", out raw))
+                SetModuleBool(module, raw == "1", "SetSealed",
+                    "isSealed", "sealed");
+            return true;
+        }
+
+        private static string BaseModuleKey(Component component, string type)
+        {
+            Base root = component.GetComponentInParent<Base>();
+            if (root == null) return "";
+            string baseKey = UnityBaseWorld.BaseKey(root);
+            if (string.IsNullOrEmpty(baseKey)) return "";
+            System.Text.StringBuilder path = new System.Text.StringBuilder();
+            Transform current = component.transform;
+            Transform rootTransform = root.transform;
+            while (current != null && current != rootTransform)
+            {
+                if (path.Length > 0) path.Insert(0, '.');
+                path.Insert(0, current.GetSiblingIndex().ToString(
+                    CultureInfo.InvariantCulture));
+                current = current.parent;
+            }
+            return "basemodule:" + type + ":" + baseKey + ":" + path;
+        }
+
+        private static Component FindBaseModule(string uid)
+        {
+            Component[] modules = Resources.FindObjectsOfTypeAll<Component>();
+            for (int i = 0; i < modules.Length; i++)
+            {
+                Component module = modules[i];
+                string moduleType = module.GetType().Name;
+                string type = moduleType == "BaseHatch" ? "hatch"
+                    : moduleType == "BaseDoor" ? "door"
+                    : moduleType == "BaseWindow" ? "window" : "";
+                if (type.Length == 0) continue;
+                if (BaseModuleKey(module, type) == uid) return module;
+            }
+            return null;
+        }
+
+        private static bool TryReadBool(
+            object target, out bool value, params string[] names)
+        {
+            Type type = target.GetType();
+            while (type != null)
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    System.Reflection.FieldInfo field = type.GetField(names[i],
+                        System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.DeclaredOnly);
+                    if (field != null && field.FieldType == typeof(bool))
+                    {
+                        value = (bool)field.GetValue(target);
+                        return true;
+                    }
+                    System.Reflection.PropertyInfo property = type.GetProperty(names[i],
+                        System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.DeclaredOnly);
+                    if (property != null && property.CanRead
+                        && property.PropertyType == typeof(bool)
+                        && property.GetIndexParameters().Length == 0)
+                    {
+                        value = (bool)property.GetValue(target, null);
+                        return true;
+                    }
+                }
+                type = type.BaseType;
+            }
+            value = false;
+            return false;
+        }
+
+        private static void SetModuleBool(
+            Component module, bool value, string methodName, params string[] names)
+        {
+            System.Reflection.MethodInfo method = module.GetType().GetMethod(
+                methodName,
+                System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.Public
+                | System.Reflection.BindingFlags.NonPublic);
+            if (method != null)
+            {
+                try { method.Invoke(module, new object[] { value }); return; }
+                catch { }
+            }
+            Type type = module.GetType();
+            while (type != null)
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    System.Reflection.FieldInfo field = type.GetField(names[i],
+                        System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.DeclaredOnly);
+                    if (field == null || field.FieldType != typeof(bool)) continue;
+                    try { field.SetValue(module, value); return; }
+                    catch { }
+                }
+                type = type.BaseType;
+            }
+        }
+
+        private void CaptureCreatures(List<DurableEntityObservation> result)
         {
             Creature[] creatures = Resources.FindObjectsOfTypeAll<Creature>();
             for (int i = 0; i < creatures.Length; i++)
@@ -120,6 +272,24 @@ namespace BelowZeroMultiplayer.WorldState
                     ? Mathf.Clamp01(live.health / live.maxHealth) : 0f);
                 entity.Fields["maxhealth"] = F(Math.Max(1f, live.maxHealth));
                 entity.Fields["dead"] = live.IsAlive() ? "0" : "1";
+                if (live.IsAlive() && _plugin.IsPersistentWorldSession
+                    && _plugin.CanAuthorWorldState)
+                {
+                    Vector3 position = creature.transform.position;
+                    Quaternion rotation = creature.transform.rotation;
+                    entity.Fields["x"] = F(position.x);
+                    entity.Fields["y"] = F(position.y);
+                    entity.Fields["z"] = F(position.z);
+                    entity.Fields["qx"] = F(rotation.x);
+                    entity.Fields["qy"] = F(rotation.y);
+                    entity.Fields["qz"] = F(rotation.z);
+                    entity.Fields["qw"] = F(rotation.w);
+                    Rigidbody body = creature.GetComponent<Rigidbody>();
+                    Vector3 velocity = body != null ? body.velocity : Vector3.zero;
+                    entity.Fields["vx"] = F(velocity.x);
+                    entity.Fields["vy"] = F(velocity.y);
+                    entity.Fields["vz"] = F(velocity.z);
+                }
                 result.Add(entity);
             }
         }
@@ -153,6 +323,19 @@ namespace BelowZeroMultiplayer.WorldState
                 if (dock == null) dock = ui.GetComponentInParent<Dockable>();
                 entity.Fields["health"] = F(health);
                 entity.Fields["power"] = F(power);
+                SeaTruckSegment truck = ui.GetComponent<SeaTruckSegment>();
+                Exosuit exo = ui.GetComponent<Exosuit>();
+                Hoverbike bike = ui.GetComponent<Hoverbike>();
+                if (truck != null)
+                {
+                    entity.Fields["class"] = "seatruck";
+                    PowerRelay relay = truck.motor != null && truck.motor.relay != null
+                        ? truck.motor.relay : truck.relay;
+                    if (relay != null && relay.GetMaxPower() > 0f)
+                        entity.Fields["maxpower"] = F(relay.GetMaxPower());
+                }
+                else if (exo != null) entity.Fields["class"] = "exosuit";
+                else if (bike != null) entity.Fields["class"] = "hoverbike";
                 entity.Fields["docked"] = dock != null && dock.isDocked ? "1" : "0";
                 if (!_plugin.IsVehicleBeingDrivenForDurable(pair.Key))
                 {
@@ -243,6 +426,43 @@ namespace BelowZeroMultiplayer.WorldState
                     live.health = target;
                 }
             }
+            float hull;
+            if (fields.TryGetValue("hull", out raw)
+                && float.TryParse(raw, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out hull))
+            {
+                BaseHullStrength strength = b.GetComponent<BaseHullStrength>();
+                if (strength != null)
+                {
+                    System.Reflection.FieldInfo total = typeof(BaseHullStrength).GetField(
+                        "totalStrength",
+                        System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.NonPublic);
+                    if (total != null && total.FieldType == typeof(float))
+                    {
+                        try { total.SetValue(strength, hull); }
+                        catch { }
+                    }
+                }
+            }
+            if (fields.TryGetValue("leaking", out raw))
+            {
+                BaseFloodSim flood = b.GetComponent<BaseFloodSim>();
+                if (flood != null)
+                {
+                    System.Reflection.MethodInfo setter = typeof(BaseFloodSim).GetMethod(
+                        "SetLeaking",
+                        System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.NonPublic);
+                    if (setter != null)
+                    {
+                        try { setter.Invoke(flood, new object[] { raw == "1" }); }
+                        catch { }
+                    }
+                }
+            }
             return true;
         }
 
@@ -295,6 +515,44 @@ namespace BelowZeroMultiplayer.WorldState
                 else if (target > live.health)
                     live.AddHealth(target - live.health);
                 live.health = target;
+            }
+            float x, y, z, qx, qy, qz, qw, vx, vy, vz;
+            if (fields.TryGetValue("x", out raw)
+                && fields.TryGetValue("y", out string rawY)
+                && fields.TryGetValue("z", out string rawZ)
+                && fields.TryGetValue("qx", out string rawQx)
+                && fields.TryGetValue("qy", out string rawQy)
+                && fields.TryGetValue("qz", out string rawQz)
+                && fields.TryGetValue("qw", out string rawQw)
+                && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out x)
+                && float.TryParse(rawY, NumberStyles.Float, CultureInfo.InvariantCulture, out y)
+                && float.TryParse(rawZ, NumberStyles.Float, CultureInfo.InvariantCulture, out z)
+                && float.TryParse(rawQx, NumberStyles.Float, CultureInfo.InvariantCulture, out qx)
+                && float.TryParse(rawQy, NumberStyles.Float, CultureInfo.InvariantCulture, out qy)
+                && float.TryParse(rawQz, NumberStyles.Float, CultureInfo.InvariantCulture, out qz)
+                && float.TryParse(rawQw, NumberStyles.Float, CultureInfo.InvariantCulture, out qw))
+            {
+                Vector3 position = new Vector3(x, y, z);
+                Quaternion rotation = new Quaternion(qx, qy, qz, qw);
+                Rigidbody body = ui.GetComponent<Rigidbody>();
+                if (body == null) body = ui.GetComponentInParent<Rigidbody>();
+                if (body != null)
+                {
+                    body.position = position;
+                    body.rotation = rotation;
+                    if (fields.TryGetValue("vx", out raw)
+                        && fields.TryGetValue("vy", out rawY)
+                        && fields.TryGetValue("vz", out rawZ)
+                        && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out vx)
+                        && float.TryParse(rawY, NumberStyles.Float, CultureInfo.InvariantCulture, out vy)
+                        && float.TryParse(rawZ, NumberStyles.Float, CultureInfo.InvariantCulture, out vz))
+                        body.velocity = new Vector3(vx, vy, vz);
+                }
+                else
+                {
+                    ui.transform.position = position;
+                    ui.transform.rotation = rotation;
+                }
             }
             return true;
         }

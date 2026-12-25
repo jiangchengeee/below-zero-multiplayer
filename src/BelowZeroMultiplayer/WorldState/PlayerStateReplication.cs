@@ -98,6 +98,13 @@ namespace BelowZeroMultiplayer.WorldState
             return Encode(_world.Capture());
         }
 
+        internal string DebugSetOxygen(float fraction)
+        {
+            _lastPayload = "";
+            _timer = 0f;
+            return _world.SetOxygenFractionForTest(fraction);
+        }
+
         private void Send(string payload)
         {
             if (!_plugin.IsPersistentWorldSession || string.IsNullOrEmpty(payload))
@@ -135,6 +142,16 @@ namespace BelowZeroMultiplayer.WorldState
                 .Append('\t').Append(F(snapshot.Water))
                 .Append('\t').Append(F(snapshot.Heat))
                 .Append('\t').Append(F(snapshot.MaxHeat)).Append('\n');
+            text.Append("OXYGEN\t").Append(F(snapshot.OxygenAvailable))
+                .Append('\t').Append(F(snapshot.OxygenCapacity)).Append('\n');
+            if (snapshot.RespawnPresent)
+            {
+                text.Append("RESPAWN\t").Append(F(snapshot.RespawnX))
+                    .Append('\t').Append(F(snapshot.RespawnY))
+                    .Append('\t').Append(F(snapshot.RespawnZ))
+                    .Append("\t1\t").Append(snapshot.RespawnInteriorUid ?? "")
+                    .Append('\n');
+            }
             return B64(Encoding.UTF8.GetBytes(text.ToString()));
         }
 
@@ -181,6 +198,19 @@ namespace BelowZeroMultiplayer.WorldState
                             snapshot.Water = ParseF(part[3]);
                             snapshot.Heat = ParseF(part[4]);
                             snapshot.MaxHeat = ParseF(part[5]);
+                            break;
+                        case "OXYGEN":
+                            if (part.Length != 3) return null;
+                            snapshot.OxygenAvailable = ParseF(part[1]);
+                            snapshot.OxygenCapacity = ParseF(part[2]);
+                            break;
+                        case "RESPAWN":
+                            if (part.Length != 6) return null;
+                            snapshot.RespawnX = ParseF(part[1]);
+                            snapshot.RespawnY = ParseF(part[2]);
+                            snapshot.RespawnZ = ParseF(part[3]);
+                            snapshot.RespawnPresent = part[4] == "1";
+                            snapshot.RespawnInteriorUid = part[5] ?? "";
                             break;
                         default:
                             return null;

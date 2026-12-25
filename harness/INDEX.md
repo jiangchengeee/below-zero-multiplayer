@@ -210,3 +210,7 @@
 | P-93 | restore 未稳先发全量快照覆盖服务器 Delta → 收紧 publish 许可 | ✅ 已修 |
 | P-94 | RemoveItem bool 语义制造 computed TAKE/双发 → orphan + 显式测试 mutation | ✅ 已修 |
 | D-44 | baseline 只作恢复后收敛；协议测隔离、Unity 记真实 active fanout | ✅ |
+| R-47 | Creature 行为结果仅协调者可写，跟随端只应用 | ✅ |
+| P-95 | 反射写氧气裸字段不可靠 → 优先 AddOxygen 并校验 | ✅ 已修 |
+| D-45 | PlayerState 可选记录兼容；Creature 单行为权威 | ✅ |
+| D-46 | 只持久化真实确认字段；未知 basemodule 不写默认值 | ✅ |

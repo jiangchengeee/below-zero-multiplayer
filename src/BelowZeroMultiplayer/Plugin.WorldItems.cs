@@ -24,13 +24,29 @@ namespace BelowZeroMultiplayer
                 });
             }
             Vector3 position = resource.transform.position;
-            UWE.CoroutineHost.StartCoroutine(inst.PublishBreakableLootLater(position));
+            HashSet<string> known = CaptureNearbyPickupUids(position, 14f);
+            UWE.CoroutineHost.StartCoroutine(
+                inst.PublishBreakableLootLater(position, known));
         }
 
-        private IEnumerator PublishBreakableLootLater(Vector3 center)
+        private IEnumerator PublishBreakableLootLater(
+            Vector3 center, HashSet<string> known)
         {
-            yield return new WaitForSeconds(0.75f);
-            if (!IsPersistentWorldSession || _worldLeaseReplication == null) yield break;
+            float[] delays = { 0.25f, 0.75f, 1.5f, 3f };
+            float elapsed = 0f;
+            for (int pass = 0; pass < delays.Length; pass++)
+            {
+                yield return new WaitForSeconds(delays[pass] - elapsed);
+                elapsed = delays[pass];
+                if (!IsPersistentWorldSession || _worldLeaseReplication == null)
+                    yield break;
+                PublishNearbyLootOnce(center, known);
+            }
+        }
+
+        private void PublishNearbyLootOnce(
+            Vector3 center, HashSet<string> known)
+        {
             Pickupable[] all = Resources.FindObjectsOfTypeAll<Pickupable>();
             for (int i = 0; i < all.Length; i++)
             {
@@ -40,7 +56,7 @@ namespace BelowZeroMultiplayer
                     || (pickup.transform.position - center).sqrMagnitude > 14f * 14f
                     || PlayerOwnsPickupable(pickup)) continue;
                 string uid = UnityContainerWorld.ItemUid(pickup);
-                if (string.IsNullOrEmpty(uid)) continue;
+                if (string.IsNullOrEmpty(uid) || !known.Add(uid)) continue;
                 string tech = ((int)pickup.GetTechType()).ToString(
                     CultureInfo.InvariantCulture);
                 Vector3 p = pickup.transform.position;
@@ -61,6 +77,24 @@ namespace BelowZeroMultiplayer
                     release();
                 });
             }
+        }
+
+        private static HashSet<string> CaptureNearbyPickupUids(
+            Vector3 center, float radius)
+        {
+            HashSet<string> known = new HashSet<string>(StringComparer.Ordinal);
+            Pickupable[] all = Resources.FindObjectsOfTypeAll<Pickupable>();
+            float radiusSquared = radius * radius;
+            for (int i = 0; i < all.Length; i++)
+            {
+                Pickupable pickup = all[i];
+                if (pickup == null || !pickup.gameObject.scene.IsValid()
+                    || (pickup.transform.position - center).sqrMagnitude
+                        > radiusSquared) continue;
+                string uid = UnityContainerWorld.ItemUid(pickup);
+                if (!string.IsNullOrEmpty(uid)) known.Add(uid);
+            }
+            return known;
         }
 
         private static bool PlayerOwnsPickupable(Pickupable pickup)

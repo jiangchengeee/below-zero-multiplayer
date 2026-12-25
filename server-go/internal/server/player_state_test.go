@@ -11,7 +11,7 @@ func TestPlayerStateIsPrivateAndRestoresOnlyToSameIdentity(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)
 	f.openAndRead(t, f.member, true)
-	payload := "1\nINV\titem-1\t42\nEQUIP\ttank-1\t43\tTank\nQUICK\t0\titem-1\nVITALS\t0.8\t50\t45\t37\t40\n"
+	payload := "1\nINV\titem-1\t42\nEQUIP\ttank-1\t43\tTank\nQUICK\t0\titem-1\nVITALS\t0.8\t50\t45\t37\t40\nOXYGEN\t75\t90\nRESPAWN\t-170.5\t-6\t-488.2\t1\tbase-1\n"
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
 	f.server.handlePlayerState(f.host, proto.Message{
 		Type: proto.TypePlayerState, Args: []string{encoded},
@@ -58,4 +58,20 @@ func TestPlayerStateRejectsMalformedPayload(t *testing.T) {
 		Type: proto.TypePlayerState, Args: []string{bad},
 	})
 	assertSessionMessage(t, f.host, "WORLD_ERROR player state_write_failed")
+}
+
+func TestPlayerStateRejectsInvalidOxygenAndRespawn(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	for _, payload := range []string{
+		"1\nOXYGEN\t100\t90\n",
+		"1\nRESPAWN\t0\t0\t0\tmaybe\tbase-1\n",
+		"1\nRESPAWN\t99999999\t0\t0\t1\tbase-1\n",
+	} {
+		encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
+		f.server.handlePlayerState(f.host, proto.Message{
+			Type: proto.TypePlayerState, Args: []string{encoded},
+		})
+		assertSessionMessage(t, f.host, "WORLD_ERROR player state_write_failed")
+	}
 }
