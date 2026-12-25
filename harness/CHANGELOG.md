@@ -157,3 +157,7 @@
   - authorize/renew/release/ReleaseHolder 绑定 identity+playerID，旧连接不能操作重连后的新 owner
   - epoch 改为 registry 高水位，修复 Renew 未推进高水位导致之后 epoch 回退的漏洞
   - 10 个 race 测试、3,000 步随机参考模型、12 goroutine 并发全部通过；新增 R-54/P-104/D-55
+- 2026-12-25 · commit `0a09131`：SeaTruck topology fuzz 与边界矩阵（PTC-08）
+  - Go/C# 编解码同时限制原始与 base64 后 32 KiB，修复生成本身不能 re-parse 的快照
+  - snapshot/delta fuzz 合计 1,025,102 次执行；非法图服务端矩阵拒绝且 revision=0
+  - Core 38 测试、Release 0 警告；新增 R-55/P-105
