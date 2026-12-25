@@ -32,6 +32,13 @@ from plugin_build import PLUGIN_E2E_DLL, build_plugin
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN_BUILT = PLUGIN_E2E_DLL
 SERVER_DIR = REPO / "server-go"
+PERSISTENT_SCENARIOS = frozenset({
+    "persistent-world", "persistent-newgame", "persistent-handoff",
+    "persistent-conflict", "persistent-playerstate", "persistent-ai",
+    "persistent-seatruck", "persistent-machines",
+    "persistent-machine-conflict", "persistent-machine-takeover",
+    "persistent-attack",
+})
 
 
 def parse_args() -> argparse.Namespace:
@@ -42,7 +49,9 @@ def parse_args() -> argparse.Namespace:
             "snapshot", "move", "battery", "runtime",
             "persistent-world", "persistent-newgame", "persistent-handoff",
             "persistent-conflict", "persistent-playerstate", "persistent-ai",
-            "persistent-seatruck", "persistent-machines", "persistent-attack",
+            "persistent-seatruck", "persistent-machines",
+            "persistent-machine-conflict", "persistent-machine-takeover",
+            "persistent-attack",
         ],
         default="snapshot",
     )
@@ -72,6 +81,10 @@ def parse_args() -> argparse.Namespace:
     # launches guest. Dedicated single-host tools can construct their own args.
     args.single_client = False
     if args.scenario == "persistent-attack":
+        args.after_action = max(args.after_action, 12.0)
+    elif args.scenario == "persistent-machine-conflict":
+        args.after_action = max(args.after_action, 15.0)
+    elif args.scenario == "persistent-machine-takeover":
         args.after_action = max(args.after_action, 12.0)
     return args
 
@@ -162,11 +175,7 @@ def launch_game(
         raise RuntimeError(f"找不到 {run_script}")
 
     env = os.environ.copy()
-    persistent = args.scenario in {
-        "persistent-world", "persistent-newgame", "persistent-handoff",
-        "persistent-conflict", "persistent-playerstate", "persistent-ai",
-        "persistent-seatruck", "persistent-machines", "persistent-attack",
-    }
+    persistent = args.scenario in PERSISTENT_SCENARIOS
     if args.scenario == "persistent-newgame":
         action = "runtime" if role == "host" else "none"
         action_actor = "host"
@@ -186,6 +195,14 @@ def launch_game(
         else:
             action = "machinecraft" if role == "guest" else "none"
             action_actor = "guest"
+    elif args.scenario == "persistent-machine-conflict":
+        action = "machinecraft" if role == "guest" else (
+            "machineconflict" if role == "host" else "none")
+        action_actor = role
+    elif args.scenario == "persistent-machine-takeover":
+        action = "machinecraft" if role == "guest" else (
+            "machinetakeover" if role == "host" else "none")
+        action_actor = role
     elif args.scenario == "persistent-attack":
         action = "attack"
         action_actor = "both"
@@ -690,6 +707,137 @@ def compare_machine_acceptance(
     return errors
 
 
+def machine_owner(
+    report: dict[str, Any], entity: str
+) -> dict[str, Any] | None:
+    for row in report.get("simulation_ownership", []):
+        if row.get("entity") == entity:
+            return row
+    return None
+
+
+def parse_machine_action(raw: Any) -> tuple[str, str, str] | None:
+    parts = str(raw or "").split("|")
+    if len(parts) != 3 or not parts[0] or not parts[1] or not parts[2]:
+        return None
+    return parts[0], parts[1], parts[2]
+
+
+def compare_machine_takeover_acceptance(
+    scenario: str,
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["制造机接管验收缺少 host/guest/reopen 报告"]
+    plan = parse_machine_action(guest.get("action_result"))
+    if plan is None:
+        return ["guest 没有启动有效的制造机配方"]
+    uid, recipe, duration = plan
+    entity = f"basemachine:{uid}"
+    machines = {
+        "host": machine_entities(host),
+        "guest": machine_entities(guest),
+        "reopen": machine_entities(reopen),
+    }
+    for role, values in machines.items():
+        if uid not in values:
+            errors.append(f"{role} 缺少目标制造机 {uid}")
+    if errors:
+        return errors
+
+    host_fields = machines["host"][uid]
+    guest_fields = machines["guest"][uid]
+    reopen_fields = machines["reopen"][uid]
+
+    def is_reset_terminal(fields: dict[str, str]) -> bool:
+        return (
+            fields.get("recipe") == "-1"
+            and fields.get("in_progress") == "0"
+        )
+
+    for role, fields in (
+        ("host", host_fields), ("guest", guest_fields),
+        ("reopen", reopen_fields),
+    ):
+        reset = is_reset_terminal(fields)
+        if fields.get("recipe") != recipe and not reset:
+            errors.append(
+                f"{role} 制造机配方不一致: {fields.get('recipe')!r} != {recipe!r}")
+        if reset:
+            continue
+        try:
+            actual_duration = float(fields.get("craft_duration", "nan"))
+            expected_duration = float(duration)
+        except ValueError:
+            errors.append(f"{role} 制造机时长格式无效")
+        else:
+            if not (
+                actual_duration == actual_duration
+                and expected_duration == expected_duration
+                and abs(actual_duration - expected_duration) <= 0.25
+            ):
+                errors.append(
+                    f"{role} 制造机时长不一致: "
+                    f"{actual_duration} vs {expected_duration}")
+
+    guest_owner = machine_owner(guest, entity)
+    host_owner = machine_owner(host, entity)
+    if host_owner is None or host_owner.get("local") is not True:
+        errors.append("host 没有成为制造机最终本地 owner")
+    if scenario == "persistent-machine-takeover":
+        if guest_owner is None or guest_owner.get("local") is not True:
+            errors.append("guest 断线前没有取得制造机本地 owner")
+        if not str(host.get("action_result", "")).startswith("takeover="):
+            errors.append("host 没有记录真实制造机接管")
+        try:
+            before = float(guest_fields.get("progress", "nan"))
+            after = (
+                1.0 if is_reset_terminal(host_fields)
+                else float(host_fields.get("progress", "nan"))
+            )
+            reopened = (
+                1.0 if is_reset_terminal(reopen_fields)
+                else float(reopen_fields.get("progress", "nan"))
+            )
+        except ValueError:
+            errors.append("制造机接管进度格式无效")
+        else:
+            if not (before == before and after == after and reopened == reopened):
+                errors.append("制造机接管进度不是有限数值")
+            elif after < 0.98 or after <= before + 0.25:
+                errors.append(
+                    f"新 owner 没有从剩余进度继续到完成: {before} -> {after}")
+            elif abs(reopened - after) > 0.1:
+                errors.append(f"重启前制造机进度分叉: {after} vs {reopened}")
+        if host_fields.get("in_progress") != "0":
+            errors.append("接管后的制造机没有完成")
+        if reopen_fields.get("in_progress") != "0":
+            errors.append("重启后制造机完成状态丢失")
+    else:
+        if not str(host.get("action_result", "")).startswith("preempt="):
+            errors.append("host 没有记录同机制造竞争")
+        if guest_owner is None or guest_owner.get("local") is not False:
+            errors.append("被抢占的 guest 仍保留本地制造机 owner")
+        if int(guest.get("machine_blocked_updates", 0)) <= 0:
+            errors.append("被抢占的 guest 没有停止本地制造推进")
+        if int(host.get("machine_blocked_updates", 0)) != 0:
+            errors.append("新 owner 的原版制造推进被错误阻塞")
+        if host_fields.get("in_progress") != "0":
+            errors.append("竞争后的制造机没有由新 owner 完成")
+        if reopen_fields.get("in_progress") != "0":
+            errors.append("重启后竞争制造状态没有保持完成")
+
+    for key in ("in_progress", "num_crafted"):
+        if host_fields.get(key) != reopen_fields.get(key):
+            errors.append(
+                f"重启后制造机 {key} 不一致: "
+                f"{host_fields.get(key)!r} != {reopen_fields.get(key)!r}")
+    return errors
+
+
 def parse_attack_snapshot(raw: Any) -> dict[str, str]:
     result: dict[str, str] = {}
     for part in str(raw or "").split(";"):
@@ -806,11 +954,7 @@ def tail(path: Path, lines: int = 60) -> str:
 
 def main() -> int:
     args = parse_args()
-    persistent = args.scenario in {
-        "persistent-world", "persistent-newgame", "persistent-handoff",
-        "persistent-conflict", "persistent-playerstate", "persistent-ai",
-        "persistent-seatruck", "persistent-machines", "persistent-attack",
-    }
+    persistent = args.scenario in PERSISTENT_SCENARIOS
     game_dir = Path(args.game_dir).expanduser()
     if plugin_processes_running() and not args.allow_running:
         print("检测到 SubnauticaZero 已在运行；先关闭旧实例，或传 --allow-running。", file=sys.stderr)
@@ -914,20 +1058,34 @@ def main() -> int:
         guest_result = run_dir / "result-guest.json"
         deadline = time.monotonic() + args.timeout + 60.0
         next_status = 0.0
+        takeover = args.scenario == "persistent-machine-takeover"
+        takeover_guest_killed = False
         while time.monotonic() < deadline:
-            results_ready = guest_result.exists() and (
-                args.scenario == "persistent-handoff" or host_result.exists())
+            if takeover and guest_result.exists() and not takeover_guest_killed:
+                print("已取得制造机会话结果，强制断开 owner 验证接管", flush=True)
+                stop_process(guest_process)
+                guest_process = None
+                takeover_guest_killed = True
+            results_ready = (
+                host_result.exists() and takeover_guest_killed
+                if takeover else
+                guest_result.exists() and (
+                    args.scenario == "persistent-handoff"
+                    or host_result.exists())
+            )
             if results_ready:
                 break
             if host_process is not None and host_process.poll() is not None and not host_result.exists():
                 raise RuntimeError("房主游戏进程提前退出")
-            if guest_process.poll() is not None and not guest_result.exists():
+            if guest_process is not None and guest_process.poll() is not None and not guest_result.exists():
                 raise RuntimeError("成员游戏进程提前退出")
             if time.monotonic() >= next_status:
                 states = [
                     f"host={host_result.exists()}",
                     f"guest={guest_result.exists()}",
                 ]
+                if takeover:
+                    states.append(f"guest_killed={takeover_guest_killed}")
                 print("等待结果：" + " ".join(states), flush=True)
                 next_status = time.monotonic() + 10.0
             time.sleep(0.5)
@@ -989,6 +1147,11 @@ def main() -> int:
                     host_report,
                     guest_report,
                     compare_runtime_state=not persistent,
+                    compare_containers=(
+                        args.scenario not in {
+                            "persistent-machine-conflict",
+                            "persistent-machine-takeover",
+                        }),
                 ))
             if persistent:
                 if args.scenario == "persistent-newgame" and not host_report.get("action_result"):
@@ -1010,10 +1173,14 @@ def main() -> int:
                         reopen_report,
                         compare_time=False,
                         compare_runtime_state=False,
-                        # SeaTruck acceptance isolates topology from the
-                        # native filtration output covered by GAM-08.
+                        # These scenarios isolate their requested capability
+                        # from native filtration output covered by GAM-08.
                         compare_containers=(
-                            args.scenario != "persistent-seatruck"),
+                            args.scenario not in {
+                                "persistent-seatruck",
+                                "persistent-machine-conflict",
+                                "persistent-machine-takeover",
+                            }),
                     ))
                     if guest_report.get("world_id") != reopen_report.get("world_id"):
                         errors.append("重启前后 world_id 不一致")
@@ -1039,6 +1206,13 @@ def main() -> int:
                     if args.scenario == "persistent-machines":
                         errors.extend(compare_machine_acceptance(
                             host_report, guest_report, reopen_report))
+                    if args.scenario in {
+                        "persistent-machine-conflict",
+                        "persistent-machine-takeover",
+                    }:
+                        errors.extend(compare_machine_takeover_acceptance(
+                            args.scenario, host_report, guest_report,
+                            reopen_report))
             if args.anonymous_identities:
                 for report_name, report in (
                     ("host", host_report),

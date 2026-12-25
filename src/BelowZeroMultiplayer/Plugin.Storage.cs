@@ -147,6 +147,15 @@ namespace BelowZeroMultiplayer
             _instance._simulationOwnership.ClaimExclusive(entity);
         }
 
+        internal static bool AllowLocalMachineCraft(string entity)
+        {
+            if (_instance == null || _instance._simulationOwnership == null
+                || !_instance.IsPersistentWorldSession)
+                return true;
+            return _instance._simulationOwnership.CanRunLocalMachineCraft(
+                entity);
+        }
+
         internal bool TryResolveSimulationTarget(
             string kind, string uid, out GameObject target)
         {
@@ -407,6 +416,11 @@ namespace BelowZeroMultiplayer
 
         internal string StartFabricatorCraftForTest()
         {
+            return StartFabricatorCraftForTest(120f);
+        }
+
+        internal string StartFabricatorCraftForTest(float duration)
+        {
             Fabricator[] fabricators =
                 UnityEngine.Object.FindObjectsOfType<Fabricator>();
             Array candidates = Enum.GetValues(typeof(TechType));
@@ -425,11 +439,48 @@ namespace BelowZeroMultiplayer
                     if (!CrafterLogic.IsCraftRecipeUnlocked(recipe)
                         || !CrafterLogic.IsCraftRecipeFulfilled(recipe))
                         continue;
-                    if (!fabricator.crafterLogic.Craft(recipe, 120f)) continue;
-                    return uid + "|" + recipe + "|120";
+                    if (!fabricator.crafterLogic.Craft(recipe, duration)) continue;
+                    return uid + "|" + ((int)recipe).ToString(
+                        CultureInfo.InvariantCulture) + "|" + duration.ToString(
+                        "R", CultureInfo.InvariantCulture);
                 }
             }
             return "";
+        }
+
+        internal string StartFabricatorCraftOnUidForTest(
+            string uid, int recipe, float duration)
+        {
+            Fabricator[] fabricators =
+                UnityEngine.Object.FindObjectsOfType<Fabricator>();
+            for (int i = 0; i < fabricators.Length; i++)
+            {
+                Fabricator fabricator = fabricators[i];
+                if (fabricator == null || fabricator.crafterLogic == null
+                    || UnityBaseMachineWorld.CrafterUid(
+                        fabricator.crafterLogic) != uid) continue;
+                if (!fabricator.crafterLogic.Craft(
+                    (TechType)recipe, duration)) return "";
+                return uid + "|" + recipe.ToString(
+                    CultureInfo.InvariantCulture) + "|" + duration.ToString(
+                    "R", CultureInfo.InvariantCulture);
+            }
+            return "";
+        }
+
+        internal bool IsLocalSimulationOwnerForTest(string entity)
+        {
+            return _simulationOwnership != null
+                && _simulationOwnership.IsLocalOwnerForTest(entity);
+        }
+
+        internal int BlockedMachineUpdatesForTest
+        {
+            get
+            {
+                return BelowZeroMultiplayer.WorldState.Patches
+                    .BaseMachineActivity.BlockedLocalUpdateCountForTest;
+            }
         }
 #endif
 
@@ -467,11 +518,6 @@ namespace BelowZeroMultiplayer
             return CreatureAttackTestHarness.ProbeDamage(uid);
         }
 
-        internal bool IsLocalSimulationOwnerForTest(string entity)
-        {
-            return _simulationOwnership != null
-                && _simulationOwnership.IsLocalOwnerForTest(entity);
-        }
 #endif
 
         internal static void OnWorldCoordinatorChanged(string worldId, int coordinatorPid)

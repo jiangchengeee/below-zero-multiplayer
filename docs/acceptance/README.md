@@ -31,6 +31,7 @@
 | SeaTruck 拆分、再拼接与重启 | [1.0-seatruck-reattach-20261225T190042Z.json](1.0-seatruck-reattach-20261225T190042Z.json) |
 | 机器字段真实重启 | [p2-machines-protocol-20261225T124628Z.json](p2-machines-protocol-20261225T124628Z.json) |
 | 制造机双 Unity 交叉应用与重启 | [1.0-machines-dual-unity-20261225T184500Z.json](1.0-machines-dual-unity-20261225T184500Z.json) |
+| 制造机同机独占竞争 | [1.0-machine-conflict-20261225T192151Z.json](1.0-machine-conflict-20261225T192151Z.json) |
 
 真实双 Unity 已记录：guest 7 只 / host 40 只 creature owner、无同 UID 双 owner、重启接管 48 只；SeaTruck 六节拆为 1+5 后接回单一主舱组，三端 generation=3 且快照一致；guest 启动 Pipe 后 host 与重启实例均恢复同一配方和进度；私人状态与基地跨重启一致。原始大体积探针数据不再长期保存。
 

@@ -76,6 +76,11 @@ namespace BelowZeroMultiplayer.WorldState
         private double _waitDiagAt;
         private int _seaTruckCycleStage;
         private double _seaTruckDetachedAt;
+        private string _machinePlanUid = "";
+        private int _machinePlanRecipe;
+        private float _machinePlanDuration;
+        private int _machineActionStage;
+        private int _machineCraftStage;
 
         private sealed class SpatialTarget
         {
@@ -175,7 +180,11 @@ namespace BelowZeroMultiplayer.WorldState
                     TickAction();
                     break;
                 case Phase.AfterAction:
-                    if (now - _phaseAt >= _afterActionSeconds) Advance(Phase.Done);
+                    double afterAction = _afterActionSeconds;
+                    if (_scenario == "persistent-machine-takeover"
+                        && _role == "guest")
+                        afterAction = Math.Min(afterAction, 3.0);
+                    if (now - _phaseAt >= afterAction) Advance(Phase.Done);
                     break;
             }
         }
@@ -651,6 +660,17 @@ namespace BelowZeroMultiplayer.WorldState
 
         private void TickAction()
         {
+            if (_scenario == "persistent-machine-conflict" && _role == "host")
+            {
+                MachineActionDiag(10, "ready for guest craft");
+                string ready = Path.Combine(
+                    _directory, "machine-conflict-ready.txt");
+                if (!File.Exists(ready)) WriteAtomic(ready, "1");
+            }
+            if (_action == "machineconflict"
+                || _action == "machinetakeover")
+                MachineActionDiag(1, "entered action=" + _action
+                    + " actor=" + _actionActor);
             if (_scenario == "persistent-conflict" && _role == "guest"
                 && _action == "move")
             {
@@ -787,13 +807,102 @@ namespace BelowZeroMultiplayer.WorldState
             }
             if (_action == "machinecraft")
             {
-                _actionResult = _plugin.StartFabricatorCraftForTest();
-                if (string.IsNullOrEmpty(_actionResult))
+                bool coordinated = _scenario == "persistent-machine-conflict"
+                    || _scenario == "persistent-machine-takeover";
+                if (_scenario == "persistent-machine-conflict"
+                    && !File.Exists(Path.Combine(
+                        _directory, "machine-conflict-ready.txt")))
+                    return;
+                if (_machineCraftStage == 0)
                 {
-                    Fail("没有找到可制造且材料满足的基地制造机配方");
+                    float duration = coordinated ? 12f : 120f;
+                    _actionResult = _plugin.StartFabricatorCraftForTest(
+                        duration);
+                    if (string.IsNullOrEmpty(_actionResult))
+                    {
+                        Fail("没有找到可制造且材料满足的基地制造机配方");
+                        return;
+                    }
+                    string[] plan = _actionResult.Split('|');
+                    if (coordinated && plan.Length == 3)
+                    {
+                        _machinePlanUid = plan[0];
+                        int.TryParse(plan[1], NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out _machinePlanRecipe);
+                        float.TryParse(plan[2], NumberStyles.Float,
+                            CultureInfo.InvariantCulture,
+                            out _machinePlanDuration);
+                        _machineCraftStage = 1;
+                        Plugin.Log.LogInfo(
+                            "BZM-E2E 已开始制造，等待独占权: "
+                            + _actionResult);
+                        return;
+                    }
+                    WriteAtomic(
+                        Path.Combine(_directory, "machine-plan.txt"),
+                        _actionResult + "\n");
+                    Plugin.Log.LogInfo("BZM-E2E 已开始制造: " + _actionResult);
+                    Advance(Phase.AfterAction);
                     return;
                 }
-                Plugin.Log.LogInfo("BZM-E2E 已开始制造: " + _actionResult);
+                string entity = "basemachine:" + _machinePlanUid;
+                if (!_plugin.IsLocalSimulationOwnerForTest(entity)) return;
+                WriteAtomic(
+                    Path.Combine(_directory, "machine-plan.txt"),
+                    _actionResult + "\n");
+                _machineCraftStage = 2;
+                MachineActionDiag(11, "published plan after exclusive grant");
+                Plugin.Log.LogInfo("BZM-E2E 制造机独占权已确认: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "machineconflict")
+            {
+                if (!LoadMachinePlan())
+                {
+                    MachineActionDiag(2, "waiting machine-plan.txt");
+                    return;
+                }
+                MachineActionDiag(3, "loaded " + _machinePlanUid);
+                double now = Plugin.Clock.Elapsed.TotalSeconds;
+                if (_conflictActionAt == 0.0)
+                {
+                    _conflictActionAt = now + 2.0;
+                    MachineActionDiag(4, "waiting preemption delay");
+                    return;
+                }
+                if (now < _conflictActionAt) return;
+                MachineActionDiag(5, "starting competing craft");
+                string started = _plugin.StartFabricatorCraftOnUidForTest(
+                    _machinePlanUid, _machinePlanRecipe,
+                    _machinePlanDuration);
+                if (string.IsNullOrEmpty(started))
+                {
+                    Fail("无法在同一制造机上发起竞争制作");
+                    return;
+                }
+                _actionResult = "preempt=" + started;
+                Plugin.Log.LogInfo("BZM-E2E 已抢占制造机: " + started);
+                MachineActionDiag(6, "preempt=" + started);
+                Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "machinetakeover")
+            {
+                if (!LoadMachinePlan())
+                {
+                    MachineActionDiag(2, "waiting machine-plan.txt");
+                    return;
+                }
+                MachineActionDiag(3, "loaded " + _machinePlanUid);
+                string entity = "basemachine:" + _machinePlanUid;
+                if (!_plugin.IsLocalSimulationOwnerForTest(entity)) return;
+                _actionResult = "takeover=" + _machinePlanUid
+                    + "|owner=" + _plugin.NetworkPlayerId.ToString(
+                        CultureInfo.InvariantCulture);
+                Plugin.Log.LogInfo("BZM-E2E 已接管制造机: " + _actionResult);
+                MachineActionDiag(4, "takeover=" + _machinePlanUid);
                 Advance(Phase.AfterAction);
                 return;
             }
@@ -868,6 +977,33 @@ namespace BelowZeroMultiplayer.WorldState
             Plugin.Log.LogInfo("BZM-E2E phase=" + phase);
         }
 
+        private bool LoadMachinePlan()
+        {
+            if (!string.IsNullOrEmpty(_machinePlanUid)) return true;
+            string raw = ReadTextIfExists(
+                Path.Combine(_directory, "machine-plan.txt")).Trim();
+            string[] parts = raw.Split('|');
+            if (parts.Length != 3
+                || string.IsNullOrEmpty(parts[0])
+                || !int.TryParse(parts[1], NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out _machinePlanRecipe)
+                || !float.TryParse(parts[2], NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out _machinePlanDuration)
+                || _machinePlanDuration <= 0f)
+                return false;
+            _machinePlanUid = parts[0];
+            return true;
+        }
+
+        private void MachineActionDiag(int stage, string message)
+        {
+            if (_machineActionStage == stage) return;
+            _machineActionStage = stage;
+            WriteAtomic(Path.Combine(
+                _directory, "machine-action-" + _role + ".txt"),
+                stage.ToString(CultureInfo.InvariantCulture) + " " + message);
+        }
+
         private bool IsPersistentScenario
         {
             get
@@ -882,6 +1018,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-ai"
                     || _scenario == "persistent-seatruck"
                     || _scenario == "persistent-machines"
+                    || _scenario == "persistent-machine-conflict"
+                    || _scenario == "persistent-machine-takeover"
                     || _scenario == "persistent-attack";
             }
         }
@@ -909,6 +1047,8 @@ namespace BelowZeroMultiplayer.WorldState
             json.Append("  \"player_id\": ").Append(_plugin.NetworkPlayerId).Append(",\n");
             json.Append("  \"action\": ").Append(Quote(_action)).Append(",\n");
             json.Append("  \"action_result\": ").Append(Quote(_actionResult)).Append(",\n");
+            json.Append("  \"machine_blocked_updates\": ")
+                .Append(_plugin.BlockedMachineUpdatesForTest).Append(",\n");
             json.Append("  \"container_mutation_messages\": ")
                 .Append(_containers.ReceivedMutationCountForTest).Append(",\n");
             json.Append("  \"spatial_isolation_messages\": ")

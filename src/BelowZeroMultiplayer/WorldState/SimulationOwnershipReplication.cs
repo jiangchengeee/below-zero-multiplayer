@@ -41,6 +41,7 @@ namespace BelowZeroMultiplayer.WorldState
         {
             public string Entity;
             public bool IsRenewal;
+            public bool Exclusive;
         }
 
         private sealed class Owner
@@ -175,10 +176,23 @@ namespace BelowZeroMultiplayer.WorldState
             _pendingEntities.Remove(entity);
             _retryAfter.Remove(entity);
             string requestId = NextRequestId();
-            _requests[requestId] = new Request { Entity = entity };
+            _requests[requestId] = new Request
+            {
+                Entity = entity,
+                Exclusive = true,
+            };
             _pendingEntities.Add(entity);
             _plugin.SendWorldState(Acquire, requestId, entity,
                 "exclusive", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
+        }
+
+        public bool CanRunLocalMachineCraft(string entity)
+        {
+            if (!_plugin.IsPersistentWorldSession) return true;
+            if (HasFreshLocalOwner(entity)) return true;
+            foreach (Request request in _requests.Values)
+                if (request.Exclusive && request.Entity == entity) return true;
+            return false;
         }
 
 #if BZM_E2E

@@ -132,6 +132,100 @@ class ReportComparisonTests(unittest.TestCase):
             run_container_e2e.compare_attack_acceptance(host, bad_guest)
         )
 
+    def test_machine_conflict_requires_old_owner_to_be_suppressed(self):
+        uid = "machine-1"
+        entity = f"basemachine:{uid}"
+
+        def machine(progress, in_progress):
+            return {
+                "kind": "basemachine",
+                "uid": uid,
+                "fields": {
+                    "kind": "fabricator",
+                    "recipe": "515",
+                    "craft_duration": "12.101563",
+                    "progress": str(progress),
+                    "in_progress": in_progress,
+                    "num_crafted": "1",
+                },
+            }
+
+        host = {
+            "ok": True,
+            "action_result": f"preempt={uid}|515|12",
+            "machine_blocked_updates": 0,
+            "simulation_ownership": [{
+                "entity": entity, "local": True,
+            }],
+            "durable_entities": [machine(1.0, "0")],
+        }
+        guest = {
+            "ok": True,
+            "action_result": f"{uid}|515|12",
+            "machine_blocked_updates": 12,
+            "simulation_ownership": [{
+                "entity": entity, "local": False,
+            }],
+            "durable_entities": [machine(0.2, "1")],
+        }
+        reopen = {"ok": True, "durable_entities": [machine(1.0, "0")]}
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_machine_takeover_acceptance(
+                "persistent-machine-conflict", host, guest, reopen),
+        )
+        guest["machine_blocked_updates"] = 0
+        self.assertTrue(
+            run_container_e2e.compare_machine_takeover_acceptance(
+                "persistent-machine-conflict", host, guest, reopen),
+        )
+
+    def test_machine_takeover_requires_progress_after_owner_disconnect(self):
+        uid = "machine-1"
+        entity = f"basemachine:{uid}"
+
+        def machine(progress, in_progress):
+            return {
+                "kind": "basemachine",
+                "uid": uid,
+                "fields": {
+                    "kind": "fabricator",
+                    "recipe": "515",
+                    "craft_duration": "12.101563",
+                    "progress": str(progress),
+                    "in_progress": in_progress,
+                    "num_crafted": "1",
+                },
+            }
+
+        guest = {
+            "ok": True,
+            "action_result": f"{uid}|515|12",
+            "simulation_ownership": [{
+                "entity": entity, "local": True,
+            }],
+            "durable_entities": [machine(0.25, "1")],
+        }
+        host = {
+            "ok": True,
+            "action_result": f"takeover={uid}|owner=1",
+            "simulation_ownership": [{
+                "entity": entity, "local": True,
+            }],
+            "durable_entities": [machine(1.0, "0")],
+        }
+        reopen = {"ok": True, "durable_entities": [machine(1.0, "0")]}
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_machine_takeover_acceptance(
+                "persistent-machine-takeover", host, guest, reopen),
+        )
+        host["durable_entities"] = [machine(0.3, "1")]
+        self.assertTrue(
+            run_container_e2e.compare_machine_takeover_acceptance(
+                "persistent-machine-takeover", host, guest, reopen),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

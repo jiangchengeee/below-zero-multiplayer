@@ -7,6 +7,9 @@ namespace BelowZeroMultiplayer.WorldState.Patches
     {
         private static readonly HashSet<CrafterLogic> LocalCrafters =
             new HashSet<CrafterLogic>();
+#if BZM_E2E
+        private static int _blockedLocalUpdates;
+#endif
 
         public static void MarkLocal(CrafterLogic logic)
         {
@@ -26,7 +29,22 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         public static void ResetSession()
         {
             LocalCrafters.Clear();
+#if BZM_E2E
+            _blockedLocalUpdates = 0;
+#endif
         }
+
+#if BZM_E2E
+        internal static void NoteBlockedLocalUpdate()
+        {
+            _blockedLocalUpdates++;
+        }
+
+        internal static int BlockedLocalUpdateCountForTest
+        {
+            get { return _blockedLocalUpdates; }
+        }
+#endif
     }
 
     /// <summary>
@@ -45,8 +63,14 @@ namespace BelowZeroMultiplayer.WorldState.Patches
             if (__instance == null || !__instance.inProgress) return true;
             string uid = UnityBaseMachineWorld.CrafterUid(__instance);
             if (string.IsNullOrEmpty(uid)) return true;
-            if (BaseMachineActivity.IsLocal(__instance)) return true;
-            return Plugin.CanRunNativeMachineAI("basemachine:" + uid);
+            string entity = "basemachine:" + uid;
+            if (BaseMachineActivity.IsLocal(__instance)
+                && Plugin.AllowLocalMachineCraft(entity)) return true;
+#if BZM_E2E
+            if (BaseMachineActivity.IsLocal(__instance))
+                BaseMachineActivity.NoteBlockedLocalUpdate();
+#endif
+            return Plugin.CanRunNativeMachineAI(entity);
         }
     }
 

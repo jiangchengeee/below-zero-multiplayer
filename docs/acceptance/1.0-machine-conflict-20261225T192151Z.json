@@ -1,0 +1,35 @@
+{
+  "recorded_at": "2026-12-25T19:21:51Z",
+  "scenario": "persistent-machine-conflict",
+  "ok": true,
+  "errors": [],
+  "machine_uid": "basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0",
+  "recipe": 515,
+  "duration": 12.1,
+  "guest_first": {
+    "exclusive_grant_confirmed_before_host_started": true,
+    "final_local_owner": false,
+    "blocked_local_updates": 524
+  },
+  "host_second": {
+    "action": "preempt",
+    "final_local_owner": true,
+    "owner_kind": "exclusive",
+    "player_id": 1,
+    "blocked_local_updates": 0
+  },
+  "terminal_state": {
+    "host": {"recipe": "-1", "in_progress": "0"},
+    "guest": {"recipe": "-1", "in_progress": "0"},
+    "reopen_after_go_and_unity_restart": {
+      "recipe": "-1",
+      "in_progress": "0"
+    }
+  },
+  "checks": [
+    "guest obtained exclusive ownership before publishing the machine plan",
+    "host started later on the exact same machine and became the only exclusive owner",
+    "guest stopped native local progress while host completed the recipe",
+    "server and reopen state converged to the native completed reset state"
+  ]
+}
