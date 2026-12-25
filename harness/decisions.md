@@ -109,7 +109,7 @@ ANIM 节流也 0.033s。
 背景：真实流式世界需要按距离裁剪，但当前容器和电池协议没有稳定世界坐标；直接把所有恢复做“假空间化”会漏发。
 决定：`worldspatial` 用 64m 固定 cell、3×3×3 邻域，位置只存在 Session 内存。BASE/GHOST 自带坐标，先进入索引：restore 按玩家当前 cell 过滤，跨 cell 补完整实体，live 更新/删除按兴趣路由。容器和电池继续全局恢复，等待客户端可靠上报容器/电池位置后再迁入。
 后果：当前只能证明“不同距离的基地/半成品不会互相污染”，还不能宣称容器级 Nitrox 空间同步完成。粗 cell 没有离开 despawn，垂直方向也按三维邻域；后续需要按游戏 streaming cell 粒度校准。
-状态：容器/电池部分由 D-26 推进；BASE/GHOST 与 64m 基础规则仍有效。
+状态：容器/电池部分由 D-26 推进；D-36 后 64m 几何仅作为未上报客户端的兼容兜底。
 
 **D-25 协调者交接是带 epoch 的持久状态机，不是换一个 socket**
 背景：仅把 room.HostID 改成另一个 playerId 会让 manifest 仍归旧 identity，旧 epoch/旧动作和新 coordinator 同时自称有效。
@@ -120,6 +120,7 @@ ANIM 节流也 0.033s。
 背景：D-24 时容器和电池没有位置字段；直接空格子会漏恢复，等完整新协议又阻塞空间路由验证。
 决定：snapshot/mutation 落盘时，若实体 cell 未知，记录发布者/修改者当前粗 cell；cell 存进 materialized payload 支持重启。实体之后保持该 cell。未知 cell 保守全局发送。mutation 仍 sender echo，source/destination 分开路由（R-32）。
 后果：这是保守近似，不是最终精度：host 发布一批流式加载对象时可能把 64m 邻域内多个对象记到 host cell；若加载半径超过 3×3×3，可能误过滤，需后续 `ENTITY_CELL` 精确上报并实测半径。当前 E2E 明确把 far object 在 far cell 发布，只证明机制闭环。
+状态：作者 cell 仍作为兜底保留；主兴趣依据已由 D-36 的显式激活集合接管。
 
 **D-27 durable mutation 与 checkpoint 是两阶段结果，不能混成一个 error**
 背景：journal append/fsync 成功后 mutation 已提交；checkpoint 只是压缩加速。旧 `Apply` 把 checkpoint error 当整个 Apply error，破坏请求语义（P-67）。
@@ -130,6 +131,7 @@ ANIM 节流也 0.033s。
 背景：D-26 的 author cell 可闭环但有流式半径误差；给空间索引改整个业务 mutation envelope 成本高。
 决定：container/energy adapter 批量上报 `[uid x y z]`（每包≤8），服务器只更新 cell。未 materialize 的对象合并进后续 snapshot/mutation；已有 materialized payload 的 cell 变化写一个合并 `spatial-cells` action。索引仍用 64m CellKey，客户端只在 World restore 完成、发布基线、安装/修改实体时上报。
 后果：无需改变 `CONT_*`/`ENERGY_*` 业务语义，metadata 可独立演进；Unity exact report 的真实频率、Transform 时机和 cell 尺寸仍需双游戏性能/正确性验证。
+状态：精确坐标继续周期上报并服务旧客户端/移动实体兜底；D-36 后不再单独承担激活判定。
 
 **D-29 真实持久 E2E 分三进程：host/guest 写入 → 停服重启 → reopen 恢复**
 背景：同一机双开共享 SavedGames 且前台 streaming 会互相影响；只比较两个同时在线客户端不能证明磁盘恢复。
@@ -164,4 +166,9 @@ ANIM 节流也 0.033s。
 **D-35 非 Steam 玩家使用本机持久匿名 ID；当前只做稳定识别，不做身份认证**
 背景：这个 mod 面向 Steam 和本地启动的 BZ 玩家；游戏没有统一账号/名字体系，第一阶段目标只是正常联机、稳定保存 creator/member/coordinator 关系，不把上市游戏级认证、反作弊或抗攻击带入工程。
 决定：身份优先级固定为 `仅在 BZM_E2E_ROLE 下的显式覆盖 → 可用 SteamID64 → 本机匿名 ID`。SteamID 保持 `steam:<canonical decimal>`；无名玩家首次由 CSPRNG 生成 `anon:<128-bit lowercase hex>`，存 `BepInEx/config/bzm-identity.json`，显示名独立为 `Explorer-<末四位大写>`。可选 `BZM_PROFILE` 为同机多实例选择隔离档案；不安全 profile 名用 SHA-256 稳定派生安全文件名。身份在联网前选定，选定后不切换；服务器和 World 状态机把 Steam/anon 都当普通持久 identity，只校验格式与状态一致性，信任客户端上报，不实现票据、登录、签名、反作弊或抗攻击。
-后果：非 Steam 玩家能像 Steam 玩家一样创建、加入、删除 World 并参与协调者交接，重启保留权限；删除身份文件等于换新玩家。任何人伪造 identity 都可能冒用归属，这是本阶段明确接受的非目标；以后若要做认证必须新增独立决策和挑战协议，不能在现有 `HELLO` 上偷偷堆半套安全逻辑。真实无 Steam 环境的实机启动仍应作为发布验收项。
+后果：非 Steam 玩家能像 Steam 玩家一样创建、加入、删除 World 并参与协调者交接，重启保留权限；删除身份文件等于换新玩家。任何人伪造 identity 都可能冒用归属，这是本阶段明确接受的非目标；以后若要做认证必须新增独立决策和挑战协议，不能在现有 `HELLO` 上偷偷堆半套安全逻辑。真实 Unity 生命周期已用 E2E Steam provider stub 验收（D-35/commit `718ec69`）。
+
+**D-36 空间兴趣的主依据是显式激活集合，粗 cell 降级为兼容兜底**
+背景：真实成熟存档证明 Unity 会把 500–779m 外的基地/时间胶囊相关对象保持 active；固定 64m 几何同时会漏掉远处激活对象、又可能投递近处 inactive 对象。BZ 自身使用多级 EntityCell，单一距离阈值无法表达真实加载状态。
+决定：客户端按 `container/energy/base/ghost` 上报完整 `ENTITY_LOADED`。恢复前先报一次，运行中每 5 秒刷新；每个 kind 由唯一适配器拥有，全量替换。服务端对已上报 kind 以集合为权威：不在集合中不投递，重新加入立即补 materialized 状态；未上报 kind 才继续使用 `ENTITY_CELLS` + 64m/邻域兜底。`ENTITY_CELLS` 继续周期性提供精确位置，用于移动载具/旧客户端/空间兜底。
+后果：远距离激活对象与 inactive 对象不再被错误裁剪，也不需要把几何半径粗略扩大到 800m；代价是每玩家每 5 秒扫描一次已加载对象并发送一条 presence/坐标元数据，当前成熟存档约 30 个容器 + 5 个电池。集合上限 512/kind；超过时客户端拒绝发送并记录告警，后续若真实存档超过上限需要改成分块 generation 协议。

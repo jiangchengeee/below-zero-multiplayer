@@ -38,9 +38,10 @@ ssh root@8.148.11.139 "systemctl start bzm-server && systemctl is-active bzm-ser
 # 日志: ssh root@8.148.11.139 "journalctl -u bzm-server -n 20 --no-pager"
 ```
 
-2026-12-25 11:36 已部署匿名身份兼容版：systemd `ExecStart=/opt/bzm/bzm-server -port 7888 -world-root /srv/bzm/worlds`，
-备份保留 `20261224-233458`、`20261225-000851`、`20261225-111525`、身份版前 `20261225-033621-identity`，服务端 SHA-256
-`2b091fac4e2af72d2838b99790ad1a317317db40ab87077a71bd98f87b7b29e0`。
+2026-12-25 12:16 已部署空间激活集合版：systemd `ExecStart=/opt/bzm/bzm-server -port 7888 -world-root /srv/bzm/worlds`，
+备份保留 `20261224-233458`、`20261225-000851`、`20261225-111525`、`20261225-033621-identity`、presence 前
+`20261225-041650-entity-presence`，服务端 SHA-256
+`60a92a8835ae2d447f2516fb47771a47d02b5b6c8966ab83de6120bbc396136a`。
 以后发布仍须先备份二进制、unit 和 world-root；客户端/服务端协议要配套升级。
 
 ## 客户端 DLL
@@ -50,7 +51,7 @@ cp src/BelowZeroMultiplayer/bin/Release/BelowZeroMultiplayer.dll \
    "$HOME/Library/Application Support/Steam/steamapps/common/SubnauticaZero/BepInEx/plugins/"
 ```
 
-当前已复制身份验收版 DLL，SHA-256 `ef854edb7180d6b34a03b4c7238f31b33b96f2bd7baebf98a2ba1fd0bd14ce26`。
+当前已复制空间 presence 版 DLL，SHA-256 `475573dc8c50c8df345a204687b224846ca5d10ebcc6d1e791be5208e8d08776`。
 默认匿名档案是 `BepInEx/config/bzm-identity.json`；同一台机器无 Steam 多开时使用
 `BZM_PROFILE=player2 ./run_bepinex.sh ...`，对应 `bzm-identity-player2.json`。
 

@@ -462,3 +462,23 @@ VEHH = `<uid> <healthFraction> <powerFraction>`（每秒，`_localPilotedUids`�
 - **修法**: 匿名值由 CSPRNG 生成 16 字节并固定为 `anon:<32 hex>`，JSON v1 保存在 `BepInEx/config`；首次创建用同目录临时文件 + fsync + atomic move/replace，后续只读同一值。损坏文件先复制为 `.corrupt-<UTC时间>-<随机>` 再替换；无法备份则不覆盖原文件，仅本次使用临时身份并明确日志。`BZM_PROFILE` 只允许安全字符，其余稳定哈希为安全文件名（commit `c81a825`）。
 - **依据**: `src/WorldSync.Core/LocalIdentityStore.cs`、`PlayerIdentity.cs:IdentityProfile`；`Plugin.TryResolveIdentity` 记录 Created/Loaded/RecoveredFromCorruption/EphemeralOnError。
 - **验证**: Core 8 项身份测试覆盖首次生成、重载、删除重建、跨 profile/路径穿越、损坏备份、改名不变号、CSPRNG 注入与写失败降级。
+
+**P-83 固定 64m/3×3×3 把 Unity 当前激活的远处对象误判为“未加载”** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 空间兴趣 / Unity 流式对象
+- **症状/风险**: 成熟存档在玩家 `(-176.9,-5.9,-489.1)` 时，Unity 实际有 30 个 `activeInHierarchy=true` 的共享容器；旧几何过滤只覆盖其中 26 个。另外 4 个激活容器分布在约 520m/773–779m，1 个激活电池约 766m（Player Time Capsule 在 Essentials、其余在 Main），旧邻域会漏掉它们的 restore/live delta。3 个容器和 1 个电池确实 inactive，又不应靠近邻强行订阅。
+- **原因**: BZ 的 `EntityCell.GetCellSize(level, blocksPerBatch)` 是多级流式模型；大型世界根对象不等于“玩家 64m 内的对象”。固定粗 cell 是作者坐标近似，不能代表 Unity 当前加载集合。
+- **修法**: 新增每玩家每 kind 的 `ENTITY_LOADED` 完整集合；恢复前上报，之后每 5 秒刷新。显式 kind 存在时服务端只看该集合，不在集合中的对象不投递；重新加入集合时立即发当前 materialized entity。没有显式 kind 的旧客户端继续走 cell/邻域兜底（commit `8019f06`）。
+- **依据**: `Plugin.ReportLoadedEntities/ReportWorldSpatialMetadataForRestore`；`server/world_entity_loaded.go`；`world_persistence_spatial.go:reportLoadedEntities/explicitEntityLoaded/shouldDeliverEntity`。
+- **验证**: 真实 `persistent-world` 三端均 33 个基础容器、30 active、6 电池/5 active，距离 0.6–779m；匿名 `persistent-newgame` 和协议重启 E2E revision 14 均通过。
+
+**P-84 “全 kind” presence 报告让容器与电池适配器互相用空集合覆盖** — ✅ 已修
+
+- 日期: 2026-12-25
+- 模块: 客户端 `ENTITY_LOADED` 上报
+- **症状**: 真实搬运测试中 guest 本地已移动物品，host 没收到有序 `CONT_TAKE/CONT_MOVE`，三端两容器分叉。服务端日志每 5 秒出现 `container active=30 → 0`、`energy active=5 → 0` 翻转。
+- **原因**: 初版 `ReportLoadedEntities(positions)` 同时打包 container/energy，并为输入中没有的 kind 生成空集合；容器适配器先发 `energy=[]`，电池适配器又发 `container=[]`，共享缓存使两次报告来回覆盖，动作到达时 host 的 container 集合可能正好为空。
+- **修法**: API 改为 `ReportLoadedEntities(kind, positions)`，每个适配器只拥有并替换一个 kind；空集合仍可表示该 kind 当前无激活对象，但不会触碰另一类。服务端保留变化日志用于发现集合抖动（commit `8019f06`）。
+- **依据**: `Plugin.Storage.cs:ReportLoadedEntities`；`ContainerReplication/EnergyReplication.ReportEntityCells`。
+- **验证**: 修复后服务端日志每种 kind 只出现稳定 30/5，不再翻转；真实 `persistent-world` 三阶段 host/guest/reopen 通过，两个搬运容器内容一致。

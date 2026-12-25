@@ -78,3 +78,9 @@
   - `run_identity_e2e.py` 真实 Unity 5 次启动通过：Created→Loaded、profile 隔离、损坏 `.corrupt-*`、删除换号
   - 匿名 `persistent-newgame` 通过：host/guest 不同匿名 ID，真实首存/成员/交接/重启，reopen 复用 guest ID；World ID `world_0930d7f075e66500` 三端一致
   - 本机插件 DLL 更新为 `ef854edb…ce26`；工具退出后真实身份 profile 已清理，正式目录没有遗留测试身份
+- 2026-12-25 · commit `8019f06`：显式空间激活集合
+  - 真实测量发现 Unity active 对象距玩家 0.6–779m，固定 64m 会漏 4 容器/1 电池；几何降为兼容兜底
+  - 新增 `ENTITY_LOADED container|energy|base|ghost`，恢复前上报、5 秒刷新、重新激活立即补 materialized 状态
+  - 修复双适配器“全 kind”上报互相清零导致的真实搬运分叉；新增 P-83/P-84、R-41、D-36
+  - 真实 `persistent-world` 三端 33 基础/30 active 容器 + 6/5 电池通过；协议 E2E revision 14，Go race/vet、Core 27 通过
+  - 云端发布 `60a92a88…136a`，备份 `20261225-041650-entity-presence`；本机 DLL `475573dc…8776`
