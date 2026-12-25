@@ -22,6 +22,12 @@ from world_restart_e2e import (
     upload_base,
 )
 
+TOPOLOGY_CHAIN = "MgpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdlCUEJLQltYWluOkEK"
+TOPOLOGY_SPLIT = "MgpTCUEJbWFpbgktCS0JbWFpbjpBClMJQglzdG9yYWdlCS0JLQltb2Q6Qgo"
+TOPOLOGY_RECHAIN = "MgpECW1vZDpCClMJQQltYWluCS0JQgltYWluOkEKUwlCCXN0b3JhZ2UJQQktCW1haW46QQo"
+MACHINE_UID = "basemachine:filtration:cycle"
+MACHINE_ENTITY = "basemachine:" + MACHINE_UID
+
 
 def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
     root = work / "worlds"
@@ -31,6 +37,7 @@ def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
     mistakes = []
     restarts = 0
     expected = "box-a"
+    expected_machine_water = 0.0
     started = time.monotonic()
     try:
         client.send("WORLD_CREATE", "Cycle World", 2)
@@ -64,6 +71,50 @@ def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
             client.release_lease("container:" + source)
             client.release_lease("container:" + destination)
             expected = destination
+
+            client.acquire_lease("seatrucktopology:world")
+            topology_delta = (
+                TOPOLOGY_CHAIN if cycle == 0
+                else TOPOLOGY_SPLIT if cycle % 2 == 1
+                else TOPOLOGY_RECHAIN
+            )
+            client.send(
+                "ENTITY_FIELDS", "seatrucktopology", "world",
+                "delta", topology_delta,
+            )
+            topology_echo = client.wait_for(
+                {"ENTITY_FIELDS", "WORLD_ERROR"},
+                predicate=lambda message: message[0] == "WORLD_ERROR"
+                or (message[2] == "seatrucktopology"
+                    and message[3] == "world"
+                    and message[5] == str(cycle + 1)),
+            )
+            if topology_echo[0] != "ENTITY_FIELDS":
+                raise RuntimeError(
+                    f"cycle {cycle}: topology write {topology_echo}")
+            client.release_lease("seatrucktopology:world")
+
+            client.acquire_simulation(MACHINE_ENTITY)
+            client.acquire_lease(MACHINE_ENTITY)
+            expected_machine_water = float(cycle + 1)
+            client.send(
+                "ENTITY_FIELDS", "basemachine", MACHINE_UID,
+                "kind", "filtration",
+                "water_time", str(expected_machine_water),
+                "salt_time", str(cycle + 100),
+            )
+            machine_echo = client.wait_for(
+                {"ENTITY_FIELDS", "WORLD_ERROR"},
+                predicate=lambda message: message[0] == "WORLD_ERROR"
+                or (message[2] == "basemachine"
+                    and message[3] == MACHINE_UID),
+            )
+            if machine_echo[0] != "ENTITY_FIELDS":
+                raise RuntimeError(
+                    f"cycle {cycle}: machine write {machine_echo}")
+            client.release_lease(MACHINE_ENTITY)
+            client.release_simulation(MACHINE_ENTITY)
+
             client.send("WORLD_CLOSE", world_id)
             closed = client.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
             if closed[0] != "WORLD_CLOSED":
@@ -89,6 +140,24 @@ def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
             "box-b" if any(x[0] == "cycle-item" for x in items_b) else "")
         if actual != expected:
             mistakes.append(f"final item={actual}, expected={expected}")
+        topology = state.durable_entities.get("seatrucktopology|world", {})
+        actual_generation = int(topology.get("generation", "0"))
+        if actual_generation != cycles:
+            mistakes.append(
+                f"final topology generation={actual_generation}, "
+                f"expected={cycles}")
+        machine = state.durable_entities.get("basemachine|" + MACHINE_UID, {})
+        try:
+            actual_machine_water = float(machine.get("water_time", "nan"))
+        except ValueError:
+            actual_machine_water = float("nan")
+        if (
+            actual_machine_water != actual_machine_water
+            or abs(actual_machine_water - expected_machine_water) > 0.001
+        ):
+            mistakes.append(
+                f"final machine water={actual_machine_water}, "
+                f"expected={expected_machine_water}")
         client.send("WORLD_CLOSE", world_id)
         client.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
         manifest = json.loads((root / world_id / "manifest.json").read_text())
@@ -106,6 +175,10 @@ def run(binary: Path, work: Path, port: int, cycles: int) -> dict:
             "world_id": world_id,
             "expected_container": expected,
             "actual_container": actual,
+            "expected_topology_generation": cycles,
+            "actual_topology_generation": actual_generation,
+            "expected_machine_water": expected_machine_water,
+            "actual_machine_water": actual_machine_water,
             "revision": manifest["latest_revision"],
             "checkpoint_revision": manifest["checkpoint_revision"],
             "bytes": sizes,

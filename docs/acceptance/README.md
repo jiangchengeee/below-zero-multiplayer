@@ -26,7 +26,7 @@
 | 成员角色、只读与踢出 | [p1-members-20261225T184745Z.json](p1-members-20261225T184745Z.json) |
 | 四区域空间恢复 | [p1-spatial-passed-20261225T094638Z.json](p1-spatial-passed-20261225T094638Z.json) |
 | 空间协议验证 | [p1-spatial-protocol-20261225T101034Z.json](p1-spatial-protocol-20261225T101034Z.json) |
-| 长周期真实进程重启 | [p2-cycle-20261225T184752Z.json](p2-cycle-20261225T184752Z.json) |
+| 100 轮当前 P2 状态重启 | [p2-cycle-20261225T192932Z.json](p2-cycle-20261225T192932Z.json) |
 | Simulation 协议与重启 | [p2-simulation-protocol-20261225T110213Z.json](p2-simulation-protocol-20261225T110213Z.json) |
 | SeaTruck 拆分、再拼接与重启 | [1.0-seatruck-reattach-20261225T190042Z.json](1.0-seatruck-reattach-20261225T190042Z.json) |
 | 机器字段真实重启 | [p2-machines-protocol-20261225T124628Z.json](p2-machines-protocol-20261225T124628Z.json) |
