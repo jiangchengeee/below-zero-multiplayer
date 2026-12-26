@@ -47,6 +47,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (selected == null) return;
 
             LastTarget last = selected.lastTarget;
+            bool targetMissing = false;
             if (last != null)
             {
                 string kind;
@@ -63,12 +64,24 @@ namespace BelowZeroMultiplayer.WorldState
                     entity.Fields["target_kind"] = "none";
                     entity.Fields["target_uid"] = "";
                     entity.Fields["target_locked"] = "0";
+                    targetMissing = true;
+                }
+                else
+                {
+                    // The object can still exist locally while its player or
+                    // creature identity is outside this client's loaded set.
+                    // Never persist a stale target the new owner cannot bind.
+                    entity.Fields["target_kind"] = "none";
+                    entity.Fields["target_uid"] = "";
+                    entity.Fields["target_locked"] = "0";
+                    targetMissing = true;
                 }
             }
 
             float aggression;
             if (TryGetAggression(creature, out aggression))
-                entity.Fields["aggression"] = F(Mathf.Max(0f, aggression));
+                entity.Fields["aggression"] = F(
+                    targetMissing ? 0f : Mathf.Max(0f, aggression));
         }
 
         public static void Apply(

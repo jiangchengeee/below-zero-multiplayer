@@ -1,0 +1,39 @@
+{
+  "recorded_at": "2026-12-26T11:38:45+08:00",
+  "scenario": "persistent-attack-missing",
+  "ok": true,
+  "errors": [],
+  "creature_uid": "0c1f4d30-1999-4a07-82f1-c3089f8b97af",
+  "host_publish_before_yield": {
+    "injected": true,
+    "released": true,
+    "target_kind": "none",
+    "target_uid": "",
+    "target_locked": "0",
+    "aggression": "0"
+  },
+  "guest_after_takeover": {
+    "owner": "guest",
+    "target_kind": "none",
+    "target_uid": "",
+    "target_locked": "0",
+    "aggression": "0"
+  },
+  "reopen_after_go_and_unity_restart": {
+    "target_kind": "none",
+    "target_uid": "",
+    "target_locked": "0",
+    "aggression": "0"
+  },
+  "artifacts": {
+    "e2e_plugin_sha256": "e772c346bfbecb805493aff8c07926c145b4c42f5d226a655255225856567551",
+    "server_sha256": "6c76aacae53c8bf23a951b9798ba5aadf01d61405c52c2b48763ad62501eb20e"
+  },
+  "checks": [
+    "host injected a destroyed Unity target through AggressiveWhenSeeTarget.lastTarget",
+    "host published target_kind=none, empty target_uid, target_locked=0 and aggression=0 before releasing simulation ownership",
+    "guest acquired creature simulation ownership and captured the same safe-degraded state",
+    "strict validator compared host, guest and reopened creature fields",
+    "Go restarted on the same world-root and a fresh Unity process restored the persisted entity"
+  ]
+}

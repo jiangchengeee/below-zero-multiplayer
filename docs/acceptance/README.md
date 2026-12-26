@@ -40,6 +40,7 @@
 | 过滤机/反应堆生产 owner 门控与切换 | [1.0-machine-owner-runtime-20261226T022005Z.json](1.0-machine-owner-runtime-20261226T022005Z.json) |
 | SeaTruck 拓扑应用失败回滚 | [1.0-seatruck-apply-rollback-20261226T022449Z.json](1.0-seatruck-apply-rollback-20261226T022449Z.json) |
 | SeaTruck 乘客传播与座位链 | [1.0-seatruck-passenger-propagation-20261226T025218Z.json](1.0-seatruck-passenger-propagation-20261226T025218Z.json) |
+| 失效目标的 B-lite 安全降级与新 owner 接管 | [1.0-creature-missing-target-20261226T033845Z.json](1.0-creature-missing-target-20261226T033845Z.json) |
 | 同 identity 的 P2 重连与强断清理 | [1.0-identity-reconnect-20261225T192719Z.json](1.0-identity-reconnect-20261225T192719Z.json) |
 | 服务器时间驱动的权限 TTL | [1.0-server-clock-ttl-20261225T192748Z.json](1.0-server-clock-ttl-20261225T192748Z.json) |
 | Journal/checkpoint 故障注入 | [1.0-storage-fault-injection-20261225T192843Z.json](1.0-storage-fault-injection-20261225T192843Z.json) |
@@ -66,3 +67,13 @@
 - 两端 BepInEx 日志均确认 Harmony 已挂载，无 `Patching exception`。
 - 严格校验器要求 host/guest UID 一致、owner/follower 权限正确、入口与最终伤害层都有真实 blocked 计数。
 - Go 与 Unity 重启后 reopen 仍通过；临时插件和存档已恢复。
+
+## GAM-03 失效目标安全降级
+
+成功记录：
+[1.0-creature-missing-target-20261226T033845Z.json](1.0-creature-missing-target-20261226T033845Z.json)
+
+- host 把已加载攻击性生物的 `lastTarget` 替换为随后销毁的 Unity 对象；原对象仍存在但身份无法解析时，也按同样规则降级。
+- host 在释放 simulation owner 前捕获并发布 `target_kind=none / target_uid="" / target_locked=0 / aggression=0`。
+- guest 接管 creature owner 后保持空目标和零攻击性；不存在新 owner 锁死旧目标。
+- Go 与 Unity 重启后，reopen 从持久 World 恢复相同的四个安全字段；临时插件和存档已恢复。

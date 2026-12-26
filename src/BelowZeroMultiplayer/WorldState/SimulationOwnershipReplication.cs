@@ -268,6 +268,18 @@ namespace BelowZeroMultiplayer.WorldState
                     count++;
             return count;
         }
+
+        internal bool ReleaseAndYieldCreatureForTest(
+            string uid, double seconds)
+        {
+            string entity = "creature:" + uid;
+            if (string.IsNullOrEmpty(uid) || !HasFreshLocalOwner(entity))
+                return false;
+            _yieldedUntil[entity] =
+                Time.unscaledTime + Math.Max(1.0, seconds);
+            ReleaseIfOwned(entity);
+            return true;
+        }
 #endif
 
         public void ResetSession()

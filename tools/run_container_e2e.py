@@ -41,6 +41,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-machine-runtime",
     "persistent-resync-storm",
     "persistent-attack",
+    "persistent-attack-missing",
 })
 
 
@@ -59,6 +60,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-machine-runtime",
             "persistent-resync-storm",
             "persistent-attack",
+            "persistent-attack-missing",
         ],
         default="snapshot",
     )
@@ -92,6 +94,8 @@ def parse_args() -> argparse.Namespace:
     args.single_client = False
     if args.scenario == "persistent-attack":
         args.after_action = max(args.after_action, 12.0)
+    elif args.scenario == "persistent-attack-missing":
+        args.after_action = max(args.after_action, 18.0)
     elif args.scenario == "persistent-machine-conflict":
         args.after_action = max(args.after_action, 15.0)
     elif args.scenario == "persistent-machine-takeover":
@@ -232,6 +236,12 @@ def launch_game(
         action_actor = "guest"
     elif args.scenario == "persistent-attack":
         action = "attack"
+        action_actor = "both"
+    elif args.scenario == "persistent-attack-missing":
+        action = (
+            "creaturemissingtarget"
+            if role in ("host", "guest") else "none"
+        )
         action_actor = "both"
     else:
         action = (
@@ -1175,6 +1185,56 @@ def compare_attack_acceptance(
     return errors
 
 
+def compare_attack_missing_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["失效目标验收缺少 host/guest/reopen 报告"]
+
+    host_snapshot = parse_attack_snapshot(host.get("action_result"))
+    guest_snapshot = parse_attack_snapshot(guest.get("action_result"))
+    host_uid = host_snapshot.get("uid", "")
+    guest_uid = guest_snapshot.get("uid", "")
+    if not host_uid or host_uid != guest_uid:
+        errors.append(
+            f"host/guest 失效目标 UID 不一致: {host_uid!r} != {guest_uid!r}")
+    if host_snapshot.get("source") != "host":
+        errors.append("host 没有记录失效目标发布前的捕获")
+    if host_snapshot.get("injected") != "1":
+        errors.append("host 没有成功注入已销毁的目标")
+    if host_snapshot.get("released") != "1":
+        errors.append("host 没有释放失效目标的 simulation owner")
+    if guest_snapshot.get("source") != "guest":
+        errors.append("guest 没有记录接管后的安全降级状态")
+    if guest_snapshot.get("owner") != "guest":
+        errors.append("失效目标没有转移到 guest owner")
+
+    expected = {
+        "target_kind": "none",
+        "target_uid": "",
+        "target_locked": "0",
+        "aggression": "0",
+    }
+    for role, snapshot in (("host", host_snapshot), ("guest", guest_snapshot)):
+        for key, value in expected.items():
+            if snapshot.get(key) != value:
+                errors.append(
+                    f"{role} 失效目标没有安全降级 {key}: "
+                    f"{snapshot.get(key)!r} != {value!r}")
+
+    reopen_fields = durable_entity_fields(reopen).get(
+        "creature:" + host_uid, {})
+    for key, value in expected.items():
+        if reopen_fields.get(key) != value:
+            errors.append(
+                f"重启后 creature 失效目标字段丢失 {key}: "
+                f"{reopen_fields.get(key)!r} != {value!r}")
+    return errors
+
+
 def tail(path: Path, lines: int = 60) -> str:
     try:
         content = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -1439,6 +1499,9 @@ def main() -> int:
                                 errors.append(f"{role} BepInEx 日志缺少 Harmony 挂载确认")
                             if "Patching exception" in log_text:
                                 errors.append(f"{role} BepInEx 日志包含 Patching exception")
+                    if args.scenario == "persistent-attack-missing":
+                        errors.extend(compare_attack_missing_acceptance(
+                            host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-seatruck":
                         errors.extend(compare_seatruck_acceptance(
                             host_report, guest_report, reopen_report))

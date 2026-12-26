@@ -659,6 +659,19 @@ namespace BelowZeroMultiplayer
             return CreatureAttackTestHarness.ProbeDamage(uid);
         }
 
+        internal string InjectCreatureMissingTargetForTest(string uid)
+        {
+            return CreatureAttackTestHarness.InjectMissingTarget(uid);
+        }
+
+        internal bool ReleaseAndYieldCreatureSimulationForTest(
+            string uid, double seconds)
+        {
+            return _simulationOwnership != null
+                && _simulationOwnership.ReleaseAndYieldCreatureForTest(
+                    uid, seconds);
+        }
+
 #endif
 
         internal static void OnWorldCoordinatorChanged(string worldId, int coordinatorPid)

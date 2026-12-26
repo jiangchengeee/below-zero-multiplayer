@@ -91,6 +91,8 @@ python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200
 python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200 --kill-server
 python3 tools/run_container_e2e.py \
   --scenario persistent-attack --timeout 900 --settle 10 --after-action 12
+python3 tools/run_container_e2e.py \
+  --scenario persistent-attack-missing --timeout 900
 ```
 
 `persistent-attack` 只有两端结果都满足以下条件才算通过：
@@ -98,6 +100,8 @@ python3 tools/run_container_e2e.py \
 - owner `allowed_damage > 0`，目标玩家 health 下降；
 - follower 的 `blocked_scan/choose/start/entry/damage` 有真实计数，health 不下降；
 - 日志含 `BZM: Harmony Trigger 钩子已挂` 且无 `Patching exception`。
+
+`persistent-attack-missing` 必须同时验证：host 发布空目标和 `aggression=0` 后才释放 owner；guest 接管后保持相同状态；Go 与 Unity 重启后四字段仍为 `target_kind=none / target_uid="" / target_locked=0 / aggression=0`。
 
 失败时保留 `summary.json` 与必要的 `result-*.json`、`wait-*.txt` 到 `docs/acceptance/`；不要只保留终端输出。
 

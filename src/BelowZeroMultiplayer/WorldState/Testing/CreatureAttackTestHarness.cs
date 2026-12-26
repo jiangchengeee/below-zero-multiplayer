@@ -115,6 +115,42 @@ namespace BelowZeroMultiplayer.WorldState
                 + CreatureAttackDiagnostics.Snapshot();
         }
 
+        internal static string InjectMissingTarget(string uid)
+        {
+            Creature creature = Find(uid);
+            if (creature == null) return "";
+            AggressiveWhenSeeTarget[] behaviours =
+                creature.GetComponents<AggressiveWhenSeeTarget>();
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                AggressiveWhenSeeTarget behaviour = behaviours[i];
+                if (behaviour == null || behaviour.lastTarget == null) continue;
+                FieldInfo targetField = typeof(LastTarget).GetField(
+                    "<target>k__BackingField",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                FieldInfo lockedField = typeof(LastTarget).GetField(
+                    "<targetLocked>k__BackingField",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                FieldInfo aggressionField =
+                    typeof(AggressionCreatureTrait).GetField(
+                        "value", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (targetField == null || lockedField == null) continue;
+                GameObject missing = new GameObject("BZM missing target");
+                targetField.SetValue(behaviour.lastTarget, missing);
+                lockedField.SetValue(behaviour.lastTarget, true);
+                if (aggressionField != null && creature.Aggression != null)
+                    aggressionField.SetValue(creature.Aggression, 0.9f);
+                behaviour.enabled = false;
+                UnityEngine.Object.Destroy(missing);
+                AttackLastTarget[] attacks =
+                    creature.GetComponents<AttackLastTarget>();
+                for (int j = 0; j < attacks.Length; j++)
+                    if (attacks[j] != null) attacks[j].enabled = false;
+                return uid;
+            }
+            return "";
+        }
+
         private static Creature Find(string uid)
         {
             UniqueIdentifier identifier;

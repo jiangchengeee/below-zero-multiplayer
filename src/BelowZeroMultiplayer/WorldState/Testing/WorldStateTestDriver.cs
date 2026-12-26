@@ -73,6 +73,9 @@ namespace BelowZeroMultiplayer.WorldState
         private string _attackPrepare = "";
         private string _attackBefore = "";
         private double _attackWaitingSince;
+        private string _missingTargetUid = "";
+        private int _missingTargetStage;
+        private double _missingTargetStageAt;
         private double _waitDiagAt;
         private int _seaTruckCycleStage;
         private double _seaTruckDetachedAt;
@@ -702,7 +705,9 @@ namespace BelowZeroMultiplayer.WorldState
             }
             if (_action == "none"
                 || (_actionActor != _role
-                    && !(_action == "attack" && _actionActor == "both")))
+                    && !((_action == "attack"
+                            || _action == "creaturemissingtarget")
+                        && _actionActor == "both")))
             {
                 Advance(Phase.AfterAction);
                 return;
@@ -710,6 +715,11 @@ namespace BelowZeroMultiplayer.WorldState
             if (_action == "attack")
             {
                 TickCreatureAttack();
+                return;
+            }
+            if (_action == "creaturemissingtarget")
+            {
+                TickCreatureMissingTarget();
                 return;
             }
             if (_action == "leasehold")
@@ -1139,6 +1149,136 @@ namespace BelowZeroMultiplayer.WorldState
             Advance(Phase.AfterAction);
         }
 
+        private void TickCreatureMissingTarget()
+        {
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (_role == "host")
+            {
+                if (_missingTargetStage == 0)
+                {
+                    string candidate =
+                        _plugin.PickCreatureAttackCandidateForTest();
+                    string[] parts = candidate.Split('|');
+                    if (parts.Length < 6 || string.IsNullOrEmpty(parts[0]))
+                    {
+                        Fail("没有找到由 host 持有且可注入失效目标的攻击性生物");
+                        return;
+                    }
+                    _missingTargetUid = parts[0];
+                    string injected = _plugin.InjectCreatureMissingTargetForTest(
+                        _missingTargetUid);
+                    if (injected != _missingTargetUid)
+                    {
+                        Fail("无法注入已销毁的目标对象");
+                        return;
+                    }
+                    WriteAtomic(
+                        Path.Combine(_directory, "missing-target-plan.txt"),
+                        _role + "|" + _missingTargetUid + "\n");
+                    _missingTargetStage = 1;
+                    _missingTargetStageAt = now;
+                    Plugin.Log.LogInfo(
+                        "BZM-E2E 已注入失效目标 uid=" + _missingTargetUid);
+                    return;
+                }
+
+                string safe = CaptureSafeMissingTarget(_missingTargetUid);
+                if (string.IsNullOrEmpty(safe))
+                {
+                    if (now - _missingTargetStageAt > 8.0)
+                        Fail("失效目标未捕获为安全降级状态");
+                    return;
+                }
+                // Let the owner publish the cleared target/zero aggression
+                // before yielding simulation authority to the guest.
+                if (now - _missingTargetStageAt < 3.0) return;
+                if (!_plugin.ReleaseAndYieldCreatureSimulationForTest(
+                        _missingTargetUid, 10.0))
+                {
+                    Fail("无法释放失效目标 creature 的本地 simulation owner");
+                    return;
+                }
+                _actionResult = "uid=" + _missingTargetUid
+                    + ";source=host;injected=1;released=1;" + safe;
+                Plugin.Log.LogInfo(
+                    "BZM-E2E 已安全降级并释放 creature: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
+
+            if (_role != "guest") return;
+            if (_missingTargetStage == 0)
+            {
+                if (_missingTargetStageAt == 0.0)
+                    _missingTargetStageAt = now;
+                string raw = ReadTextIfExists(Path.Combine(
+                    _directory, "missing-target-plan.txt")).Trim();
+                string[] plan = raw.Split('|');
+                if (plan.Length != 2 || plan[0] != "host"
+                    || string.IsNullOrEmpty(plan[1]))
+                {
+                    if (now - _missingTargetStageAt > 40.0)
+                        Fail("等待 host 失效目标计划超时");
+                    return;
+                }
+                _missingTargetUid = plan[1];
+                _missingTargetStage = 1;
+                _missingTargetStageAt = now;
+                return;
+            }
+            if (!_plugin.IsLocalSimulationOwnerForTest(
+                    "creature:" + _missingTargetUid))
+            {
+                if (_missingTargetStage == 1
+                    && now - _missingTargetStageAt > 30.0)
+                    Fail("guest 未在期限内接管失效目标 creature");
+                return;
+            }
+            if (_missingTargetStage == 1)
+            {
+                _missingTargetStage = 2;
+                _missingTargetStageAt = now;
+            }
+            string guestSafe = CaptureSafeMissingTarget(_missingTargetUid);
+            if (string.IsNullOrEmpty(guestSafe))
+            {
+                if (now - _missingTargetStageAt > 8.0)
+                    Fail("guest 接管后没有捕获安全降级的目标状态");
+                return;
+            }
+            _actionResult = "uid=" + _missingTargetUid
+                + ";source=guest;owner=guest;" + guestSafe;
+            Plugin.Log.LogInfo(
+                "BZM-E2E 新 owner 保持安全降级: " + _actionResult);
+            Advance(Phase.AfterAction);
+        }
+
+        private string CaptureSafeMissingTarget(string uid)
+        {
+            List<DurableEntityObservation> entities =
+                _plugin.CaptureDurableEntitiesForTest();
+            for (int i = 0; i < entities.Count; i++)
+            {
+                DurableEntityObservation entity = entities[i];
+                if (entity == null || entity.Kind != "creature"
+                    || entity.Uid != uid || entity.Fields == null)
+                    continue;
+                string kind, targetUid, locked, aggression;
+                if (!entity.Fields.TryGetValue("target_kind", out kind)
+                    || !entity.Fields.TryGetValue("target_uid", out targetUid)
+                    || !entity.Fields.TryGetValue("target_locked", out locked)
+                    || !entity.Fields.TryGetValue("aggression", out aggression))
+                    return "";
+                if (kind != "none" || targetUid != "" || locked != "0"
+                    || aggression != "0")
+                    return "";
+                return "target_kind=" + kind + ";target_uid=" + targetUid
+                    + ";target_locked=" + locked
+                    + ";aggression=" + aggression;
+            }
+            return "";
+        }
+
         private void Advance(Phase phase)
         {
             _phase = phase;
@@ -1193,7 +1333,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-machine-takeover"
                     || _scenario == "persistent-machine-runtime"
                     || _scenario == "persistent-resync-storm"
-                    || _scenario == "persistent-attack";
+                    || _scenario == "persistent-attack"
+                    || _scenario == "persistent-attack-missing";
             }
         }
 

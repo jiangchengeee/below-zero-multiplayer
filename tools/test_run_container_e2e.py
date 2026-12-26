@@ -132,6 +132,41 @@ class ReportComparisonTests(unittest.TestCase):
             run_container_e2e.compare_attack_acceptance(host, bad_guest)
         )
 
+    def test_attack_missing_target_requires_safe_degradation_and_restart(self):
+        uid = "stalker-1"
+        safe = (
+            "target_kind=none;target_uid=;target_locked=0;aggression=0"
+        )
+        host = {
+            "action_result": (
+                f"uid={uid};source=host;injected=1;released=1;{safe}"
+            ),
+        }
+        guest = {
+            "action_result": f"uid={uid};source=guest;owner=guest;{safe}",
+        }
+        reopen = {
+            "durable_entities": [{
+                "kind": "creature",
+                "uid": uid,
+                "fields": {
+                    "target_kind": "none",
+                    "target_uid": "",
+                    "target_locked": "0",
+                    "aggression": "0",
+                },
+            }],
+        }
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_attack_missing_acceptance(
+                host, guest, reopen),
+        )
+        reopen["durable_entities"][0]["fields"]["target_locked"] = "1"
+        errors = run_container_e2e.compare_attack_missing_acceptance(
+            host, guest, reopen)
+        self.assertTrue(any("重启后" in error for error in errors))
+
     def test_machine_conflict_requires_old_owner_to_be_suppressed(self):
         uid = "machine-1"
         entity = f"basemachine:{uid}"
