@@ -3,27 +3,27 @@
   "release": "1.0.0",
   "protocol_version": 1,
   "license": "GPL-3.0-only",
-  "generated_at": "2026-12-26T07:09:27+00:00",
+  "generated_at": "2026-12-26T07:18:21+00:00",
   "artifacts": {
     "client_plugin": {
       "file": "BelowZeroMultiplayer.dll",
-      "bytes": 549888,
-      "sha256": "b37fb47f64a60dfa87273160c391869bb0c833f0428224e89922a9e937ca3128"
+      "bytes": 558592,
+      "sha256": "bd6dcccc156bf33ece45266c6e7e3f2bb30b7f4e6d05b272dedadd5ebeaf8ad0"
     },
     "server_macos_amd64": {
       "file": "bzm-server-darwin-amd64",
-      "bytes": 7094272,
-      "sha256": "d195e0b7176660a6d7e88efb0a7d5b30c6c676c870da724ee3b9d1e7df2388aa"
+      "bytes": 7110672,
+      "sha256": "269530f6fee9c4fb31e56a201f8bbb97993af56530bcec5c6d304765d61f5676"
     },
     "server_linux_amd64": {
       "file": "bzm-server-linux-amd64",
-      "bytes": 7041184,
-      "sha256": "8552183646fe0e46eeb78cb3efaee377ab7ebe2408a86f04daae2c14007c5952"
+      "bytes": 7057568,
+      "sha256": "74c516287d7ce76666fa81a5ddf8e7574bde6319b2813487258796f51327e4b6"
     },
     "server_windows_amd64": {
       "file": "bzm-server-windows-amd64.exe",
-      "bytes": 7215616,
-      "sha256": "68ea0e75354cdc31efe55f85bcc6c836b44357bb6b146774c6377abe19c596a0"
+      "bytes": 7234048,
+      "sha256": "2282f289d9f24fe4c1808f5801e6bc3ca43e8828dc7924ad0ba4283cc164d6ac"
     }
   },
   "distribution_files": {
@@ -44,8 +44,8 @@
       "sha256": "36a0960119ee4e518a0cd93b5b8d413af24ec659ac279bac17db0396871cecac"
     },
     "docs/玩法与身份手册.md": {
-      "bytes": 4905,
-      "sha256": "a50e1eed0936db633d6d3008ee34107e2357ba2a5fb10e59843fc7c33d3f528b"
+      "bytes": 5376,
+      "sha256": "93d33af23a29e2c1a9d611bb0d392ccceb2515a6ff79c9a802ef0b2255d1614d"
     },
     "docs/1.0兼容矩阵.md": {
       "bytes": 3439,
@@ -57,9 +57,9 @@
     }
   },
   "source_tree": {
-    "digest_sha256": "3ee7e67f10c8634a5cc6b8f9903b35a19f062fe0af192df5e71ff5962e15c57a",
-    "file_count": 287,
-    "uncompressed_bytes": 3986080,
+    "digest_sha256": "bd87feef0732f836d97edba0fed0317fe64c5905640e7239000e1ee21d9cb1f4",
+    "file_count": 289,
+    "uncompressed_bytes": 4013487,
     "excluded": [
       "build caches and binaries",
       "outputs/",

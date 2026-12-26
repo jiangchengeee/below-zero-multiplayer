@@ -463,6 +463,7 @@ namespace BelowZeroMultiplayer
             _uiPreviewShown = true;
             if (page == "room") _ui.OpenRoomPageForPreview();
             else if (page == "detail") _ui.OpenDetailPageForPreview();
+            else if (page == "myrooms") _ui.OpenMyRoomsPageForPreview();
             else _ui.OpenWorldPageForPreview(page == "create");
         }
 #endif

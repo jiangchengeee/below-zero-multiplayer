@@ -458,6 +458,10 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldJoin(c, msg)
 	case proto.TypeWorldClose:
 		s.handleWorldClose(c, msg)
+	case proto.TypeWorldLeaveRoom:
+		s.handleWorldLeaveRoom(c, msg)
+	case proto.TypeWorldTransferCreator:
+		s.handleWorldTransferCreator(c, msg)
 	case proto.TypeWorldDelete:
 		s.handleWorldDelete(c, msg)
 	case proto.TypeWorldRestore:
@@ -1774,6 +1778,8 @@ func worldErrorCode(err error) string {
 		return "not_member"
 	case errors.Is(err, worldmanager.ErrNotCreator):
 		return "not_creator"
+	case errors.Is(err, worldmanager.ErrTransferRequired):
+		return "transfer_required"
 	case errors.Is(err, worldmanager.ErrNotReady):
 		return "not_ready"
 	case errors.Is(err, worldmanager.ErrActive):

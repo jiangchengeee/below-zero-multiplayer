@@ -254,6 +254,8 @@ namespace BelowZeroMultiplayer
             BuildSavePickPage();
             BuildRoomPage();
             BuildDetailPage();
+            BuildMyRoomsPage();
+            BuildTransferPage();
             BuildToast();
             ShowPage(_lobbyPage);
         }
@@ -327,6 +329,8 @@ namespace BelowZeroMultiplayer
 
             MakeButton(_lobbyPage.transform, Loc.T("创建房间", "Create room"), new Vector2(245f, 210f), new Vector2(130f, 44f),
                 () => ShowPage(_createPage), BtnKind.Primary);
+            MakeButton(_lobbyPage.transform, Loc.T("我的房间", "My rooms"), new Vector2(385f, 210f), new Vector2(130f, 44f),
+                () => OpenMyRooms());
 
             // 房间列表容器
             GameObject listRoot = new GameObject("RoomList");
@@ -487,6 +491,8 @@ namespace BelowZeroMultiplayer
             {
                 _detailPage.SetActive(page == _detailPage);
             }
+            if (_myRoomsPage != null) _myRoomsPage.SetActive(page == _myRoomsPage);
+            if (_transferPage != null) _transferPage.SetActive(page == _transferPage);
 
             if (page == _detailPage)
             {
@@ -503,6 +509,14 @@ namespace BelowZeroMultiplayer
             else if (page == _savePickPage)
             {
                 _title.text = Loc.T("选择存档", "Choose save");
+            }
+            else if (page == _myRoomsPage)
+            {
+                _title.text = Loc.T("我的房间", "My rooms");
+            }
+            else if (page == _transferPage)
+            {
+                _title.text = Loc.T("转让房主", "Transfer host");
             }
             else
             {
@@ -729,10 +743,12 @@ namespace BelowZeroMultiplayer
 
         // ================= 跟服务器打交道 =================
 
-        private void RequestRoomList(string search)
+        private void RequestRoomList(string search, bool forMyRooms = false)
         {
+            _listForMyRooms = forMyRooms;
             _rooms.Clear();
             ClearRoomListUi();
+            if (forMyRooms) ClearMyRoomLists();
 
             if (Sender == null)
             {
@@ -819,6 +835,7 @@ namespace BelowZeroMultiplayer
                 case "WORLD_DOWNLOAD_READY":
                 case "WORLD_ICON":
                 case "WORLD_CLOSED":
+                case "WORLD_LEFT":
                 case "WORLD_DELETED":
                 case "WORLD_RESTORED":
                 case "WORLD_IMPORT_READY":
@@ -967,6 +984,8 @@ namespace BelowZeroMultiplayer
 
         private void ShowRoomDetail(RoomEntry r)
         {
+            _detailReturnPage = _myRoomsPage != null && _myRoomsPage.activeSelf
+                ? _myRoomsPage : _lobbyPage;
             _detailRoom = r;
             _detailMemberEntries.Clear();
 
@@ -1250,7 +1269,7 @@ namespace BelowZeroMultiplayer
 
             // ---- 底部按钮 ----
             MakeButton(_detailPage.transform, Loc.T("← 返回", "← Back"), new Vector2(-390f, -255f),
-                new Vector2(130f, 44f), () => ShowPage(_lobbyPage));
+                new Vector2(130f, 44f), ReturnFromRoomDetail);
 
             MakeButton(_detailPage.transform, Loc.T("加入房间", "Join room"), new Vector2(330f, -250f),
                 new Vector2(220f, 48f), OnClickJoinDetail, BtnKind.Primary);

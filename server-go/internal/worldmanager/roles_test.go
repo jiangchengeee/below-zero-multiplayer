@@ -243,3 +243,35 @@ func TestActiveCoordinatorMustHandoffBeforeKick(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTransferCreatorThenOriginalOwnerCanLeave(t *testing.T) {
+	manager, _, record, creator, member, _ := policyFixture(t, world.JoinOpen, false)
+	if _, _, err := manager.RequestJoin(member, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.TransferCreator(member, creator, record.ID); !errors.Is(err, ErrNotCreator) {
+		t.Fatalf("member transfer error = %v", err)
+	}
+	if _, err := manager.LeaveWorld(creator, record.ID); !errors.Is(err, ErrTransferRequired) {
+		t.Fatalf("creator leave error = %v", err)
+	}
+	transferred, err := manager.TransferCreator(creator, member, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if transferred.Creator != member || !transferred.IsMember(creator) ||
+		transferred.RoleOf(member) != world.RoleCreator ||
+		transferred.RoleOf(creator) != world.RoleMember {
+		t.Fatalf("transferred record = %#v", transferred)
+	}
+	left, err := manager.LeaveWorld(creator, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left.IsMember(creator) || left.Creator != member {
+		t.Fatalf("after creator leave = %#v", left)
+	}
+	if _, err := manager.LeaveWorld(member, record.ID); !errors.Is(err, ErrTransferRequired) {
+		t.Fatalf("new creator leave error = %v", err)
+	}
+}

@@ -448,6 +448,33 @@ func (r *Record) KickMember(target identity.ID, now time.Time) error {
 	return r.Validate()
 }
 
+func (r *Record) RemoveMember(target identity.ID, now time.Time) error {
+	if target == r.Creator || !r.IsMember(target) {
+		return ErrForbidden
+	}
+	if r.Status == StatusActive && r.Coordinator == target {
+		return ErrActiveCoordinator
+	}
+	r.Members = removeIdentity(r.Members, target)
+	r.Admins = removeIdentity(r.Admins, target)
+	r.ReadOnly = removeIdentity(r.ReadOnly, target)
+	r.Applications = removeIdentity(r.Applications, target)
+	touch(r, now)
+	return r.Validate()
+}
+
+func (r *Record) TransferCreator(target identity.ID, now time.Time) error {
+	if target == r.Creator || !r.IsMember(target) {
+		return ErrForbidden
+	}
+	r.Creator = target
+	r.Admins = removeIdentity(r.Admins, target)
+	r.ReadOnly = removeIdentity(r.ReadOnly, target)
+	r.Blocked = removeIdentity(r.Blocked, target)
+	touch(r, now)
+	return r.Validate()
+}
+
 func validateRoleList(
 	name string, values, members []identity.ID, creator identity.ID,
 ) error {

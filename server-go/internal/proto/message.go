@@ -103,6 +103,9 @@ const (
 	TypeWorldCoordinator        = "WORLD_COORDINATOR" // S→C: <worldId> <newPid> <identity> <epoch> <name>
 	TypeWorldClose              = "WORLD_CLOSE"
 	TypeWorldClosed             = "WORLD_CLOSED"
+	TypeWorldLeaveRoom          = "WORLD_LEAVE_ROOM"       // C→S: <worldId>
+	TypeWorldLeft               = "WORLD_LEFT"             // S→C: <worldId>
+	TypeWorldTransferCreator    = "WORLD_TRANSFER_CREATOR" // C→S: <worldId> <identity>
 	TypeWorldDelete             = "WORLD_DELETE"
 	TypeWorldDeleted            = "WORLD_DELETED"
 	TypeWorldRestore            = "WORLD_RESTORE"

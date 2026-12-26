@@ -19,14 +19,15 @@ import (
 )
 
 var (
-	ErrNotMember      = errors.New("player is not a member of this world")
-	ErrNotCreator     = errors.New("only the world creator can do this")
-	ErrNotReady       = errors.New("world has no base save yet")
-	ErrActive         = errors.New("world already has an active session")
-	ErrNotActive      = errors.New("world has no active session")
-	ErrNotCoordinator = errors.New("only the active coordinator can close this session")
-	ErrWorldLimit     = errors.New("creator reached the world limit")
-	ErrInvalidInput   = errors.New("invalid world request")
+	ErrNotMember        = errors.New("player is not a member of this world")
+	ErrNotCreator       = errors.New("only the world creator can do this")
+	ErrNotReady         = errors.New("world has no base save yet")
+	ErrActive           = errors.New("world already has an active session")
+	ErrNotActive        = errors.New("world has no active session")
+	ErrNotCoordinator   = errors.New("only the active coordinator can close this session")
+	ErrWorldLimit       = errors.New("creator reached the world limit")
+	ErrInvalidInput     = errors.New("invalid world request")
+	ErrTransferRequired = errors.New("transfer room ownership before leaving")
 )
 
 const MaxWorldsPerCreator = 20
@@ -152,6 +153,53 @@ func (m *Manager) KickMember(
 			return world.ErrForbidden
 		}
 		if err := record.KickMember(target, m.now()); err != nil {
+			return err
+		}
+		updated = *record
+		return nil
+	})
+	return updated, err
+}
+
+func (m *Manager) LeaveWorld(
+	actor identity.ID, worldID string,
+) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var updated world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if !record.IsMember(actor) {
+			return world.ErrNotMember
+		}
+		if record.Creator == actor {
+			return ErrTransferRequired
+		}
+		if err := record.RemoveMember(actor, m.now()); err != nil {
+			return err
+		}
+		updated = *record
+		return nil
+	})
+	return updated, err
+}
+
+func (m *Manager) TransferCreator(
+	actor, target identity.ID, worldID string,
+) (world.Record, error) {
+	if !target.Valid() {
+		return world.Record{}, ErrInvalidInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var updated world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if record.Creator != actor {
+			return ErrNotCreator
+		}
+		if target == actor || !record.IsMember(target) {
+			return world.ErrForbidden
+		}
+		if err := record.TransferCreator(target, m.now()); err != nil {
 			return err
 		}
 		updated = *record

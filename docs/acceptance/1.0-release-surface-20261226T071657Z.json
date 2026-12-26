@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "recorded_at": "2026-12-26T07:09:06.360064+00:00",
+  "recorded_at": "2026-12-26T07:16:57.756849+00:00",
   "strict_build": {
     "treat_warnings_as_errors": true,
     "production_warnings": 0,
@@ -39,16 +39,16 @@
   "production": {
     "ok": true,
     "artifact": "production-release",
-    "bytes": 549888,
-    "sha256": "b37fb47f64a60dfa87273160c391869bb0c833f0428224e89922a9e937ca3128",
+    "bytes": 558592,
+    "sha256": "bd6dcccc156bf33ece45266c6e7e3f2bb30b7f4e6d05b272dedadd5ebeaf8ad0",
     "forbidden_present": [],
     "required_missing": []
   },
   "e2e": {
     "ok": true,
     "artifact": "e2e-release",
-    "bytes": 618496,
-    "sha256": "8e59f409abe4fd2591719f66f814bb9db737d9eb049bb00f393573c9ba645f7c",
+    "bytes": 627200,
+    "sha256": "12bd84de02a91181af57a71d922f042b375aae8c0eed31299234ccbf8b4848a5",
     "forbidden_present": [],
     "required_missing": []
   }

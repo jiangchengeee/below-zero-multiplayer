@@ -296,7 +296,10 @@ namespace BelowZeroMultiplayer
                     break;
 
                 case "WORLD_LIST_END":
-                    RebuildRoomList();
+                    if (_listForMyRooms && _myRoomsPage != null && _myRoomsPage.activeSelf)
+                        RebuildMyRooms();
+                    else
+                        RebuildRoomList();
                     break;
 
                 case "WORLD_JOIN_PENDING":
@@ -372,8 +375,19 @@ namespace BelowZeroMultiplayer
                     break;
 
                 case "WORLD_DELETED":
-                    _hint.text = Loc.T("房间已移入删除保留区", "Room moved to deletion retention");
-                    RequestRoomList(null);
+                    _hint.text = Loc.T("房间已删除", "Room deleted");
+                    if (_myRoomsPage != null && _myRoomsPage.activeSelf)
+                        RequestRoomList(null, true);
+                    else
+                        RequestRoomList(null);
+                    break;
+
+                case "WORLD_LEFT":
+                    _hint.text = Loc.T("已退出房间", "Left the room");
+                    if (_myRoomsPage != null && _myRoomsPage.activeSelf)
+                        RequestRoomList(null, true);
+                    else
+                        RequestRoomList(null);
                     break;
 
                 case "WORLD_RESTORED":
@@ -860,6 +874,8 @@ namespace BelowZeroMultiplayer
                     return Loc.T("你当前不在这个房间里", "You are not currently in this room");
                 case "not_creator":
                     return Loc.T("只有房主可以执行此操作", "Only the host can do that");
+                case "transfer_required":
+                    return Loc.T("请先转让房主，再退出房间", "Transfer room ownership before leaving");
                 case "already_active":
                     return Loc.T("房间正在另一场会话中运行", "The room already has an active session");
                 case "world_limit":

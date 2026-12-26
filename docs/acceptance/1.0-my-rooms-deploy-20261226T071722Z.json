@@ -1,0 +1,46 @@
+{
+  "recorded_at": "2026-12-26T07:18:00Z",
+  "task": "my-rooms-management",
+  "ok": true,
+  "ui": {
+    "entry": "大厅 · 我的房间",
+    "columns": ["我创建的", "我加入的"],
+    "created_actions": ["查看", "转让房主", "删除", "退出"],
+    "joined_actions": ["查看", "退出"],
+    "transfer_page": "lists other members with online state and Make Host button",
+    "empty_states": true
+  },
+  "server": {
+    "world_leave_room": true,
+    "world_transfer_creator": true,
+    "creator_leave_requires_transfer": true,
+    "transfer_keeps_old_owner_as_member": true,
+    "public_live_smoke": {
+      "create_import_open_join": true,
+      "transfer_host": true,
+      "old_owner_leave": true,
+      "new_owner_close_delete": true,
+      "temporary_world_deleted": true
+    }
+  },
+  "tests": {
+    "go_test_race_server": true,
+    "go_vet": true,
+    "world_worldmanager_proto_server_tests": true,
+    "strict_production_warnings": 0,
+    "strict_e2e_warnings": 0,
+    "my_rooms_preview_1280x720": true
+  },
+  "artifacts": {
+    "client_plugin_sha256": "bd6dcccc156bf33ece45266c6e7e3f2bb30b7f4e6d05b272dedadd5ebeaf8ad0",
+    "client_plugin_bytes": 558592,
+    "server_linux_sha256": "74c516287d7ce76666fa81a5ddf8e7574bde6319b2813487258796f51327e4b6"
+  },
+  "deployment": {
+    "host": "8.148.11.139",
+    "backup": "/opt/bzm/backups/release-myrooms-20261226T071722Z",
+    "backup_checksums": "all OK",
+    "service_active": true,
+    "installed_hash_matches": true
+  }
+}

@@ -156,6 +156,73 @@ func (s *Server) handleWorldMemberReject(c *hub.Client, msg proto.Message) {
 		proto.Build(proto.TypeWorldJoinRejected, record.ID))
 }
 
+func (s *Server) handleWorldLeaveRoom(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "leave", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "leave", "identity_required")
+		return
+	}
+	worldID := msg.Arg(0)
+	record, err := s.worlds.Get(worldID)
+	if err != nil {
+		s.worldError(c, "leave", worldErrorCode(err))
+		return
+	}
+	if record.Creator == actor {
+		s.worldError(c, "leave", "transfer_required")
+		return
+	}
+	if !record.IsMember(actor) {
+		s.worldError(c, "leave", "not_member")
+		return
+	}
+	if c.Room != nil && c.Room.ID == worldID {
+		s.leaveRoom(c, "left the room")
+	}
+	record, err = s.worlds.LeaveWorld(actor, worldID)
+	if err != nil {
+		s.worldError(c, "leave", worldErrorCode(err))
+		return
+	}
+	s.revokeIdentityWorldAuthority(record.ID, actor)
+	c.SendMessage(proto.Build(proto.TypeWorldLeft, record.ID))
+}
+
+func (s *Server) handleWorldTransferCreator(c *hub.Client, msg proto.Message) {
+	if s.worlds == nil {
+		s.worldError(c, "transfer", "world_store_unavailable")
+		return
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		s.worldError(c, "transfer", "identity_required")
+		return
+	}
+	target, err := identity.Parse(msg.Arg(1))
+	if err != nil {
+		s.worldError(c, "transfer", "invalid_identity")
+		return
+	}
+	record, err := s.worlds.TransferCreator(actor, target, msg.Arg(0))
+	if err != nil {
+		s.worldError(c, "transfer", worldErrorCode(err))
+		return
+	}
+	toTarget := proto.Build(proto.TypeWorldMemberUpdated,
+		record.ID, string(target), string(world.RoleCreator))
+	toActor := proto.Build(proto.TypeWorldMemberUpdated,
+		record.ID, string(actor), string(world.RoleMember))
+	s.sendWorldIdentity(target, toTarget)
+	c.SendMessage(toActor)
+	if runtimeRoom, ok := s.worldRuntime.get(record.ID); ok {
+		runtimeRoom.Broadcast(toTarget, 0)
+	}
+}
+
 func (s *Server) broadcastWorldMemberUpdate(
 	requester *hub.Client, worldID string, target identity.ID, role string,
 ) []byte {

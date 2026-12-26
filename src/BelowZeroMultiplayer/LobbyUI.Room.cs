@@ -454,6 +454,8 @@ namespace BelowZeroMultiplayer
                 });
                 RebuildDetailMemberRows();
             }
+            if (_transferPage != null && _transferPage.activeSelf)
+                AddTransferCandidate(worldID, id, role, online, displayName);
         }
 
         private void ApplyWorldApplicant(string worldID, string id)
@@ -481,6 +483,8 @@ namespace BelowZeroMultiplayer
             {
                 RebuildDetailMemberRows();
             }
+            if (_transferPage != null && _transferPage.activeSelf)
+                FinishTransferMembers(worldID);
         }
 
         private void OnApplicantDecided(string id, string decision)
@@ -511,6 +515,19 @@ namespace BelowZeroMultiplayer
                 ShowPage(_lobbyPage);
                 RequestRoomList(null);
                 return;
+            }
+            if (id == Plugin.CurrentPlayerIdentity && _transferPage != null
+                && _transferPage.activeSelf)
+            {
+                _hint.text = Loc.T("已转让房主", "Host transferred");
+                ShowPage(_myRoomsPage);
+                RequestRoomList(null, true);
+                return;
+            }
+            if (id == Plugin.CurrentPlayerIdentity && _myRoomsPage != null
+                && _myRoomsPage.activeSelf)
+            {
+                RequestRoomList(null, true);
             }
             if (worldID == _roomId)
             {
