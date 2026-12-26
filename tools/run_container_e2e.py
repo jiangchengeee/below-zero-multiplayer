@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import csv
 import json
 import os
 import re
@@ -197,13 +198,7 @@ def run_checked(command: list[str], cwd: Path) -> None:
 def plugin_processes_running() -> bool:
     try:
         if IS_WINDOWS:
-            result = subprocess.run(
-                ["tasklist", "/FI", "IMAGENAME eq SubnauticaZero.exe", "/NH"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            return "SubnauticaZero.exe" in result.stdout
+            return bool(list_game_pids())
         result = subprocess.run(
             ["pgrep", "-f", "Subnautica Below Zero"],
             capture_output=True,
@@ -213,6 +208,61 @@ def plugin_processes_running() -> bool:
         return result.returncode == 0 and bool(result.stdout.strip())
     except OSError:
         return False
+
+
+def list_game_pids() -> list[int]:
+    if not IS_WINDOWS:
+        return []
+    try:
+        result = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq SubnauticaZero.exe", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError:
+        return []
+    pids: list[int] = []
+    for row in csv.reader(result.stdout.splitlines()):
+        if len(row) < 2 or row[0].lower() != "subnauticazero.exe":
+            continue
+        try:
+            pids.append(int(row[1]))
+        except ValueError:
+            continue
+    return pids
+
+
+class WindowsGameProcess:
+    """Track the real game process after Steam relaunches the executable."""
+
+    def __init__(self, pid: int, log_file: Any):
+        self.pid = pid
+        self._bzm_log_file = log_file
+
+    def poll(self) -> int | None:
+        return None if self.pid in list_game_pids() else 0
+
+    def terminate(self) -> None:
+        subprocess.run(
+            ["taskkill", "/PID", str(self.pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+    kill = terminate
+
+    def wait(self, timeout: float | None = None) -> int:
+        deadline = (
+            time.monotonic() + timeout
+            if timeout is not None else float("inf")
+        )
+        while self.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+        return 0
 
 
 def install_plugin(game_dir: Path, run_dir: Path) -> tuple[Path, Path | None]:
@@ -396,6 +446,7 @@ def launch_game(
                 **popen_kwargs(),
             )
             time.sleep(8.0)
+    existing_game_pids = set(list_game_pids()) if IS_WINDOWS else set()
     process = subprocess.Popen(
         command,
         cwd=game_dir,
@@ -405,6 +456,24 @@ def launch_game(
         **popen_kwargs(),
     )
     process._bzm_log_file = stdout_file  # type: ignore[attr-defined]
+    if IS_WINDOWS:
+        deadline = time.monotonic() + 40.0
+        real_pid: int | None = None
+        while time.monotonic() < deadline:
+            new_pids = [
+                pid for pid in list_game_pids()
+                if pid not in existing_game_pids
+            ]
+            if new_pids:
+                real_pid = max(new_pids)
+                break
+            time.sleep(0.5)
+        if real_pid is None:
+            raise RuntimeError(f"{role} 的实际 Unity 游戏进程没有出现")
+        stdout_file.close()
+        process = WindowsGameProcess(real_pid, stdout_file)
+        print(f"启动 {role}: pid={process.pid} log={stdout_path}", flush=True)
+        return process
     print(f"启动 {role}: pid={process.pid} log={stdout_path}", flush=True)
     return process
 
