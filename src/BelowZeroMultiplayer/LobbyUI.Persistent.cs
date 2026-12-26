@@ -53,6 +53,7 @@ namespace BelowZeroMultiplayer
         private bool _downloadedWorldPublic;
         private int _downloadedWorldHostPid;
         private volatile bool _worldDownloading;
+        private volatile int _worldDownloadTotal;
         private volatile int _worldDownloadReceived;
         private volatile string _worldDownloadError;
         private string _worldSessionId;
@@ -776,9 +777,12 @@ namespace BelowZeroMultiplayer
             }
             if (_worldDownloading && _hint != null)
             {
-                _hint.text = string.Format(Loc.T("正在下载房间存档… {0:0.0} MB",
-                    "Downloading room save… {0:0.0} MB"),
-                    _worldDownloadReceived / 1048576.0);
+                int percent = Mathf.Clamp(
+                    _worldDownloadReceived * 100 / Math.Max(1, _worldDownloadTotal),
+                    0, 100);
+                _hint.text = string.Format(
+                    Loc.T("正在下载存档… {0}%", "Downloading save… {0}%"),
+                    percent);
             }
             if (_worldDownloadError != null)
             {
@@ -791,6 +795,8 @@ namespace BelowZeroMultiplayer
         {
             if (_worldDownloading || _worldDownloadPaths.Count != fileCount) return;
             _worldDownloading = true;
+            _worldDownloadTotal = Math.Max(1, total);
+            _worldDownloadReceived = 0;
             string worldID = _worldDownloadID;
             string worldName = _pendingJoinWorldName ?? worldID;
             int maxPlayers = _pendingJoinWorldMax;
