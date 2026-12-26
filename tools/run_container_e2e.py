@@ -457,12 +457,13 @@ def launch_game(
     )
     process._bzm_log_file = stdout_file  # type: ignore[attr-defined]
     if IS_WINDOWS:
+        launcher_pid = process.pid
         deadline = time.monotonic() + 40.0
         real_pid: int | None = None
         while time.monotonic() < deadline:
             new_pids = [
                 pid for pid in list_game_pids()
-                if pid not in existing_game_pids
+                if pid not in existing_game_pids and pid != launcher_pid
             ]
             if new_pids:
                 real_pid = max(new_pids)
