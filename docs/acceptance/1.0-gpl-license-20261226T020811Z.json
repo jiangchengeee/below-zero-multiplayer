@@ -1,0 +1,15 @@
+{
+  "recorded_at": "2026-12-26T02:08:11Z",
+  "ok": true,
+  "project_license": "GPL-3.0-only",
+  "license_sha256": "40b9d826c6e037bab5359f0f2b1ade3cf2394b80290736bcca32af6986f6dbb1",
+  "third_party_runtime_modules": 12,
+  "third_party_license_files": 10,
+  "vendored_source_notice": "src/BelowZeroMultiplayer/kcp2k/LICENSE-kcp2k.txt",
+  "checks": [
+    "root LICENSE contains the canonical GNU GPL version 3 text",
+    "README identifies the project as GPL-3.0-only and links the notices",
+    "Go binary runtime modules were enumerated from go version -m",
+    "third-party license texts are retained under third_party/licenses"
+  ]
+}

@@ -41,6 +41,10 @@ python3 tools/audit_release_surface.py
 
 完整命令、真实 Unity 场景和发布步骤见 [harness/commands.md](harness/commands.md)。
 
+## 许可证
+
+本项目代码采用 **GPL-3.0-only**，见 [LICENSE](LICENSE)。第三方组件及其许可证原文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
 ## 文档
 
 - [文档导航](docs/README.md)
