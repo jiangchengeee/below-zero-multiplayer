@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using HarmonyLib;
+using UnityEngine;
 
 namespace BelowZeroMultiplayer.WorldState.Patches
 {
@@ -7,6 +8,10 @@ namespace BelowZeroMultiplayer.WorldState.Patches
     {
         private static readonly HashSet<CrafterLogic> LocalCrafters =
             new HashSet<CrafterLogic>();
+        private static readonly HashSet<CrafterLogic> RemoteCrafters =
+            new HashSet<CrafterLogic>();
+        private static readonly Dictionary<string, float> TakeoverReadyAt =
+            new Dictionary<string, float>(System.StringComparer.Ordinal);
 #if BZM_E2E
         private static int _blockedLocalUpdates;
         private static int _blockedFiltrationUpdates;
@@ -26,12 +31,70 @@ namespace BelowZeroMultiplayer.WorldState.Patches
 
         public static void ForgetIfIdle(CrafterLogic logic)
         {
-            if (logic != null && !logic.inProgress) LocalCrafters.Remove(logic);
+            if (logic != null && !logic.inProgress)
+                LocalCrafters.Remove(logic);
+            // inProgress flips false just before NotifyEnd and the native
+            // pick-up callback. Remote markers must survive that final frame
+            // and are cleared only by an authoritative recipe=-1 apply.
+        }
+
+        public static void MarkRemote(CrafterLogic logic)
+        {
+            if (logic == null || LocalCrafters.Contains(logic)) return;
+            RemoteCrafters.Add(logic);
+        }
+
+        public static void ClearRemote(CrafterLogic logic)
+        {
+            if (logic == null || !RemoteCrafters.Remove(logic)) return;
+            string uid = UnityBaseMachineWorld.CrafterUid(logic);
+            RemoveTakeover("basemachine:" + uid);
+        }
+
+        public static void MarkOwnerReleased(string entity)
+        {
+            if (!HasRemoteCrafter(entity)) return;
+            TakeoverReadyAt[entity] = Time.unscaledTime + 0.5f;
+        }
+
+        public static void MarkRemoteOwner(string entity)
+        {
+            RemoveTakeover(entity);
+        }
+
+        public static bool IsRemote(CrafterLogic logic)
+        {
+            return logic != null && RemoteCrafters.Contains(logic);
+        }
+
+        public static bool IsTakeoverReady(string entity)
+        {
+            float readyAt;
+            return TakeoverReadyAt.TryGetValue(entity, out readyAt)
+                && Time.unscaledTime >= readyAt;
+        }
+
+        private static bool HasRemoteCrafter(string entity)
+        {
+            foreach (CrafterLogic logic in RemoteCrafters)
+            {
+                if (logic == null) continue;
+                string uid = UnityBaseMachineWorld.CrafterUid(logic);
+                if ("basemachine:" + uid == entity) return true;
+            }
+            return false;
+        }
+
+        private static void RemoveTakeover(string entity)
+        {
+            if (!string.IsNullOrEmpty(entity)) TakeoverReadyAt.Remove(entity);
         }
 
         public static void ResetSession()
         {
             LocalCrafters.Clear();
+            RemoteCrafters.Clear();
+            TakeoverReadyAt.Clear();
 #if BZM_E2E
             _blockedLocalUpdates = 0;
             _blockedFiltrationUpdates = 0;
@@ -96,10 +159,14 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         private static bool Prefix(CrafterLogic __instance)
         {
             BaseMachineActivity.ForgetIfIdle(__instance);
-            if (__instance == null || !__instance.inProgress) return true;
+            if (__instance == null) return true;
             string uid = UnityBaseMachineWorld.CrafterUid(__instance);
             if (string.IsNullOrEmpty(uid)) return true;
             string entity = "basemachine:" + uid;
+            if (BaseMachineActivity.IsRemote(__instance))
+                return BaseMachineActivity.IsTakeoverReady(entity)
+                    && Plugin.CanRunNativeMachineAI(entity);
+            if (!__instance.inProgress) return true;
             if (BaseMachineActivity.IsLocal(__instance)
                 && Plugin.AllowLocalMachineCraft(entity)) return true;
 #if BZM_E2E

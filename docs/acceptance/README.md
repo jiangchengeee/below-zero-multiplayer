@@ -37,6 +37,7 @@
 | 制造机双 Unity 交叉应用与重启 | [1.0-machines-dual-unity-20261225T184500Z.json](1.0-machines-dual-unity-20261225T184500Z.json) |
 | 制造机同机独占竞争 | [1.0-machine-conflict-20261225T192151Z.json](1.0-machine-conflict-20261225T192151Z.json) |
 | 制造机 owner 断线接管 | [1.0-machine-takeover-20261225T192558Z.json](1.0-machine-takeover-20261225T192558Z.json) |
+| 制造机材料一次扣除与产物一次生成 | [1.0-machine-exactly-once-20261226T041733Z.json](1.0-machine-exactly-once-20261226T041733Z.json) |
 | 过滤机/反应堆生产 owner 门控与切换 | [1.0-machine-owner-runtime-20261226T022005Z.json](1.0-machine-owner-runtime-20261226T022005Z.json) |
 | SeaTruck 拓扑应用失败回滚 | [1.0-seatruck-apply-rollback-20261226T022449Z.json](1.0-seatruck-apply-rollback-20261226T022449Z.json) |
 | SeaTruck 乘客传播与座位链 | [1.0-seatruck-passenger-propagation-20261226T025218Z.json](1.0-seatruck-passenger-propagation-20261226T025218Z.json) |
@@ -46,7 +47,7 @@
 | Journal/checkpoint 故障注入 | [1.0-storage-fault-injection-20261225T192843Z.json](1.0-storage-fault-injection-20261225T192843Z.json) |
 | 机器连续值 dirty batch 上界 | [1.0-machine-dirty-batch-20261225T193328Z.json](1.0-machine-dirty-batch-20261225T193328Z.json) |
 | 16 连接 P2 流量与 RSS/CPU 预算 | [1.0-go-load-traffic-20261225T193627Z.json](1.0-go-load-traffic-20261225T193627Z.json) |
-| 20 分钟 4×4 P2 soak（故障注入仍待补齐） | [1.0-p2-soak-20m-20261226T030052Z.json](1.0-p2-soak-20m-20261226T030052Z.json) |
+| 20 分钟 4×4 P2 故障 soak 与最终一致性 | [1.0-p2-fault-soak-20m-20261226T040652Z.json](1.0-p2-fault-soak-20m-20261226T040652Z.json) |
 | 高激活集合真实双 Unity 容量 | [1.0-active-set-capacity-20261225T194044Z.json](1.0-active-set-capacity-20261225T194044Z.json) |
 | 独立实体并发与共享 lease 串行 | [1.0-entity-concurrency-20261226T022706Z.json](1.0-entity-concurrency-20261226T022706Z.json) |
 | 旧 epoch 迟到消息隔离 | [1.0-stale-epoch-messages-20261226T022834Z.json](1.0-stale-epoch-messages-20261226T022834Z.json) |
@@ -89,3 +90,21 @@
 - TCP 行代理实际注入 1 次重复写、1 次下行丢弃和 3 次延迟乱序；重复写只增加 1 个 revision，丢弃的机器 delta 通过 materialized 重同步恢复。迟到机器的旧 lease、旧拓扑 lease 和旧 creature simulation 写入全部返回 `lease_denied:not_owned`，最终机器 `222`、拓扑 generation `2`、creature aggression `0.1`，owner 保持 guest/host/guest。
 - KCP 测试在真实 UDP 代理上丢弃 15 个 KCP 包和 15 个裸 UDP 包、重复 26 个、延迟 19 个；观察到 10 次 KCP 数据段重传，机器、拓扑与 Creature 最终状态和 owner 全部一致。
 - 同一 socket 的 80 个不可靠位置样本只送达 65 个唯一包并出现 12 个重复，验证裸 UDP 不会伪装成可靠状态；`go test -race` 通过。
+
+## GAM-04 制造材料与产物单次闭环
+
+成功记录：
+[1.0-machine-exactly-once-20261226T041733Z.json](1.0-machine-exactly-once-20261226T041733Z.json)
+
+- guest 通过原版 `CrafterLogic.ConsumeResources` 与 `CrafterLogic.Craft` 制作 `CookedArcticPeeper`；配方 `4527` 恰好消耗 1 个 `ArcticPeeper(2578)`，角色库存恰好新增 1 个成品，库存总数因 1 换 1 保持 32。
+- 非制造者 host 的原料与成品数量前后不变，装备和快捷栏不变；早期真实运行发现 transient follower 在完成帧可能重复拾取，修复后重复产物消失。
+- guest 报告与 Go/Unity 重启后的 reopen 在库存、装备和快捷栏上完全一致；三端制造机最终均为 `recipe=-1 / in_progress=0`，worlditem 集合同为空。
+
+## PRF-02 20 分钟带故障长跑
+
+成功记录：
+[1.0-p2-fault-soak-20m-20261226T040652Z.json](1.0-p2-fault-soak-20m-20261226T040652Z.json)
+
+- 4 World × 4 客户端持续 1200 秒，发送 361,388 条消息、300.4 msg/s；2,190 次采样中峰值 RSS 17.61 MiB、CPU 18.4%，均低于 64 MiB / 30% 预算。
+- 16 个代理合计真实注入 403 次丢弃、441 次重复和 155 次延迟；停止长跑后用确定性直通规则写入最终样本。
+- 4 个 World 的 16 台机器、16 只 Creature、SeaTruck 拓扑、容器和 live owner 全部按预期恢复；机器值 `800..815`、creature `0.90..0.75`、拓扑 generation 均为 546，最终 revision 为 2203/2204。

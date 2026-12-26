@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using BelowZeroMultiplayer.WorldState.Patches;
 using HarmonyLib;
 using UnityEngine;
 
@@ -197,9 +198,11 @@ namespace BelowZeroMultiplayer.WorldState
                 return true;
             if (recipe < 0)
             {
+                BaseMachineActivity.ClearRemote(logic);
                 logic.ResetCrafter();
                 return true;
             }
+            BaseMachineActivity.MarkRemote(logic);
             float progress = 0f, duration = 0f;
             if (fields.TryGetValue("progress", out raw))
                 float.TryParse(raw, NumberStyles.Float,

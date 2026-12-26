@@ -38,7 +38,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-seatruck", "persistent-seatruck-fault",
     "persistent-seatruck-passenger", "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
-    "persistent-machine-runtime",
+    "persistent-machine-runtime", "persistent-machine-complete",
     "persistent-resync-storm",
     "persistent-attack",
     "persistent-attack-missing",
@@ -58,6 +58,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-machines",
             "persistent-machine-conflict", "persistent-machine-takeover",
             "persistent-machine-runtime",
+            "persistent-machine-complete",
             "persistent-resync-storm",
             "persistent-attack",
             "persistent-attack-missing",
@@ -102,6 +103,8 @@ def parse_args() -> argparse.Namespace:
         args.after_action = max(args.after_action, 12.0)
     elif args.scenario == "persistent-machine-runtime":
         args.after_action = max(args.after_action, 2.0)
+    elif args.scenario == "persistent-machine-complete":
+        args.after_action = max(args.after_action, 8.0)
     elif args.scenario == "persistent-resync-storm":
         args.after_action = max(args.after_action, 2.0)
     return args
@@ -230,6 +233,13 @@ def launch_game(
     elif args.scenario == "persistent-machine-runtime":
         action = "machineruntimecycle" if role == "host" else (
             "machineruntimefollow" if role == "guest" else "none")
+        action_actor = role
+    elif args.scenario == "persistent-machine-complete":
+        action = (
+            "machinecomplete" if role == "guest"
+            else "machineobserve" if role == "host"
+            else "none"
+        )
         action_actor = role
     elif args.scenario == "persistent-resync-storm":
         action = "resyncstorm" if role == "guest" else "none"
@@ -1235,6 +1245,184 @@ def compare_attack_missing_acceptance(
     return errors
 
 
+def decode_player_state(raw: Any) -> dict[str, Any]:
+    encoded = str(raw or "")
+    padded = encoded + "=" * (-len(encoded) % 4)
+    text = base64.urlsafe_b64decode(padded).decode("utf-8")
+    inventory: dict[int, int] = {}
+    equipment: list[tuple[str, int, str]] = []
+    quick: dict[int, str] = {}
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if not parts:
+            continue
+        if parts[0] == "INV" and len(parts) == 3:
+            tech = int(parts[2])
+            inventory[tech] = inventory.get(tech, 0) + 1
+        elif parts[0] == "EQUIP" and len(parts) == 4:
+            equipment.append((parts[1], int(parts[2]), parts[3]))
+        elif parts[0] == "QUICK" and len(parts) == 3:
+            quick[int(parts[1])] = parts[2]
+        elif line == "":
+            continue
+    return {
+        "inventory": {str(key): value for key, value in sorted(inventory.items())},
+        "equipment": sorted(equipment),
+        "quick": quick,
+    }
+
+
+def action_result_fields(raw: Any) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for part in str(raw or "").split("|"):
+        if "=" in part:
+            key, value = part.split("=", 1)
+            fields[key] = value
+    return fields
+
+
+def compare_machine_complete_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["制造闭环验收缺少 host/guest/reopen 报告"]
+    raw_action = str(guest.get("action_result", ""))
+    fields = action_result_fields(raw_action)
+    if not raw_action.startswith("complete|"):
+        return [f"guest 制造闭环未完成: {guest.get('action_result')!r}"]
+    uid = fields.get("uid", "")
+    product = fields.get("product", "")
+    if not uid or not fields.get("recipe") or not product:
+        return [f"制造闭环缺少 UID/配方/产物: {fields}"]
+    try:
+        product_before = int(fields["product_before"])
+        product_amount = int(fields["product_amount"])
+        product_after = int(fields["product_after"])
+        total_before = int(fields["total_before"])
+        total_after = int(fields["total_after"])
+        recipe_tech = int(fields["recipe_id"])
+    except (KeyError, ValueError):
+        return [f"制造闭环数量字段无效: {fields}"]
+    if product_amount <= 0:
+        errors.append(f"产物数量无效: {product_amount}")
+    if product_after != product_before + product_amount:
+        errors.append(
+            f"产物数量不是单次增加 {product_amount}: "
+            f"{product_before} -> {product_after}")
+
+    ingredients: list[tuple[int, int, int, int]] = []
+    try:
+        for item in fields.get("ingredients", "").split(","):
+            if not item:
+                continue
+            tech, need, before, after = (int(value) for value in item.split(":"))
+            ingredients.append((tech, need, before, after))
+    except ValueError:
+        return errors + [f"材料字段无效: {fields.get('ingredients')!r}"]
+    if not ingredients:
+        errors.append("制造闭环没有记录材料")
+    for tech, need, before, after in ingredients:
+        if need <= 0 or before - after != need:
+            errors.append(
+                f"材料 {tech} 不是恰好扣除一次: "
+                f"need={need} before={before} after={after}")
+
+    try:
+        before_state = decode_player_state(fields.get("before_state"))
+        after_state = decode_player_state(fields.get("after_state"))
+        guest_state = decode_player_state(guest.get("player_state"))
+        reopen_state = decode_player_state(reopen.get("player_state"))
+        host_before = decode_player_state(
+            action_result_fields(host.get("action_result")).get("before_state"))
+        host_after = decode_player_state(host.get("player_state"))
+    except (ValueError, UnicodeDecodeError):
+        return errors + ["制造闭环玩家状态无法解码"]
+
+    before_inventory = {
+        int(key): value for key, value in before_state["inventory"].items()}
+    after_inventory = {
+        int(key): value for key, value in after_state["inventory"].items()}
+    expected_inventory = dict(before_inventory)
+    for tech, need, _, _ in ingredients:
+        expected_inventory[tech] = expected_inventory.get(tech, 0) - need
+        if expected_inventory[tech] <= 0:
+            expected_inventory.pop(tech, None)
+    expected_inventory[recipe_tech] = (
+        expected_inventory.get(recipe_tech, 0) + product_amount)
+    if expected_inventory != after_inventory:
+        errors.append(
+            "制造前后库存差异不等于“材料一次扣除 + 产物一次增加”: "
+            f"expected={expected_inventory} actual={after_inventory}")
+    if sum(before_inventory.values()) != total_before:
+        errors.append(
+            f"制造前总数不一致: {sum(before_inventory.values())} != {total_before}")
+    if sum(after_inventory.values()) != total_after:
+        errors.append(
+            f"制造后总数不一致: {sum(after_inventory.values())} != {total_after}")
+    if before_state["equipment"] != after_state["equipment"]:
+        errors.append("制造前后装备集合发生变化")
+    if before_state["quick"] != after_state["quick"]:
+        errors.append("制造前后快捷栏发生变化")
+
+    if (
+        guest_state["inventory"] != reopen_state["inventory"]
+        or guest_state["equipment"] != reopen_state["equipment"]
+        or guest_state["quick"] != reopen_state["quick"]
+    ):
+        errors.append("guest 库存/装备/快捷栏重启后不一致")
+
+    relevant = [recipe_tech]
+    relevant.extend(tech for tech, _, _, _ in ingredients)
+    host_before_inventory = {
+        int(key): value for key, value in host_before["inventory"].items()}
+    host_after_inventory = {
+        int(key): value for key, value in host_after["inventory"].items()}
+    for tech in sorted(set(relevant)):
+        if host_before_inventory.get(tech, 0) != host_after_inventory.get(tech, 0):
+            errors.append(
+                f"非制造者 host 的相关库存被改动 tech={tech}: "
+                f"{host_before_inventory.get(tech, 0)} -> "
+                f"{host_after_inventory.get(tech, 0)}")
+    if host_before["equipment"] != host_after["equipment"]:
+        errors.append("非制造者 host 的装备集合发生变化")
+    if host_before["quick"] != host_after["quick"]:
+        errors.append("非制造者 host 的快捷栏发生变化")
+
+    machine_maps = [
+        machine_entities(report) for report in (host, guest, reopen)
+    ]
+    durable_uid = uid
+    for role, machines in zip(("host", "guest", "reopen"), machine_maps):
+        machine_fields = machines.get(durable_uid)
+        if machine_fields is None:
+            errors.append(f"{role} 缺少制造机 {durable_uid}")
+            continue
+        if (
+            machine_fields.get("recipe") != "-1"
+            or machine_fields.get("in_progress") != "0"
+        ):
+            errors.append(
+                f"{role} 制造机最终未回到清理态: {machine_fields}")
+
+    worlditem_sets = [
+        sorted(
+            str(entity.get("uid", ""))
+            for entity in report.get("durable_entities", [])
+            if entity.get("kind") == "worlditem")
+        for report in (host, guest, reopen)
+    ]
+    if worlditem_sets[0] != worlditem_sets[1] or worlditem_sets[1] != worlditem_sets[2]:
+        errors.append(f"三端 worlditem 集合不一致: {worlditem_sets}")
+    if fields.get("worlditems", "") != str(len(worlditem_sets[1])):
+        errors.append(
+            f"制造动作 worlditem 计数不一致: "
+            f"{fields.get('worlditems')} != {len(worlditem_sets[1])}")
+    return errors
+
+
 def tail(path: Path, lines: int = 60) -> str:
     try:
         content = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -1527,6 +1715,9 @@ def main() -> int:
                     if args.scenario == "persistent-resync-storm":
                         errors.extend(compare_resync_storm_acceptance(
                             guest_report))
+                    if args.scenario == "persistent-machine-complete":
+                        errors.extend(compare_machine_complete_acceptance(
+                            host_report, guest_report, reopen_report))
             if args.anonymous_identities:
                 for report_name, report in (
                     ("host", host_report),

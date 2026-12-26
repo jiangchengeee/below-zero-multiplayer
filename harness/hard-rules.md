@@ -9,7 +9,7 @@
 
 ## 权限与冲突
 
-5. **资源 lease 与 simulation ownership 是两道独立授权**。两者都绑定 `identity + playerID + World scope`；旧连接不能操作重连后的新 owner。
+5. **资源 lease 与 simulation ownership 是两道独立授权**。两者都绑定 `identity + playerID + World scope`；旧连接不能操作重连后的新 owner。复制来的制造进度在 owner 明确变化前不得在跟随端完成或拾取。
 6. **退出清理顺序固定**：先撤销 simulation，再撤销资源/SeaTruck topology lease。普通离开只清当前连接；踢出/只读按 World + identity 清全部连接。
 7. **高频道写入必须归并**：连续 health/power/charge/pose 进入约 2 秒 dirty batch；身份变化、死亡、拆除、拾取和状态切换立即提交。
 8. **未知状态不能造默认值**。只持久化真实样本确认可读写的字段；没有样本就不发送或保持原值。

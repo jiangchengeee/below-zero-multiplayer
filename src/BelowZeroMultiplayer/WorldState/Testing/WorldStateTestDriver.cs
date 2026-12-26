@@ -84,6 +84,8 @@ namespace BelowZeroMultiplayer.WorldState
         private float _machinePlanDuration;
         private int _machineActionStage;
         private int _machineCraftStage;
+        private int _machineCompleteStage;
+        private double _machineCompleteAt;
         private int _machineRuntimeStage;
         private double _machineRuntimeStageAt;
         private string _machineRuntimeBefore = "";
@@ -722,6 +724,13 @@ namespace BelowZeroMultiplayer.WorldState
                 TickCreatureMissingTarget();
                 return;
             }
+            if (_action == "machineobserve")
+            {
+                _actionResult =
+                    "before_state=" + _plugin.CapturePlayerStateForTest();
+                Advance(Phase.AfterAction);
+                return;
+            }
             if (_action == "leasehold")
             {
                 if (!File.Exists(Path.Combine(_directory, "conflict-action-ready.txt")))
@@ -953,6 +962,51 @@ namespace BelowZeroMultiplayer.WorldState
                 _machineCraftStage = 2;
                 MachineActionDiag(11, "published plan after exclusive grant");
                 Plugin.Log.LogInfo("BZM-E2E 制造机独占权已确认: " + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "machinecomplete")
+            {
+                if (_machineCompleteStage == 0)
+                {
+                    string started =
+                        _plugin.StartFabricatorCraftWithResourcesForTest(3f);
+                    if (string.IsNullOrEmpty(started))
+                    {
+                        Fail("没有找到材料满足且能启动的原版制造配方");
+                        return;
+                    }
+                    _actionResult = started;
+                    _machineCompleteStage = 1;
+                    _machineCompleteAt =
+                        Plugin.Clock.Elapsed.TotalSeconds;
+                    Plugin.Log.LogInfo(
+                        "BZM-E2E 已通过原版材料扣除开始制造");
+                    return;
+                }
+                string captured =
+                    _plugin.CaptureFabricatorCraftCompletionForTest();
+                if (string.IsNullOrEmpty(captured))
+                {
+                    Fail("无法定位已开始的制造机");
+                    return;
+                }
+                if (captured.StartsWith("waiting|",
+                        StringComparison.Ordinal))
+                {
+                    if (Plugin.Clock.Elapsed.TotalSeconds
+                        - _machineCompleteAt > 12.0)
+                        Fail("制造机未在期限内完成并拾取产物: " + captured);
+                    return;
+                }
+                if (!captured.StartsWith("complete|",
+                        StringComparison.Ordinal))
+                {
+                    Fail("制造闭环捕获失败: " + captured);
+                    return;
+                }
+                _actionResult = captured;
+                Plugin.Log.LogInfo("BZM-E2E 制造闭环完成");
                 Advance(Phase.AfterAction);
                 return;
             }
@@ -1332,6 +1386,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-machine-conflict"
                     || _scenario == "persistent-machine-takeover"
                     || _scenario == "persistent-machine-runtime"
+                    || _scenario == "persistent-machine-complete"
                     || _scenario == "persistent-resync-storm"
                     || _scenario == "persistent-attack"
                     || _scenario == "persistent-attack-missing";

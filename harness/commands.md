@@ -90,6 +90,8 @@ python3 tools/run_machine_bot_e2e.py --timeout 600
 python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200
 python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200 --kill-server
 python3 tools/run_container_e2e.py \
+  --scenario persistent-machine-complete --timeout 900
+python3 tools/run_container_e2e.py \
   --scenario persistent-attack --timeout 900 --settle 10 --after-action 12
 python3 tools/run_container_e2e.py \
   --scenario persistent-attack-missing --timeout 900
@@ -108,6 +110,8 @@ go test -race ./internal/server \
 - 日志含 `BZM: Harmony Trigger 钩子已挂` 且无 `Patching exception`。
 
 `persistent-attack-missing` 必须同时验证：host 发布空目标和 `aggression=0` 后才释放 owner；guest 接管后保持相同状态；Go 与 Unity 重启后四字段仍为 `target_kind=none / target_uid="" / target_locked=0 / aggression=0`。
+
+`persistent-machine-complete` 必须同时验证：材料按配方恰好扣除一次、产物恰好增加一次；非制造者库存不变；guest 与 reopen 的库存/装备/快捷栏一致；制造机回到清理态。
 
 失败时保留 `summary.json` 与必要的 `result-*.json`、`wait-*.txt` 到 `docs/acceptance/`；不要只保留终端输出。
 

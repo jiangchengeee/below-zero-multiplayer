@@ -1,0 +1,60 @@
+{
+  "recorded_at": "2026-12-26T04:17:33Z",
+  "scenario": "persistent-machine-complete",
+  "ok": true,
+  "errors": [],
+  "actor": "guest",
+  "machine_uid": "basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0",
+  "recipe": {
+    "name": "CookedArcticPeeper",
+    "tech_type": 4527
+  },
+  "material": {
+    "name": "ArcticPeeper",
+    "tech_type": 2578,
+    "before": 1,
+    "required": 1,
+    "after": 0
+  },
+  "product": {
+    "before": 0,
+    "craft_amount": 1,
+    "after": 1
+  },
+  "inventory_total": {
+    "before": 32,
+    "after": 32
+  },
+  "non_crafter_host": {
+    "material_before_after": [1, 1],
+    "product_before_after": [0, 0],
+    "equipment_and_quick_slots_unchanged": true
+  },
+  "persistence": {
+    "guest_and_reopen_inventory_match": true,
+    "guest_and_reopen_equipment_match": true,
+    "guest_and_reopen_quick_slots_match": true,
+    "machine_host": {
+      "recipe": "-1",
+      "in_progress": "0"
+    },
+    "machine_guest": {
+      "recipe": "-1",
+      "in_progress": "0"
+    },
+    "machine_reopen": {
+      "recipe": "-1",
+      "in_progress": "0"
+    },
+    "worlditem_sets_equal": true
+  },
+  "regression_fixed": {
+    "defect": "a transient-owner follower could execute the final CrafterLogic update and pick up a second product before exclusive preemption",
+    "fix": "followers with replicated fabrication progress stay frozen through the completion frame; only an observed owner loss followed by a local grant permits takeover",
+    "host_duplicate_product_after_fix": false
+  },
+  "artifacts": {
+    "e2e_plugin_sha256": "e320c0264d8544f82d56107246da24aec74af7f927454c5e12fee32017c37e0c",
+    "server_sha256": "debd2069e64035e2153481221314736f4f23361fbc8185dd4d00e367996941be"
+  }
+}

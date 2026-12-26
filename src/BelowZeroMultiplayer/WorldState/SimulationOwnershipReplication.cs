@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using BelowZeroMultiplayer.WorldState.Patches;
 using UnityEngine;
 
 namespace BelowZeroMultiplayer.WorldState
@@ -398,6 +399,9 @@ namespace BelowZeroMultiplayer.WorldState
             _owners[request.Entity] = owner;
             _retryAfter.Remove(request.Entity);
             if (!IsLoaded(request.Entity)) ReleaseIfOwned(request.Entity);
+            if (request.Entity.StartsWith(
+                    "basemachine:", StringComparison.Ordinal))
+                BaseMachineActivity.MarkOwnerReleased(request.Entity);
             return true;
         }
 
@@ -435,12 +439,20 @@ namespace BelowZeroMultiplayer.WorldState
             _owners[entity] = owner;
             if (playerId == 0)
             {
+                if (entity.StartsWith(
+                        "basemachine:", StringComparison.Ordinal))
+                    BaseMachineActivity.MarkOwnerReleased(entity);
                 _retryAfter[entity] = Time.unscaledTime + 0.25;
             }
             else if (playerId == _plugin.NetworkPlayerId)
             {
                 _retryAfter.Remove(entity);
                 if (!IsLoaded(entity)) ReleaseIfOwned(entity);
+            }
+            else if (entity.StartsWith(
+                    "basemachine:", StringComparison.Ordinal))
+            {
+                BaseMachineActivity.MarkRemoteOwner(entity);
             }
             return true;
         }

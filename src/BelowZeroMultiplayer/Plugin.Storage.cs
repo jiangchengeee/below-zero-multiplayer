@@ -540,6 +540,17 @@ namespace BelowZeroMultiplayer
             return "";
         }
 
+        internal string StartFabricatorCraftWithResourcesForTest(
+            float duration)
+        {
+            return MachineCraftTestHarness.Start(this, duration);
+        }
+
+        internal string CaptureFabricatorCraftCompletionForTest()
+        {
+            return MachineCraftTestHarness.Capture(this);
+        }
+
         internal bool IsLocalSimulationOwnerForTest(string entity)
         {
             return _simulationOwnership != null

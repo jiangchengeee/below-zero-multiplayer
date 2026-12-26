@@ -1,3 +1,4 @@
+import base64
 import unittest
 
 import run_container_e2e
@@ -166,6 +167,58 @@ class ReportComparisonTests(unittest.TestCase):
         errors = run_container_e2e.compare_attack_missing_acceptance(
             host, guest, reopen)
         self.assertTrue(any("重启后" in error for error in errors))
+
+    def test_machine_complete_requires_exactly_once_material_and_product(self):
+        def encoded(techs):
+            lines = ["1"]
+            for index, tech in enumerate(techs):
+                lines.append(f"INV\titem-{index}\t{tech}")
+            return base64.urlsafe_b64encode(
+                ("\n".join(lines) + "\n").encode()).rstrip(b"=").decode()
+
+        before = encoded([2578, 16])
+        after = encoded([4527, 16])
+        background = encoded([4527, 16, 4515])
+        uid = "basemachine:fabricator:test"
+        guest = {
+            "action_result": (
+                "complete|uid=" + uid
+                + "|recipe=CookedArcticPeeper|recipe_id=4527"
+                + "|product=CookedArcticPeeper|product_before=0"
+                + "|product_amount=1|product_after=1"
+                + "|total_before=2|total_after=2"
+                + "|ingredients=2578:1:1:0|worlditems=0"
+                + "|before_state=" + before + "|after_state=" + after
+            ),
+            "player_state": background,
+            "durable_entities": [],
+        }
+        host = {
+            "action_result": "before_state=" + before,
+            "player_state": before,
+            "durable_entities": [],
+        }
+        reopen = {
+            "player_state": background,
+            "durable_entities": [],
+        }
+        machine = {
+            "kind": "basemachine", "uid": uid,
+            "fields": {"kind": "fabricator", "recipe": "-1",
+                       "in_progress": "0"},
+        }
+        for report in (host, guest, reopen):
+            report["durable_entities"].append(machine)
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_machine_complete_acceptance(
+                host, guest, reopen),
+        )
+        reopen["player_state"] = after
+        self.assertTrue(
+            run_container_e2e.compare_machine_complete_acceptance(
+                host, guest, reopen)
+        )
 
     def test_machine_conflict_requires_old_owner_to_be_suppressed(self):
         uid = "machine-1"
