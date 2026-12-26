@@ -1,0 +1,68 @@
+{
+  "recorded_at": "2026-12-26T11:33:38Z",
+  "scope": "非 1.0 必需的条件验收项",
+  "status": "partial",
+  "official_rules": [
+    {
+      "source": "https://wiki.subnautica.com/bz/Seatruck",
+      "fact": "海蛟号主舱既能停普通月池，也能停海蛟号专用停靠坞；停普通月池时车厢会自动脱开。"
+    },
+    {
+      "source": "https://wiki.subnautica.com/bz/Moonpool",
+      "fact": "月池可停靠、充电和改装海蛟号与海虾号。"
+    },
+    {
+      "source": "https://wiki.subnautica.com/bz/Seatruck_Dock",
+      "fact": "Seatruck Dock 是专门容纳海蛟号及挂载模块的停靠坞；停靠时主舱与模块列车分离。"
+    },
+    {
+      "source": "https://wiki.subnautica.com/bz/Seatruck_Docking_Module",
+      "fact": "海蛟号对接模块只用于把海虾号挂到海蛟号尾部。"
+    },
+    {
+      "source": "https://wiki.subnautica.com/bz/Snowfox",
+      "fact": "雪狐号是陆地载具，只在雪狐停靠板创建和改装，不能进月池或海蛟号对接模块。"
+    }
+  ],
+  "GAM-12": {
+    "ok": true,
+    "title": "月池对接组合权威真实样本验证",
+    "fixture": "slot0000：同时存在普通月池和海蛟号专用停靠坞",
+    "method": "明确排除 MoonpoolExpansion，只选普通月池；调用原版 OnDockingStart(true, true) 让车厢自动脱开，再停靠主舱",
+    "finding": "仅海蛟号主舱 docked=1 且 dock_bay 指向普通月池；五节车厢形成第二组。主机、客机、服务端重启后的 Unity 三端一致。",
+    "world_id": "world_a250c238748abc9c",
+    "host_guest_reopen_cabin_docked": "4b21582c-ecfc-49f7-bd94-cacf07e78edb",
+    "moonpool_bay": "d98a3c11-d793-491c-8b33-507d7e880ff9",
+    "topology_groups": 2,
+    "topology_generation": 2,
+    "raw_evidence": "1.0-moonpool-containers-20261226T112556Z.json"
+  },
+  "GAM-16": {
+    "ok": true,
+    "title": "常见特殊容器与载具模块库存兼容审计",
+    "fixture": "同一成熟存档，33 个共享容器、354 件物品",
+    "categories": {
+      "base_storage_containers": 7,
+      "shared_special_containers": 3,
+      "seatruck_and_module_containers": 7,
+      "exosuit_equipment_and_storage": 3,
+      "planters": 10,
+      "filtration_machine": 1,
+      "bio_reactor": 1,
+      "nuclear_reactor": 1
+    },
+    "finding": "主机、客机、重启实例三端的 33 个容器和 354 件物品逐 UID 完全一致；没有缺失容器、重复物品或静默丢物。",
+    "raw_evidence": "1.0-moonpool-containers-20261226T112556Z.json"
+  },
+  "GAM-13": {
+    "ok": false,
+    "title": "控制室显示状态由基地 runtime/几何真实恢复",
+    "status": "blocked_by_sample",
+    "reason": "当前全部本机存档只有 ControlRoom 蓝图/解锁记录，没有已建成的 ControlRoom cell（CellType 11）。无法在不伪造存档的前提下完成真实 UI 验收。",
+    "needed": "一个已经建成控制室的代表性存档；拿到后可继续验证发现/损坏/电力显示和重启恢复。"
+  },
+  "regression": {
+    "persistent_seatruck_after_fix": true,
+    "evidence": "1.0-seatruck-docking-regression-20261226T113338Z.json"
+  }
+}

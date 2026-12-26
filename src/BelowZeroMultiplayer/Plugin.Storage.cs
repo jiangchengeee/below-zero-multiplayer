@@ -919,9 +919,10 @@ namespace BelowZeroMultiplayer
             if (string.IsNullOrEmpty(uid) || fields == null
                 || !UniqueIdentifier.TryGetIdentifier(uid, out ui) || ui == null)
                 return false;
-            if (_localPilotedUids.Contains(uid)) return true;
+            bool localPilot = _localPilotedUids.Contains(uid);
             string raw;
-            if (fields.TryGetValue("health", out raw))
+            bool dockingPending = false;
+            if (!localPilot && fields.TryGetValue("health", out raw))
             {
                 float fraction;
                 if (float.TryParse(raw, NumberStyles.Float,
@@ -933,7 +934,7 @@ namespace BelowZeroMultiplayer
                         live.health = Mathf.Clamp01(fraction) * live.maxHealth;
                 }
             }
-            if (fields.TryGetValue("power", out raw))
+            if (!localPilot && fields.TryGetValue("power", out raw))
             {
                 float fraction;
                 if (float.TryParse(raw, NumberStyles.Float,
@@ -942,23 +943,55 @@ namespace BelowZeroMultiplayer
             }
             if (fields.TryGetValue("docked", out raw))
             {
-                Dockable dockable = ui.GetComponent<Dockable>();
-                if (dockable == null) dockable = ui.GetComponentInParent<Dockable>();
-                if (dockable != null && !_localPilotedUids.Contains(uid))
+                Dockable dockable = FindOwnedDockable(ui);
+                if (dockable == null)
                 {
-                    try
+                    dockingPending = raw == "1";
+                }
+                else
+                {
+                    bool desired = raw == "1";
+                    if (dockable.isDocked != desired)
                     {
-                        System.Reflection.MethodInfo setter = typeof(Dockable).GetMethod(
-                            "SetDocked",
-                            System.Reflection.BindingFlags.Instance
-                            | System.Reflection.BindingFlags.Public
-                            | System.Reflection.BindingFlags.NonPublic);
-                        if (setter != null)
-                            setter.Invoke(dockable, new object[] { raw == "1" });
-                    }
-                    catch (Exception e)
-                    {
-                        Log.LogWarning("BZM-VEH 写回 docking 失败 " + uid + ": " + e.Message);
+                        try
+                        {
+                            IDockingBay bay = null;
+                            string bayUid = "";
+                            if (desired
+                                && fields.TryGetValue("dock_bay", out bayUid))
+                                bay = FindDockingBay(bayUid);
+                            string typeValue;
+                            int typeNumber = desired ? 1 : 0;
+                            if (fields.TryGetValue("dock_type", out typeValue))
+                                int.TryParse(
+                                    typeValue, NumberStyles.Integer,
+                                    CultureInfo.InvariantCulture, out typeNumber);
+                            System.Reflection.MethodInfo setter =
+                                typeof(Dockable).GetMethod(
+                                    "SetDocked",
+                                    System.Reflection.BindingFlags.Instance
+                                    | System.Reflection.BindingFlags.Public
+                                    | System.Reflection.BindingFlags.NonPublic);
+                            if (setter == null || setter.GetParameters().Length != 2)
+                                throw new MissingMethodException(
+                                    "Dockable.SetDocked(IDockingBay, DockType)");
+                            if (desired && bay == null)
+                            {
+                                dockingPending = true;
+                                bay = null;
+                            }
+                            Type dockTypeType = setter.GetParameters()[1].ParameterType;
+                            object dockType = Enum.ToObject(dockTypeType, typeNumber);
+                            if (!dockingPending)
+                                setter.Invoke(dockable, new object[] { bay, dockType });
+                        }
+                        catch (Exception e)
+                        {
+                            Exception root = e.InnerException ?? e;
+                            Log.LogWarning("BZM-VEH 写回 docking 失败 " + uid
+                                + ": " + root.Message);
+                            dockingPending = true;
+                        }
                     }
                 }
             }
@@ -967,7 +1000,8 @@ namespace BelowZeroMultiplayer
                 && activeTrack != null
                 && Clock.Elapsed.TotalSeconds - activeTrack.LastRecv < 1.5
                 && activeTrack.OwnerDriving;
-            if (!remoteDriving && fields.ContainsKey("x") && fields.ContainsKey("y")
+            if (!localPilot && !remoteDriving
+                && fields.ContainsKey("x") && fields.ContainsKey("y")
                 && fields.ContainsKey("z") && fields.ContainsKey("qx")
                 && fields.ContainsKey("qy") && fields.ContainsKey("qz")
                 && fields.ContainsKey("qw"))
@@ -985,7 +1019,44 @@ namespace BelowZeroMultiplayer
                     ui.transform.rotation = new Quaternion(qx, qy, qz, qw);
                 }
             }
-            return true;
+            return !dockingPending;
+        }
+
+        private static IDockingBay FindDockingBay(string uid)
+        {
+            if (string.IsNullOrEmpty(uid)) return null;
+            UniqueIdentifier id;
+            if (!UniqueIdentifier.TryGetIdentifier(uid, out id) || id == null)
+                return null;
+            MonoBehaviour[] behaviours =
+                id.GetComponentsInParent<MonoBehaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                IDockingBay bay = behaviours[i] as IDockingBay;
+                if (bay != null) return bay;
+            }
+            behaviours = id.GetComponentsInChildren<MonoBehaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                IDockingBay bay = behaviours[i] as IDockingBay;
+                if (bay != null) return bay;
+            }
+            return null;
+        }
+
+        private static Dockable FindOwnedDockable(UniqueIdentifier ui)
+        {
+            if (ui == null) return null;
+            Dockable dock = ui.GetComponent<Dockable>();
+            if (dock == null) dock = ui.GetComponentInChildren<Dockable>(true);
+            if (dock == null)
+            {
+                Dockable parent = ui.GetComponentInParent<Dockable>();
+                UniqueIdentifier owner = parent != null
+                    ? parent.GetComponentInParent<UniqueIdentifier>() : null;
+                if (owner != null && owner.Id == ui.Id) dock = parent;
+            }
+            return dock;
         }
 
         internal bool ApplyDurableWorldItem(

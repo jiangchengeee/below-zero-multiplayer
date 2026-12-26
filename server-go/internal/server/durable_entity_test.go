@@ -265,6 +265,36 @@ func TestVehicleClassIsImmutableAndMaxPowerPersists(t *testing.T) {
 		"WORLD_ERROR entity state_write_failed")
 }
 
+func TestVehicleDockingFieldsPersistAndValidate(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.acquireLease(t, f.host, "truck-dock", "vehicle:truck-dock")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"vehicle", "truck-dock", "class", "seatruck",
+			"docked", "1", "dock_bay", "bay-1", "dock_type", "1",
+		},
+	})
+	assertSessionMessage(t, f.host, "")
+	f.server.worldPersistence.mu.Lock()
+	entity := f.server.worldPersistence.active[f.record.ID].
+		durableEntities[durableEntityKey("vehicle", "truck-dock")]
+	f.server.worldPersistence.mu.Unlock()
+	if entity.Fields["docked"] != "1" ||
+		entity.Fields["dock_bay"] != "bay-1" ||
+		entity.Fields["dock_type"] != "1" {
+		t.Fatalf("docking fields were not persisted: %#v", entity.Fields)
+	}
+
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{"vehicle", "truck-dock", "dock_type", "9"},
+	})
+	assertSessionMessage(t, f.host,
+		"WORLD_ERROR entity invalid_entity_fields")
+}
+
 func TestBaseModuleBooleanStatePersists(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)

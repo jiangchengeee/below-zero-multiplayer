@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using BelowZeroMultiplayer.WorldSync.Core;
+using UnityEngine;
 
 namespace BelowZeroMultiplayer.WorldState
 {
@@ -103,6 +104,14 @@ namespace BelowZeroMultiplayer.WorldState
         private string _passengerBefore = "";
         private string _passengerSplit = "";
         private string _passengerAfter = "";
+        private int _conditionalBaseStage;
+        private double _conditionalBaseStageAt;
+        private Base _conditionalBase;
+        private SeaTruckSegment _conditionalTruck;
+        private string _conditionalBaseUid = "";
+        private string _conditionalBayUid = "";
+        private string _conditionalTruckUid = "";
+        private string _conditionalDock = "";
 
         private sealed class SpatialTarget
         {
@@ -913,6 +922,11 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "baseconditional")
+            {
+                TickConditionalBase();
+                return;
+            }
             if (_action == "machinecraft")
             {
                 bool coordinated = _scenario == "persistent-machine-conflict"
@@ -1156,6 +1170,201 @@ namespace BelowZeroMultiplayer.WorldState
             Fail("未知 BZM_E2E_ACTION: " + _action);
         }
 
+        private void TickConditionalBase()
+        {
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (_conditionalBaseStage == 0)
+            {
+                VehicleDockingBay[] bays =
+                    Resources.FindObjectsOfTypeAll<VehicleDockingBay>();
+                VehicleDockingBay bay = null;
+                Base targetBase = null;
+                for (int i = 0; i < bays.Length; i++)
+                {
+                    VehicleDockingBay candidate = bays[i];
+                    if (candidate == null
+                        || !candidate.gameObject.scene.IsValid()
+                        || !candidate.gameObject.activeInHierarchy) continue;
+                    // 普通月池只停海蛟号主舱；整列带模块停靠的是
+                    // MoonpoolExpansion（Seatruck Dock），不能混用。
+                    if (candidate.MoonpoolExpansionEnabled()) continue;
+                    Base parent = candidate.GetComponentInParent<Base>();
+                    if (parent == null || parent.isGhost) continue;
+                    bay = candidate;
+                    targetBase = parent;
+                    break;
+                }
+                if (bay == null || targetBase == null)
+                {
+                    Fail("代表存档中没有可用的月池 VehicleDockingBay");
+                    return;
+                }
+
+                SeaTruckSegment truck = null;
+                Dockable dockable = null;
+                SeaTruckSegment[] trucks =
+                    Resources.FindObjectsOfTypeAll<SeaTruckSegment>();
+                for (int i = 0; i < trucks.Length; i++)
+                {
+                    SeaTruckSegment candidate = trucks[i];
+                    if (candidate == null
+                        || !candidate.gameObject.scene.IsValid()
+                        || !candidate.gameObject.activeInHierarchy) continue;
+                    Dockable candidateDock =
+                        candidate.GetComponentInParent<Dockable>();
+                    if (candidateDock == null || candidateDock.isDocked) continue;
+                    if (truck == null || candidate.isMainCab)
+                    {
+                        truck = candidate;
+                        dockable = candidateDock;
+                        if (candidate.isMainCab) break;
+                    }
+                }
+                if (truck == null || dockable == null)
+                {
+                    Fail("代表存档中没有可停靠的海蛟号主舱 Dockable");
+                    return;
+                }
+
+                _conditionalBase = targetBase;
+                _conditionalTruck = truck;
+                _conditionalBaseUid = UnityBaseWorld.BaseKey(targetBase);
+                _conditionalBayUid = Plugin.UidOf(bay.transform);
+                UniqueIdentifier truckId =
+                    truck.GetComponentInParent<UniqueIdentifier>();
+                _conditionalTruckUid = truckId != null ? truckId.Id : "";
+                _actionResult = "bay=base:" + _conditionalBaseUid
+                    + "|bay_uid=" + _conditionalBayUid
+                    + "|bay_kind=moonpool|truck=" + _conditionalTruckUid;
+                _conditionalBaseStage = 1;
+                _conditionalBaseStageAt = now;
+                Plugin.Log.LogInfo("BZM-E2E 已找到月池与海蛟号，准备对接: "
+                    + _actionResult);
+                return;
+            }
+
+            if (_conditionalBaseStage == 1)
+            {
+                if (now - _conditionalBaseStageAt < 1.0) return;
+                VehicleDockingBay bay = FindDockingBay(_conditionalBaseUid);
+                if (bay == null)
+                {
+                    Fail("控制室建造后找不到同一基地的月池对接舱");
+                    return;
+                }
+                UniqueIdentifier truckId;
+                if (!UniqueIdentifier.TryGetIdentifier(
+                        _conditionalTruckUid, out truckId)
+                    || truckId == null)
+                {
+                    Fail("月池对接前找不到海蛟号主舱身份");
+                    return;
+                }
+                SeaTruckSegment truck =
+                    truckId.GetComponentInParent<SeaTruckSegment>();
+                Dockable dockable =
+                    truck != null ? truck.GetComponentInParent<Dockable>() : null;
+                if (truck == null || dockable == null)
+                {
+                    Fail("月池对接前找不到海蛟号 Dockable");
+                    return;
+                }
+                _conditionalTruck = truck;
+                bool before = dockable.isDocked;
+                try
+                {
+                    System.Reflection.MethodInfo start =
+                        typeof(Dockable).GetMethod(
+                            "OnDockingStart",
+                            System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.Public
+                            | System.Reflection.BindingFlags.NonPublic);
+                    System.Reflection.MethodInfo dock =
+                        typeof(VehicleDockingBay).GetMethod(
+                            "Dock",
+                            System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.Public
+                            | System.Reflection.BindingFlags.NonPublic);
+                    if (start == null || dock == null)
+                    {
+                        Fail("月池停靠生命周期方法不存在");
+                        return;
+                    }
+                    // 与 VehicleDockingBay.OnTriggerEnter 相同：普通月池
+                    // 先走 OnDockingStart(true)，由原版 SeaTruckSegment
+                    // 自动脱开车厢，再完成主舱停靠。
+                    start.Invoke(dockable, new object[]
+                    {
+                        true, !bay.MoonpoolExpansionEnabled()
+                    });
+                    dock.Invoke(bay, new object[] { dockable });
+                    System.Reflection.MethodInfo complete =
+                        typeof(Dockable).GetMethod(
+                            "OnDockingComplete",
+                            System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.Public
+                            | System.Reflection.BindingFlags.NonPublic);
+                    if (complete != null)
+                        complete.Invoke(dockable, null);
+                }
+                catch (Exception e)
+                {
+                    Exception root = e.InnerException ?? e;
+                    Fail("月池对接调用失败: " + root.Message);
+                    return;
+                }
+                _conditionalDock = "detach=native_moonpool"
+                    + "|before=" + (before ? "1" : "0")
+                    + "|immediate=" + (dockable.isDocked ? "1" : "0");
+                _conditionalBaseStage = 2;
+                _conditionalBaseStageAt = now;
+                Plugin.Log.LogInfo("BZM-E2E 已调用月池对接: "
+                    + _conditionalDock);
+                return;
+            }
+
+            if (_conditionalBaseStage == 2)
+            {
+                if (now - _conditionalBaseStageAt < 3.0) return;
+                UniqueIdentifier truckId;
+                UniqueIdentifier.TryGetIdentifier(
+                    _conditionalTruckUid, out truckId);
+                Dockable dockable = truckId != null
+                    ? truckId.GetComponentInParent<Dockable>() : null;
+                bool docked = dockable != null && dockable.isDocked;
+                _conditionalDock += dockable != null
+                    ? "|after=" + (docked ? "1" : "0")
+                    : "|after=missing";
+                _actionResult += "|" + _conditionalDock;
+                Plugin.Log.LogInfo("BZM-E2E 条件基地动作完成: "
+                    + _actionResult);
+                if (!docked)
+                {
+                    Fail("海蛟号调用 Dock 后仍未进入 docked 状态");
+                    return;
+                }
+                Advance(Phase.AfterAction);
+            }
+        }
+
+        private static VehicleDockingBay FindDockingBay(string baseUid)
+        {
+            VehicleDockingBay[] bays =
+                Resources.FindObjectsOfTypeAll<VehicleDockingBay>();
+            for (int i = 0; i < bays.Length; i++)
+            {
+                VehicleDockingBay bay = bays[i];
+                if (bay == null || !bay.gameObject.scene.IsValid()
+                    || !bay.gameObject.activeInHierarchy) continue;
+                if (bay.MoonpoolExpansionEnabled()) continue;
+                Base b = bay.GetComponentInParent<Base>();
+                if (b != null && UnityBaseWorld.BaseKey(b) == baseUid)
+                    return bay;
+            }
+            return null;
+        }
+
+
         private void TickCreatureAttack()
         {
             string planPath = Path.Combine(_directory, "attack-plan.txt");
@@ -1390,7 +1599,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-four-players"
                     || _scenario == "persistent-resync-storm"
                     || _scenario == "persistent-attack"
-                    || _scenario == "persistent-attack-missing";
+                    || _scenario == "persistent-attack-missing"
+                    || _scenario == "persistent-conditional-base";
             }
         }
 
@@ -1495,6 +1705,7 @@ namespace BelowZeroMultiplayer.WorldState
                 _energy.CaptureEntityPositionsForTest(), true);
             AppendBaseGeometry(json);
             AppendDurableEntities(json);
+            AppendConditionalAudit(json);
             json.Append("  \"player_state\": ")
                 .Append(Quote(_plugin.CapturePlayerStateForTest())).Append(",\n");
             if (_scenario == "identity")
@@ -1528,7 +1739,9 @@ namespace BelowZeroMultiplayer.WorldState
                 }
                 json.Append("]}");
             }
-            json.Append("\n  ],\n  \"energy\": [");
+            json.Append("\n  ],\n");
+            AppendContainerAudit(json);
+            json.Append("  \"energy\": [");
             List<SyncEnergySlot> energy = _energy.CaptureDebugState();
             energy.Sort(delegate(SyncEnergySlot a, SyncEnergySlot b)
             {
@@ -1556,6 +1769,106 @@ namespace BelowZeroMultiplayer.WorldState
             WriteAtomic(Path.Combine(_directory, "result-" + _role + ".json"), json.ToString());
             Plugin.Log.LogInfo("BZM-E2E 结果已写入 result-" + _role + ".json"
                 + (string.IsNullOrEmpty(_error) ? "" : " error=" + _error));
+        }
+
+        private void AppendContainerAudit(StringBuilder json)
+        {
+            List<SyncContainerSnapshot> snapshots =
+                _containers.CaptureDebugState();
+            snapshots.Sort(delegate(
+                SyncContainerSnapshot a, SyncContainerSnapshot b)
+            {
+                return string.CompareOrdinal(a.ContainerUid, b.ContainerUid);
+            });
+            json.Append("  \"container_audit\": [");
+            for (int i = 0; i < snapshots.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                SyncContainerSnapshot snapshot = snapshots[i];
+                UniqueIdentifier ui = null;
+                UniqueIdentifier.TryGetIdentifier(snapshot.ContainerUid, out ui);
+                int equipmentSlots = 0;
+                for (int k = 0; k < snapshot.Items.Count; k++)
+                    if (!string.IsNullOrEmpty(snapshot.Items[k].Slot))
+                        equipmentSlots++;
+                json.Append("\n    {\"uid\":")
+                    .Append(Quote(snapshot.ContainerUid))
+                    .Append(",\"kind\":")
+                    .Append(Quote(ClassifyContainer(ui)))
+                    .Append(",\"items\":").Append(snapshot.Items.Count)
+                    .Append(",\"equipment_slots\":").Append(equipmentSlots)
+                    .Append('}');
+            }
+            json.Append("\n  ],\n");
+        }
+
+        private static void AppendConditionalAudit(StringBuilder json)
+        {
+            List<string> controlBases = new List<string>();
+            BaseControlRoom[] rooms =
+                Resources.FindObjectsOfTypeAll<BaseControlRoom>();
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                BaseControlRoom room = rooms[i];
+                if (room == null || !room.gameObject.scene.IsValid()
+                    || !room.gameObject.activeInHierarchy) continue;
+                Base b = room.GetComponentInParent<Base>();
+                string key = b != null ? UnityBaseWorld.BaseKey(b) : "";
+                if (!string.IsNullOrEmpty(key) && !controlBases.Contains(key))
+                    controlBases.Add(key);
+            }
+            controlBases.Sort(StringComparer.Ordinal);
+            int dockingBays = 0;
+            VehicleDockingBay[] bays =
+                Resources.FindObjectsOfTypeAll<VehicleDockingBay>();
+            for (int i = 0; i < bays.Length; i++)
+            {
+                VehicleDockingBay bay = bays[i];
+                if (bay != null && bay.gameObject.scene.IsValid()
+                    && bay.gameObject.activeInHierarchy) dockingBays++;
+            }
+            json.Append("  \"conditional_audit\": {\"control_room_bases\":[");
+            for (int i = 0; i < controlBases.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                json.Append(Quote(controlBases[i]));
+            }
+            json.Append("],\"docking_bays\":").Append(dockingBays).Append("},\n");
+        }
+
+        private static string ClassifyContainer(UniqueIdentifier ui)
+        {
+            if (ui == null) return "missing";
+            if (ui.GetComponentInParent<Exosuit>() != null)
+                return "exosuit";
+            if (ui.GetComponentInParent<SeaTruckSegment>() != null)
+            {
+                Component[] components =
+                    ui.GetComponentsInParent<Component>(true);
+                for (int i = 0; i < components.Length; i++)
+                {
+                    if (components[i] != null
+                        && components[i].GetType().Name.IndexOf(
+                            "StorageModule", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return "seatruck_storage_module";
+                }
+                return "seatruck";
+            }
+            if (ui.GetComponentInParent<FiltrationMachine>() != null)
+                return "filtration_machine";
+            if (ui.GetComponentInParent<BaseBioReactor>() != null)
+                return "bio_reactor";
+            if (ui.GetComponentInParent<BaseNuclearReactor>() != null)
+                return "nuclear_reactor";
+            if (ui.GetComponentInParent<Fabricator>() != null)
+                return "fabricator";
+            if (ui.GetComponentInParent<BaseUpgradeConsole>() != null)
+                return "base_upgrade_console";
+            if (ui.GetComponentInParent<Planter>() != null)
+                return "planter";
+            if (ui.GetComponentInParent<StorageContainer>() != null)
+                return "storage_container";
+            return "shared_container";
         }
 
         private void AppendPlayerPosition(StringBuilder json)

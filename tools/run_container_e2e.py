@@ -47,6 +47,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-resync-storm",
     "persistent-attack",
     "persistent-attack-missing",
+    "persistent-conditional-base",
 })
 
 
@@ -68,6 +69,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-resync-storm",
             "persistent-attack",
             "persistent-attack-missing",
+            "persistent-conditional-base",
         ],
         default="snapshot",
     )
@@ -115,6 +117,9 @@ def parse_args() -> argparse.Namespace:
         args.after_action = max(args.after_action, 10.0)
     elif args.scenario == "persistent-resync-storm":
         args.after_action = max(args.after_action, 2.0)
+    elif args.scenario == "persistent-conditional-base":
+        args.settle = max(args.settle, 8.0)
+        args.after_action = max(args.after_action, 12.0)
     return args
 
 
@@ -264,6 +269,9 @@ def launch_game(
             if role in ("host", "guest") else "none"
         )
         action_actor = "both"
+    elif args.scenario == "persistent-conditional-base":
+        action = "baseconditional" if role == "host" else "none"
+        action_actor = "host"
     else:
         action = (
             "move" if args.scenario in {"persistent-world", "persistent-handoff"}
@@ -807,6 +815,200 @@ def compare_seatruck_passenger_acceptance(
     if after.get("head") != before.get("head"):
         errors.append(
             f"重新拼接后链头漂移: {before.get('head')} -> {after.get('head')}")
+    return errors
+
+
+def base_geometry_map(
+    report: dict[str, Any],
+) -> dict[str, tuple[tuple[int, ...], tuple[int, ...], tuple[tuple[Any, ...], ...]]]:
+    result = {}
+    for base in report.get("base_geometry", []):
+        key = str(base.get("key", ""))
+        if not key:
+            continue
+        result[key] = (
+            tuple(int(v) for v in base.get("shape", [])),
+            tuple(int(v) for v in base.get("offset", [])),
+            tuple(tuple(cell) for cell in base.get("cells", [])),
+        )
+    return result
+
+
+def durable_fields_by_kind(
+    report: dict[str, Any], kind: str
+) -> list[tuple[str, dict[str, str]]]:
+    rows = []
+    for entity in report.get("durable_entities", []):
+        if entity.get("kind") != kind:
+            continue
+        rows.append((
+            str(entity.get("uid", "")),
+            {str(k): str(v) for k, v in entity.get("fields", {}).items()},
+        ))
+    return rows
+
+
+def container_category_counts(report: dict[str, Any]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in report.get("container_audit", []):
+        kind = str(row.get("kind", "unknown"))
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+def compare_conditional_base_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["条件基地验收缺少 host/guest/reopen 报告"]
+    reports = {"host": host, "guest": guest, "reopen": reopen}
+    action = str(host.get("action_result", ""))
+    if ("bay=base:" not in action or "|bay_kind=moonpool" not in action
+            or "|after=1" not in action):
+        errors.append(f"host 未完成真实月池对接: {action!r}")
+    truck_match = re.search(r"\|truck=([^|]+)", action)
+    expected_cabin = truck_match.group(1) if truck_match else ""
+    bay_match = re.search(r"\|bay_uid=([^|]+)", action)
+    expected_bay = bay_match.group(1) if bay_match else ""
+    if not expected_cabin:
+        errors.append(f"host 月池对接结果缺少海蛟号主舱 UID: {action!r}")
+    if not expected_bay:
+        errors.append(f"host 月池对接结果缺少月池停靠舱 UID: {action!r}")
+
+    geometries = {
+        role: base_geometry_map(report)
+        for role, report in reports.items()
+    }
+    if geometries["host"] != geometries["guest"]:
+        errors.append("host/guest 基地几何不一致")
+    if geometries["guest"] != geometries["reopen"]:
+        errors.append("重启后基地几何未恢复一致")
+
+    moonpool_bases_by_role = {}
+    docked_trucks_by_role = {}
+    for role, report in reports.items():
+        audit = report.get("conditional_audit", {})
+        if int(audit.get("docking_bays", 0)) <= 0:
+            errors.append(f"{role} 没有活动的月池 VehicleDockingBay")
+        moonpool_bases = {
+            key for key, base in geometries[role].items()
+            if any(
+                len(cell) > 3 and int(cell[3]) in {7, 19}
+                for cell in base[2]
+            )
+        }
+        moonpool_bases_by_role[role] = moonpool_bases
+        if not moonpool_bases:
+            errors.append(f"{role} 没有包含 Moonpool(7/19) 的基地几何")
+
+        docked = {
+            uid for uid, fields in durable_fields_by_kind(report, "vehicle")
+            if fields.get("class") == "seatruck"
+            and fields.get("docked") == "1"
+            and (not expected_bay
+                 or fields.get("dock_bay") == expected_bay)
+        }
+        docked_trucks_by_role[role] = docked
+        if not docked:
+            errors.append(f"{role} 没有 docked=1 的海蛟号")
+    if not (
+        moonpool_bases_by_role["host"]
+        == moonpool_bases_by_role["guest"]
+        == moonpool_bases_by_role["reopen"]
+    ):
+        errors.append(
+            f"三端月池基地集合不一致: {moonpool_bases_by_role}")
+    if not (
+        docked_trucks_by_role["host"]
+        == docked_trucks_by_role["guest"]
+        == docked_trucks_by_role["reopen"]
+    ):
+        errors.append(
+            f"三端月池停靠海蛟号集合不一致: {docked_trucks_by_role}")
+    if expected_cabin:
+        for role, docked in docked_trucks_by_role.items():
+            if docked != {expected_cabin}:
+                errors.append(
+                    f"{role} 目标月池 {expected_bay} 应只停海蛟号主舱 "
+                    f"{expected_cabin}，"
+                    f"实际为 {docked}")
+
+    runtimes = {
+        role: dict(durable_fields_by_kind(report, "baseruntime"))
+        for role, report in reports.items()
+    }
+    expected_bases = moonpool_bases_by_role["host"]
+    for uid in sorted(expected_bases):
+        fields = {role: runtimes[role].get(uid) for role in reports}
+        if any(value is None for value in fields.values()):
+            errors.append(f"基地 {uid} 缺少 baseruntime")
+            continue
+        host_fields = fields["host"] or {}
+        for role in ("guest", "reopen"):
+            other = fields[role] or {}
+            for key in ("leaking",):
+                if other.get(key) != host_fields.get(key):
+                    errors.append(f"{role} 基地 {uid} {key} 不一致")
+            try:
+                max_power = max(float(host_fields.get("maxpower", "1")), 1.0)
+                if abs(
+                    float(other.get("power", "nan"))
+                    - float(host_fields.get("power", "nan"))
+                ) > max(2.0, max_power * 0.03):
+                    errors.append(f"{role} 基地 {uid} 电力不一致")
+                for key, tolerance in (("health", 0.03), ("hull", 0.15)):
+                    if abs(
+                        float(other.get(key, "nan"))
+                        - float(host_fields.get(key, "nan"))
+                    ) > tolerance:
+                        errors.append(f"{role} 基地 {uid} {key} 不一致")
+            except ValueError:
+                errors.append(f"基地 {uid} baseruntime 数值无效")
+
+    topologies = {
+        role: str(report.get("seatruck_topology", ""))
+        for role, report in reports.items()
+    }
+    if not topologies["host"] or len(set(topologies.values())) != 1:
+        errors.append(f"月池对接后 SeaTruck 拓扑未收敛: {topologies}")
+    topology_groups = {
+        role: int(report.get("seatruck_topology_groups", 0))
+        for role, report in reports.items()
+    }
+    if (
+        len(set(topology_groups.values())) != 1
+        or next(iter(topology_groups.values())) < 2
+    ):
+        errors.append(
+            f"普通月池停靠后车厢应自动脱开为至少两组: {topology_groups}")
+
+    audit_counts = {
+        role: container_category_counts(report)
+        for role, report in reports.items()
+    }
+    if not (
+        audit_counts["host"]
+        == audit_counts["guest"]
+        == audit_counts["reopen"]
+    ):
+        errors.append(f"特殊容器分类计数不一致: {audit_counts}")
+    for role, counts in audit_counts.items():
+        if counts.get("missing", 0) > 0:
+            errors.append(f"{role} 有 {counts['missing']} 个共享容器无法解析类型")
+        if sum(counts.values()) < 30:
+            errors.append(f"{role} 共享容器样本不足: {counts}")
+        if not any(counts.get(kind, 0) > 0 for kind in (
+            "exosuit", "seatruck", "seatruck_storage_module"
+        )):
+            errors.append(f"{role} 载具/模块库存样本缺失: {counts}")
+        if not any(counts.get(kind, 0) > 0 for kind in (
+            "storage_container", "filtration_machine", "bio_reactor",
+            "nuclear_reactor", "fabricator", "planter",
+        )):
+            errors.append(f"{role} 基地特殊容器样本缺失: {counts}")
     return errors
 
 
@@ -2011,7 +2213,10 @@ def main() -> int:
                     guest_report,
                     compare_runtime_state=not persistent,
                     compare_energy=(
-                        args.scenario != "persistent-seatruck-passenger"),
+                        args.scenario not in {
+                            "persistent-seatruck-passenger",
+                            "persistent-conditional-base",
+                        }),
                     compare_containers=(
                         args.scenario not in {
                             "persistent-machine-conflict",
@@ -2039,7 +2244,10 @@ def main() -> int:
                         compare_time=False,
                         compare_runtime_state=False,
                         compare_energy=(
-                            args.scenario != "persistent-seatruck-passenger"),
+                            args.scenario not in {
+                                "persistent-seatruck-passenger",
+                                "persistent-conditional-base",
+                            }),
                         # These scenarios isolate their requested capability
                         # from native filtration output covered by GAM-08.
                         compare_containers=(
@@ -2079,6 +2287,9 @@ def main() -> int:
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-seatruck-passenger":
                         errors.extend(compare_seatruck_passenger_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-conditional-base":
+                        errors.extend(compare_conditional_base_acceptance(
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-machines":
                         errors.extend(compare_machine_acceptance(

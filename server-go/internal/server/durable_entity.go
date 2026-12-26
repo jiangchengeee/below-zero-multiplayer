@@ -65,6 +65,7 @@ var durableFields = map[string]map[string]string{
 		"health": "fraction", "power": "fraction", "maxpower": "nonnegative",
 		"docked": "bool", "x": "coord", "y": "coord", "z": "coord",
 		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
+		"dock_bay": "dockbay", "dock_type": "docktype",
 	},
 	"worlditem": {
 		"tech": "tech", "kind": "itemkind",
@@ -137,6 +138,11 @@ func validDurableField(kind, field, value string) bool {
 			value == "creature" || value == "vehicle"
 	case "simtargetuid":
 		return len(value) <= 256 && !strings.ContainsAny(value, "\r\n\x00")
+	case "dockbay":
+		return len(value) <= 256 && !strings.ContainsAny(value, "\r\n\x00")
+	case "docktype":
+		number, err := strconv.Atoi(value)
+		return err == nil && number >= 0 && number <= 3
 	case "creatureaction":
 		return value == "none" || value == "attack" ||
 			value == "hunt" || value == "flee" ||

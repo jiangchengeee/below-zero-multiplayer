@@ -1,0 +1,43 @@
+{
+  "recorded_at": "2026-12-26T11:37:16Z",
+  "task": "vehicle-docking-persistence-and-production-deploy",
+  "ok": true,
+  "artifacts": {
+    "client_plugin_sha256": "1af04771d4266b48575598531968977989aa4bda5152a87be21f18a91a438d8f",
+    "client_plugin_bytes": 563200,
+    "server_linux_sha256": "3822bd77d8d08b83647e71c5010029214f59642f255aebd794cbc6825bdc26a2",
+    "server_windows_amd64_sha256": "b9e749739ac4b3dd1af4f80527b9d857d0c02aad3449759b9f31f56b970f6655"
+  },
+  "tests": {
+    "go_test_race_all": true,
+    "go_vet": true,
+    "strict_production_warnings": 0,
+    "strict_e2e_warnings": 0,
+    "release_surface_audit": true,
+    "ordinary_moonpool_cabin_only": true,
+    "seatruck_modules_detached_as_second_group": true,
+    "host_guest_reopen_docking_consistent": true,
+    "shared_containers_verified": 33,
+    "shared_container_items_verified": 354,
+    "existing_seatruck_cycle_regression": true
+  },
+  "deployment": {
+    "host": "8.148.11.139",
+    "backup": "/opt/bzm/backups/release-dock-20261226T113658Z",
+    "backup_contents": ["bzm-server", "bzm-server.service", "worlds.tar.gz"],
+    "backup_checksums": "all OK",
+    "service_active": true,
+    "installed_hash_matches": true,
+    "tcp_7888": true,
+    "udp_kcp_7888": true,
+    "world_root": "/srv/bzm/worlds",
+    "public_policy_smoke": true,
+    "public_world_smoke": true,
+    "temporary_worlds_deleted": true
+  },
+  "conditional_acceptance": {
+    "GAM-12": "passed",
+    "GAM-16": "passed",
+    "GAM-13": "blocked by absent built ControlRoom save sample"
+  }
+}

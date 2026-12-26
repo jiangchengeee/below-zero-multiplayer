@@ -106,6 +106,8 @@ python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200
 python3 tools/run_container_e2e.py \
   --scenario persistent-machine-complete --timeout 900
 python3 tools/run_container_e2e.py \
+  --scenario persistent-conditional-base --slot slot0000 --timeout 600
+python3 tools/run_container_e2e.py \
   --scenario persistent-four-players --timeout 900
 python3 tools/run_container_e2e.py \
   --scenario persistent-attack --timeout 900 --settle 10 --after-action 12
@@ -128,6 +130,8 @@ go test -race ./internal/server \
 `persistent-attack-missing` 必须同时验证：host 发布空目标和 `aggression=0` 后才释放 owner；guest 接管后保持相同状态；Go 与 Unity 重启后四字段仍为 `target_kind=none / target_uid="" / target_locked=0 / aggression=0`。
 
 `persistent-machine-complete` 必须同时验证：材料按配方恰好扣除一次、产物恰好增加一次；非制造者库存不变；guest 与 reopen 的库存/装备/快捷栏一致；制造机回到清理态。
+
+`persistent-conditional-base` 必须选择普通月池，不能误用海蛟号专用停靠坞：原版停靠流程先脱开车厢，只允许海蛟号主舱 `docked=1`；三端拓扑应保持两组，以及 33 个共享容器/354 件物品逐 UID 一致。当前存档没有已建成控制室，因此该场景不把 GAM-13 记为通过。
 
 失败时保留 `summary.json` 与必要的 `result-*.json`、`wait-*.txt` 到 `docs/acceptance/`；不要只保留终端输出。
 

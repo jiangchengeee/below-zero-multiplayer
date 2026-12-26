@@ -336,8 +336,7 @@ namespace BelowZeroMultiplayer.WorldState
                 float health = live != null && live.maxHealth > 0f
                     ? Mathf.Clamp01(live.health / live.maxHealth) : 1f;
                 float power = VehiclePowerFraction(ui);
-                Dockable dock = ui.GetComponent<Dockable>();
-                if (dock == null) dock = ui.GetComponentInParent<Dockable>();
+                Dockable dock = FindOwnedDockable(ui);
                 entity.Fields["health"] = F(health);
                 entity.Fields["power"] = F(power);
                 SeaTruckSegment truck = ui.GetComponent<SeaTruckSegment>();
@@ -353,7 +352,22 @@ namespace BelowZeroMultiplayer.WorldState
                 }
                 else if (exo != null) entity.Fields["class"] = "exosuit";
                 else if (bike != null) entity.Fields["class"] = "hoverbike";
-                entity.Fields["docked"] = dock != null && dock.isDocked ? "1" : "0";
+                // 停靠权威只归实际载具：海蛟号主舱或海虾号。车厢和模块
+                // 通过连接关系跟随，不各自伪造 docked 状态。
+                bool docked = dock != null && dock.isDocked
+                    && (truck == null || truck.isMainCab);
+                entity.Fields["docked"] = docked ? "1" : "0";
+                if (docked)
+                {
+                    string bayUid = DockingBayUid(dock);
+                    if (!string.IsNullOrEmpty(bayUid))
+                    {
+                        entity.Fields["dock_bay"] = bayUid;
+                        // 原版 DockType：Base=1、Seatruck=3。
+                        entity.Fields["dock_type"] = (exo != null ? 3 : 1)
+                            .ToString(CultureInfo.InvariantCulture);
+                    }
+                }
                 if (!_plugin.IsVehicleBeingDrivenForDurable(pair.Key)
                     && _simulations.CanAuthor("vehicle:" + pair.Key))
                 {
@@ -368,6 +382,42 @@ namespace BelowZeroMultiplayer.WorldState
                     entity.Fields["qw"] = F(q.w);
                 }
                 result.Add(entity);
+            }
+        }
+
+        private static Dockable FindOwnedDockable(UniqueIdentifier ui)
+        {
+            if (ui == null) return null;
+            Dockable dock = ui.GetComponent<Dockable>();
+            if (dock == null) dock = ui.GetComponentInChildren<Dockable>(true);
+            if (dock == null)
+            {
+                Dockable parent = ui.GetComponentInParent<Dockable>();
+                UniqueIdentifier owner = parent != null
+                    ? parent.GetComponentInParent<UniqueIdentifier>() : null;
+                if (owner != null && owner.Id == ui.Id) dock = parent;
+            }
+            return dock;
+        }
+
+        private static string DockingBayUid(Dockable dock)
+        {
+            if (dock == null) return "";
+            try
+            {
+                System.Reflection.FieldInfo field = typeof(Dockable).GetField(
+                    "bay",
+                    System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic);
+                Component component = field != null
+                    ? field.GetValue(dock) as Component : null;
+                return component != null
+                    ? Plugin.UidOf(component.transform) : "";
+            }
+            catch
+            {
+                return "";
             }
         }
 

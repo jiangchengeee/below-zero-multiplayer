@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 
 namespace BelowZeroMultiplayer.WorldState
@@ -28,7 +27,10 @@ namespace BelowZeroMultiplayer.WorldState
             new Dictionary<string, DurableEntityObservation>(StringComparer.Ordinal);
         private readonly Queue<NetMessage> _deferredLive =
             new Queue<NetMessage>();
+        private readonly Dictionary<string, DockingRestore> _dockingRestores =
+            new Dictionary<string, DockingRestore>(StringComparer.Ordinal);
         private float _scanTimer;
+        private float _dockingReassertTimer;
         private int _presenceTicks;
         private bool _baselineSent;
         private bool _deferredOverflow;
@@ -51,7 +53,9 @@ namespace BelowZeroMultiplayer.WorldState
             _presenceTicks = 0;
             _baselineSent = false;
             _deferredLive.Clear();
+            _dockingRestores.Clear();
             _deferredOverflow = false;
+            _dockingReassertTimer = 0f;
         }
 
         public void Update()
@@ -78,6 +82,7 @@ namespace BelowZeroMultiplayer.WorldState
                     if (UnityEngine.Time.realtimeSinceStartup - started
                         >= LiveApplyTimeBudgetSeconds) break;
                 }
+                ReassertRestoredDocking();
             }
             if (!_plugin.IsWorldGameplayReady || _deferredLive.Count > 0)
             {
@@ -260,6 +265,7 @@ namespace BelowZeroMultiplayer.WorldState
                     observation.Fields[pair.Key] = pair.Value;
             }
             _last[key] = observation;
+            RememberRestoredDocking(kind, uid, fields, observation);
 
             bool applied = _world.Apply(kind, uid, fields, present);
             if (applied)
@@ -286,6 +292,63 @@ namespace BelowZeroMultiplayer.WorldState
                 _pending[key] = pending;
             }
             return true;
+        }
+
+        private void RememberRestoredDocking(
+            string kind, string uid, Dictionary<string, string> fields,
+            DurableEntityObservation observation)
+        {
+            if (kind != "vehicle" || fields == null
+                || !fields.TryGetValue("docked", out string desired))
+                return;
+            string key = kind + "|" + uid;
+            if (desired != "1")
+            {
+                _dockingRestores.Remove(key);
+                return;
+            }
+            DockingRestore existing;
+            if (_dockingRestores.TryGetValue(key, out existing))
+            {
+                existing.Observation = observation.Clone();
+                return;
+            }
+            _dockingRestores[key] = new DockingRestore
+            {
+                Observation = observation.Clone(),
+                Deadline = -1f,
+            };
+        }
+
+        private void ReassertRestoredDocking()
+        {
+            if (_dockingRestores.Count == 0) return;
+            _dockingReassertTimer += UnityEngine.Time.unscaledDeltaTime;
+            if (_dockingReassertTimer < 0.5f) return;
+            _dockingReassertTimer = 0f;
+            float now = UnityEngine.Time.unscaledTime;
+            List<string> remove = null;
+            foreach (KeyValuePair<string, DockingRestore> pair
+                in _dockingRestores)
+            {
+                DockingRestore restore = pair.Value;
+                // Native save finalization can overwrite Dockable.bay after
+                // WorldOpen reports ready. Keep a bounded convergence guard
+                // through the first gameplay window.
+                if (restore.Deadline < 0f) restore.Deadline = now + 10f;
+                DurableEntityObservation observation = restore.Observation;
+                bool applied = _world.Apply(
+                    observation.Kind, observation.Uid,
+                    observation.Fields, observation.Present);
+                if (now >= restore.Deadline)
+                {
+                    if (remove == null) remove = new List<string>();
+                    remove.Add(pair.Key);
+                }
+            }
+            if (remove != null)
+                for (int i = 0; i < remove.Count; i++)
+                    _dockingRestores.Remove(remove[i]);
         }
 
         private void FlushPending()
@@ -411,6 +474,12 @@ namespace BelowZeroMultiplayer.WorldState
         {
             return Convert.ToBase64String(bytes).TrimEnd('=')
                 .Replace('+', '-').Replace('/', '_');
+        }
+
+        private sealed class DockingRestore
+        {
+            public DurableEntityObservation Observation;
+            public float Deadline;
         }
     }
 }

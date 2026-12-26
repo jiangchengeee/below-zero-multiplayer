@@ -314,6 +314,79 @@ class ReportComparisonTests(unittest.TestCase):
                 "persistent-machine-takeover", host, guest, reopen),
         )
 
+    def test_conditional_base_acceptance_requires_moonpool_dock_and_containers(self):
+        base_uid = "base-1"
+        truck_uid = "truck-1"
+        topology = "snap"
+
+        def report(action=""):
+            return {
+                "ok": True,
+                "action_result": action,
+                "base_geometry": [{
+                    "key": base_uid,
+                    "shape": [3, 1, 3],
+                    "offset": [0, 0, 0],
+                    "cells": [
+                        [0, 0, 0, 7, 0, 0, False],
+                    ],
+                }],
+                "conditional_audit": {
+                    "control_room_bases": [],
+                    "docking_bays": 1,
+                },
+                "durable_entities": [
+                    {
+                        "kind": "baseruntime",
+                        "uid": base_uid,
+                        "fields": {
+                            "power": "1000",
+                            "maxpower": "1000",
+                            "health": "1",
+                            "hull": "9",
+                            "leaking": "0",
+                        },
+                    },
+                    {
+                        "kind": "vehicle",
+                        "uid": truck_uid,
+                        "fields": {
+                            "class": "seatruck",
+                            "docked": "1",
+                            "dock_bay": "bay-1",
+                        },
+                    },
+                ],
+                "seatruck_topology": topology,
+                "seatruck_topology_groups": 2,
+                "container_audit": (
+                    [{"kind": "storage_container"}] * 15
+                    + [{"kind": "seatruck_storage_module"}] * 15
+                ),
+            }
+
+        host = report(
+            "bay=base:base-1|bay_uid=bay-1|bay_kind=moonpool"
+            "|truck=truck-1|after=1"
+        )
+        guest = report()
+        reopen = report()
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_conditional_base_acceptance(
+                host, guest, reopen),
+        )
+        guest["conditional_audit"]["docking_bays"] = 0
+        errors = run_container_e2e.compare_conditional_base_acceptance(
+            host, guest, reopen)
+        self.assertTrue(any("VehicleDockingBay" in error for error in errors))
+        guest["conditional_audit"]["docking_bays"] = 1
+        guest["durable_entities"][1]["fields"]["docked"] = "0"
+        errors = run_container_e2e.compare_conditional_base_acceptance(
+            host, guest, reopen)
+        self.assertTrue(any("docked=1" in error or "停靠" in error
+                            for error in errors))
+
 
 if __name__ == "__main__":
     unittest.main()
