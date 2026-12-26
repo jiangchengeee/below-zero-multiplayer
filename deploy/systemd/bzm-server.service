@@ -1,0 +1,15 @@
+[Unit]
+Description=BZM server (Below Zero Multiplayer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/bzm/bzm-server -port 7888 -world-root /srv/bzm/worlds
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
