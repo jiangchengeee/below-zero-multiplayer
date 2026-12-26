@@ -1,0 +1,41 @@
+{
+  "recorded_at": "2026-12-26T05:34:49Z",
+  "task": "UX-02",
+  "ok": true,
+  "platform": "macOS Steam 1.22.53872",
+  "resolutions": [
+    {
+      "size": "1280x720",
+      "lobby": "complete",
+      "world_list": "complete",
+      "world_members": "complete",
+      "create_world": "complete",
+      "result": "no overlap, clipping or unreadable controls reported"
+    },
+    {
+      "size": "960x600",
+      "lobby": "complete",
+      "world_list": "complete",
+      "world_members": "complete",
+      "create_world": "complete",
+      "result": "no overlap, clipping or unreadable controls reported"
+    }
+  ],
+  "manual_observations": [
+    "Lobby search and navigation buttons remain readable",
+    "Both world cards render below the join field with name, status, counts, ID and actions",
+    "Members page controls and rows are complete",
+    "Create-world page labels, player limits, save selection and actions are complete",
+    "Ctrl+R restores normal game input after closing"
+  ],
+  "state_cleanup": {
+    "soft_deleted_test_world_restored": "world_f24c6a14b33688e6",
+    "restored_status": "OFFLINE",
+    "active_test_world": "world_c80a8d61356800ad"
+  },
+  "defects_fixed_before_pass": [
+    "world list cards did not render inside ScrollRect content",
+    "member list used the same non-rendering container",
+    "stale client card retained old DELETING status until a fresh session fetch"
+  ]
+}

@@ -55,6 +55,7 @@
 | 四端同场机器/SeaTruck/Creature 并发 | [1.0-four-player-integration-20261226T044408Z.json](1.0-four-player-integration-20261226T044408Z.json) |
 | 普通主菜单大厅与 960/1280 视觉复核（部分） | [1.0-normal-ui-review-20261226T045610Z.json](1.0-normal-ui-review-20261226T045610Z.json) |
 | 普通玩家创建、进入、退出与同身份重进 | [1.0-manual-player-flow-20261226T052822Z.json](1.0-manual-player-flow-20261226T052822Z.json) |
+| 1280×720 与 960×600 关键页面人工布局验收 | [1.0-manual-ui-layout-20261226T053449Z.json](1.0-manual-ui-layout-20261226T053449Z.json) |
 | 旧 epoch 迟到消息隔离 | [1.0-stale-epoch-messages-20261226T022834Z.json](1.0-stale-epoch-messages-20261226T022834Z.json) |
 | 重同步风暴上界 | [1.0-resync-storm-bound-20261226T024000Z.json](1.0-resync-storm-bound-20261226T024000Z.json) |
 | TCP 丢行/重复/乱序/延迟故障与最终一致性 | [1.0-tcp-fault-proxy-20261226T034835Z.json](1.0-tcp-fault-proxy-20261226T034835Z.json) |
@@ -141,3 +142,12 @@
 - 第二个独立匿名 profile 成功加入；角色能移动，SeaTruck 能驾驶和打开。
 - 退出并完全关闭客户端后，以同一 `manual-guest` profile 重进；服务器分配新 playerId 16，旧连接 playerId 15 已离开，容器、基地、机器、Creature 和载具恢复，移动与 SeaTruck 操作再次正常。
 - 测试存档进入时已处于低饮食状态；这属于存档角色生命状态，不是联机恢复失败。
+
+## UX-02 两档分辨率页面
+
+成功记录：
+[1.0-manual-ui-layout-20261226T053449Z.json](1.0-manual-ui-layout-20261226T053449Z.json)
+
+- 在真实 1280×720 与 960×600 窗口中人工确认大厅、世界列表、世界成员和创建世界四类页面。
+- 两档尺寸下搜索/导航、世界卡片、成员行、创建表单、状态文字和按钮均完整，无重叠、截断或不可读控件。
+- 世界卡片改为直接布局后正常渲染；误触软删除的 `world_f24c6a14b33688e6` 已恢复为 `OFFLINE`，正在验收的 `world_c80a8d61356800ad` 未受影响。
