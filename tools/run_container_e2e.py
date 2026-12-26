@@ -144,7 +144,7 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     # Internal launch flag only; the public two-client orchestrator always
     # launches guest. Dedicated single-host tools can construct their own args.
-    args.single_client = False
+    args.single_client = args.role_only is not None
     if args.scenario == "persistent-attack":
         args.after_action = max(args.after_action, 12.0)
     elif args.scenario == "persistent-attack-missing":
