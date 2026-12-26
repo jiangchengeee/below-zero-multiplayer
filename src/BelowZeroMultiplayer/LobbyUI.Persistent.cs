@@ -268,13 +268,13 @@ namespace BelowZeroMultiplayer
                             Public = msg.Args.Length > 11 && msg.BoolArg(11),
                             Role = role,
                             Access = msg.Args.Length > 12 ? msg.Arg(12) : "",
-                            BaseBytes = msg.Args.Length > 14 ? ParseLong(msg.Arg(14)) : 0,
-                            BaseFiles = msg.Args.Length > 15 ? msg.IntArg(15) : 0,
-                            CreatorIdentity = msg.Args.Length > 16 ? msg.Arg(16) : "",
-                            SaveSummary = msg.Args.Length > 17 ? msg.Arg(17) : "",
-                            SaveIcons = msg.Args.Length > 18 ? msg.Arg(18) : "",
-                            HasScreenshot = msg.Args.Length > 19 && msg.BoolArg(19),
-                            CreatorName = msg.Args.Length > 20 ? msg.Arg(20) : "",
+                            BaseBytes = msg.Args.Length > 13 ? ParseLong(msg.Arg(13)) : 0,
+                            BaseFiles = msg.Args.Length > 14 ? msg.IntArg(14) : 0,
+                            CreatorIdentity = msg.Args.Length > 15 ? msg.Arg(15) : "",
+                            SaveSummary = msg.Args.Length > 16 ? msg.Arg(16) : "",
+                            SaveIcons = msg.Args.Length > 17 ? msg.Arg(17) : "",
+                            HasScreenshot = msg.Args.Length > 18 && msg.BoolArg(18),
+                            CreatorName = msg.Args.Length > 19 ? msg.Arg(19) : "",
                         };
                         int existing = -1;
                         for (int i = 0; i < _rooms.Count; i++)
