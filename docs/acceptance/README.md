@@ -12,7 +12,7 @@
 | Simulation ownership 不变量 | [1.0-worldsim-invariants-20261225T134048Z.json](1.0-worldsim-invariants-20261225T134048Z.json) |
 | SeaTruck topology fuzz | [1.0-seatruck-topology-fuzz-20261225T134500Z.json](1.0-seatruck-topology-fuzz-20261225T134500Z.json) |
 | 持久化 schema 兼容 | [1.0-schema-compat-20261225T134534Z.json](1.0-schema-compat-20261225T134534Z.json) |
-| 写权限生命周期与 P2 协调者交接 | [1.0-lifecycle-cleanup-20261225T193508Z.json](1.0-lifecycle-cleanup-20261225T193508Z.json) |
+| 写权限生命周期、P2 即时权限与协调者交接 | [1.0-lifecycle-cleanup-20261226T022740Z.json](1.0-lifecycle-cleanup-20261226T022740Z.json) |
 | 发布面审计 | [1.0-release-surface-20261225T193516Z.json](1.0-release-surface-20261225T193516Z.json) |
 | Windows amd64 服务端交叉构建 | [1.0-windows-server-build-20261225T193121Z.json](1.0-windows-server-build-20261225T193121Z.json) |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |

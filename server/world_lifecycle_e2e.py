@@ -123,18 +123,25 @@ def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
         join_world(member, world_id)
         sim_entity = "creature:fish-lifecycle-readonly"
         topology = "seatrucktopology:world"
+        machine = "basemachine:basemachine:filtration:lifecycle-role"
 
         member.acquire_simulation(sim_entity)
+        member.acquire_simulation(machine, kind="exclusive")
         creator.wait_for(
             {"SIM_CHANGED"},
             predicate=lambda item: item[1] == sim_entity
             and item[2] == str(member.player_id) and item[4] == "transient",
         )
         member.acquire_lease(topology)
+        member.acquire_lease(machine)
         creator.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["member"], "readonly")
         released = creator.wait_for(
             {"SIM_CHANGED"},
             predicate=lambda item: item[1] == sim_entity and item[2] == "0",
+        )
+        creator.wait_for(
+            {"SIM_CHANGED"},
+            predicate=lambda item: item[1] == machine and item[2] == "0",
         )
         wait_member_update(creator, world_id, IDENTITIES["member"], "readonly")
         wait_member_update(member, world_id, IDENTITIES["member"], "readonly")
@@ -143,8 +150,18 @@ def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
 
         creator.acquire_simulation(sim_entity)
         creator.acquire_lease(topology)
+        creator.acquire_simulation(machine, kind="exclusive")
+        creator.acquire_lease(machine)
+        denied_owner = member.acquire_simulation(
+            machine, expect_granted=False)
+        denied_lease = member.acquire_lease(machine, expect_granted=False)
+        if denied_owner[3] != "read_only" or denied_lease[3] != "read_only":
+            raise RuntimeError(
+                f"readonly P2 denial mismatch: {denied_owner} {denied_lease}")
         creator.release_simulation(sim_entity)
         creator.release_lease(topology)
+        creator.release_simulation(machine)
+        creator.release_lease(machine)
         room_info_ping(creator)
 
         creator.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["member"], "member")
@@ -152,6 +169,8 @@ def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
         wait_member_update(member, world_id, IDENTITIES["member"], "member")
         member.acquire_simulation(sim_entity)
         member.acquire_lease(topology)
+        member.acquire_simulation(machine, kind="exclusive")
+        member.acquire_lease(machine)
         creator.wait_for(
             {"SIM_CHANGED"},
             predicate=lambda item: item[1] == sim_entity
@@ -163,11 +182,19 @@ def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
             {"SIM_CHANGED"},
             predicate=lambda item: item[1] == sim_entity and item[2] == "0",
         )
+        creator.wait_for(
+            {"SIM_CHANGED"},
+            predicate=lambda item: item[1] == machine and item[2] == "0",
+        )
         wait_member_update(creator, world_id, IDENTITIES["member"], "blocked")
         creator.acquire_simulation(sim_entity)
         creator.acquire_lease(topology)
+        creator.acquire_simulation(machine, kind="exclusive")
+        creator.acquire_lease(machine)
         creator.release_simulation(sim_entity)
         creator.release_lease(topology)
+        creator.release_simulation(machine)
+        creator.release_lease(machine)
         room_info_ping(creator)
         creator.send("WORLD_CLOSE", world_id)
         creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
@@ -176,11 +203,15 @@ def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
             "readonly": {
                 "simulation_released": True,
                 "topology_released": True,
+                "machine_owner_released": True,
+                "readonly_owner_denied": True,
+                "readonly_lease_denied": True,
                 "later_acquirer_succeeded": True,
             },
             "kick": {
                 "simulation_released": True,
                 "topology_released": True,
+                "machine_owner_released": True,
                 "later_acquirer_succeeded": True,
             },
         }
