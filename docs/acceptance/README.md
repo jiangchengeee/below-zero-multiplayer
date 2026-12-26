@@ -15,6 +15,7 @@
 | 写权限生命周期、P2 即时权限与协调者交接 | [1.0-lifecycle-cleanup-20261226T022740Z.json](1.0-lifecycle-cleanup-20261226T022740Z.json) |
 | 发布面审计 | [1.0-release-surface-20261225T193516Z.json](1.0-release-surface-20261225T193516Z.json) |
 | Windows amd64 服务端交叉构建 | [1.0-windows-server-build-20261225T193121Z.json](1.0-windows-server-build-20261225T193121Z.json) |
+| Linux RC 公网部署、冒烟与回滚 | [1.0-linux-public-rollback-20261226T024228Z.json](1.0-linux-public-rollback-20261226T024228Z.json) |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |
 

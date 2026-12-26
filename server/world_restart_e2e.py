@@ -238,20 +238,23 @@ def collect_restore(client: WorldClient, world_id: str, timeout: float = 8.0) ->
     raise RuntimeError("timed out waiting for WORLD_RESTORE_END")
 
 
-def raw_tcp(port: int) -> socket.socket:
-    sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+def raw_tcp(port: int, host: str = "127.0.0.1") -> socket.socket:
+    sock = socket.create_connection((host, port), timeout=5)
     sock.settimeout(5)
     return sock
 
 
-def upload_base(client: WorldClient, world_id: str, port: int, blob: bytes) -> None:
+def upload_base(
+    client: WorldClient, world_id: str, port: int, blob: bytes,
+    tcp_host: str = "127.0.0.1",
+) -> None:
     client.send("WORLD_IMPORT_BEGIN", world_id, len(blob), 1)
     client.send("WORLD_IMPORT_FILE", world_id, "gameinfo.json", len(blob))
     client.send("WORLD_IMPORT_READY_REQ", world_id)
     ticket = client.wait_for({"WORLD_IMPORT_READY", "WORLD_ERROR"})
     if ticket[0] == "WORLD_ERROR":
         raise RuntimeError(f"import ticket failed: {ticket[1:]}")
-    with raw_tcp(port) as sock:
+    with raw_tcp(port, tcp_host) as sock:
         head = f"WORLD_UP_TCP {ticket[2]} {len(blob)}\n".encode()
         sock.sendall(head)
         encoded = base64.urlsafe_b64encode(blob).rstrip(b"=").decode()
@@ -261,7 +264,10 @@ def upload_base(client: WorldClient, world_id: str, port: int, blob: bytes) -> N
         raise RuntimeError(f"import failed: {done[1:]}")
 
 
-def download_base(client: WorldClient, world_id: str, port: int) -> bytes:
+def download_base(
+    client: WorldClient, world_id: str, port: int,
+    tcp_host: str = "127.0.0.1",
+) -> bytes:
     client.send("WORLD_DOWNLOAD_REQ", world_id)
     files: list[tuple[str, int]] = []
     deadline = time.monotonic() + 8
@@ -281,7 +287,7 @@ def download_base(client: WorldClient, world_id: str, port: int) -> bytes:
         raise RuntimeError("download ticket timed out")
 
     packed = bytearray()
-    with raw_tcp(port) as sock:
+    with raw_tcp(port, tcp_host) as sock:
         sock.sendall(f"WORLD_DOWN_TCP {token}\n".encode())
         buffer = b""
         while True:

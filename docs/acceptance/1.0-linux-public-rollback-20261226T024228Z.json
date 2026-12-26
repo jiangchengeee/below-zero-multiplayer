@@ -1,0 +1,41 @@
+{
+  "recorded_at": "2026-12-26T02:42:28Z",
+  "ok": true,
+  "linux_rc": {
+    "format": "ELF 64-bit LSB executable, x86-64, statically linked",
+    "bytes": 9791595,
+    "sha256": "b7aa8c8bbe5bcfffaa02abc0e14d9d884c06020a1dfe15b1ba546b9244277e7f",
+    "unit": "deploy/systemd/bzm-server.service",
+    "systemd_active": true,
+    "tcp_listening": 7888,
+    "kcp_udp_listening": 7888,
+    "world_root": "/srv/bzm/worlds"
+  },
+  "backup": {
+    "path": "/opt/bzm/backups/pre-release-20261226T023145Z",
+    "old_binary_sha256": "93c12f7d69b8a4e095b21c94f46832254af64b5bb423fe4c5ba106a4fba47b43",
+    "unit_sha256": "36a0960119ee4e518a0cd93b5b8d413af24ec659ac279bac17db0396871cecac",
+    "worlds_archive_sha256": "fe3547631bec6ad381873a327bf0afdbf496a50978112666d2075ceff9823284"
+  },
+  "public_tcp_smoke": {
+    "world_id": "world_0e491eb185032bfa",
+    "created": true,
+    "imported": true,
+    "guest_joined": true,
+    "p2_machine_mutated": true,
+    "closed_before_restart": true,
+    "restored_after_restart": true,
+    "temporary_world_deleted": true
+  },
+  "rollback_drill": {
+    "old_binary_restored": true,
+    "old_unit_restored": true,
+    "worlds_restored_from_archive": true,
+    "preserved_pre_rollback_worlds": "/srv/bzm/worlds.pre-rollback-20261226T024300Z",
+    "old_service_active": true,
+    "old_tcp_kcp_listening": true,
+    "old_flow_create_import_open_join": true,
+    "rc_redeployed_after_drill": true,
+    "rc_active_after_drill": true
+  }
+}
