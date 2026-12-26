@@ -69,8 +69,8 @@ func TestMembership(t *testing.T) {
 		t.Fatal("friend not recorded")
 	}
 	third, _ := identity.SteamID64("76561199684220344")
-	if err := r.AddMember(third); err == nil {
-		t.Fatal("world accepted member over max")
+	if err := r.AddMember(third); !errors.Is(err, ErrFull) {
+		t.Fatalf("world member limit error = %v", err)
 	}
 }
 

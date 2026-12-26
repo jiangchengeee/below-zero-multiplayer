@@ -1737,6 +1737,8 @@ func worldErrorCode(err error) string {
 		return "coordinator_active"
 	case errors.Is(err, worldmanager.ErrWorldLimit):
 		return "world_limit"
+	case errors.Is(err, world.ErrFull):
+		return "session_full"
 	case errors.Is(err, world.ErrInvalidRecord), errors.Is(err, world.ErrInvalidTransition),
 		errors.Is(err, worldmanager.ErrInvalidInput), errors.Is(err, worldstore.ErrInvalidID):
 		return "invalid_state"

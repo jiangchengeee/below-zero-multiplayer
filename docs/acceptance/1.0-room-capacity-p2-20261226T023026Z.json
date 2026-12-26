@@ -1,0 +1,17 @@
+{
+  "recorded_at": "2026-12-26T02:30:26.261593+00:00",
+  "ok": true,
+  "world_id": "world_d977b4c200cbdd9f",
+  "room_capacity": {
+    "fifth_client_error": "session_full",
+    "departed_member_rejoined_after_disconnect": true,
+    "p2_state_restored_for_replacement": true
+  },
+  "restored_revision": 23,
+  "checks": [
+    "a fourth member joined the runtime room successfully",
+    "the fifth connection was rejected with the stable session_full error",
+    "after one connection disconnected, the same persistent member rejoined on a new connection",
+    "the rejoined member restored machine, creature, fire and container state without stale connection ownership"
+  ]
+}

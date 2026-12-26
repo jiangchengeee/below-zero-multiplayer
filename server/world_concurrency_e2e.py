@@ -95,6 +95,8 @@ def run(binary: Path, work: Path, port: int) -> dict:
     root.mkdir()
     server = start_server(binary, root, port, work / "server.log")
     clients: list[WorldClient] = []
+    overflow: WorldClient | None = None
+    replacement: WorldClient | None = None
     try:
         host = WorldClient(
             "127.0.0.1", port, "client-0",
@@ -114,6 +116,16 @@ def run(binary: Path, work: Path, port: int) -> dict:
                 f"anon:{index + 32:032x}")
             clients.append(client)
             join(client, world_id, False)
+
+        overflow = WorldClient(
+            "127.0.0.1", port, "overflow",
+            "anon:00000000000000000000000000000044")
+        overflow.send("WORLD_JOIN", world_id)
+        full = overflow.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if full[0] != "WORLD_ERROR" or full[2] != "session_full":
+            raise RuntimeError(f"fifth client was not rejected full: {full}")
+        overflow.close()
+        overflow = None
 
         barrier = threading.Barrier(len(clients))
 
@@ -362,6 +374,29 @@ def run(binary: Path, work: Path, port: int) -> dict:
         if restored_topology.get("generation") != "2":
             raise RuntimeError(f"stale topology overwrote state: {restored_topology}")
 
+        # A departed member frees one slot. A fresh identity can enter and
+        # restore all P2 state without inheriting the old connection cache.
+        clients[3].close()
+        time.sleep(0.15)
+        replacement = WorldClient(
+            "127.0.0.1", port, "replacement",
+            clients[3].identity)
+        join(replacement, world_id, False)
+        replacement.send("WORLD_RESTORE_REQ", world_id)
+        rejoined = collect_restore(replacement, world_id)
+        if (
+            "basemachine|filtration-concurrent-3"
+            not in rejoined.durable_entities
+            or "creature|concurrent-3" not in rejoined.durable_entities
+            or "fire|fire-concurrent-3" not in rejoined.durable_entities
+        ):
+            raise RuntimeError("replacement did not restore departed member P2 state")
+        if not any(
+            item[0] == "item-3"
+            for item in rejoined.container_items("dest-3")
+        ):
+            raise RuntimeError("replacement did not restore departed container move")
+
         host.send("WORLD_CLOSE", world_id)
         closed = host.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
         if closed[0] != "WORLD_CLOSED":
@@ -387,11 +422,20 @@ def run(binary: Path, work: Path, port: int) -> dict:
                 "restored_creature_health": restored_creature.get("health"),
                 "restored_topology_generation": restored_topology.get("generation"),
             },
+            "room_capacity": {
+                "fifth_client_error": full[2],
+                "departed_member_rejoined_after_disconnect": True,
+                "p2_state_restored_for_replacement": True,
+            },
             "recorded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         }
     finally:
         for client in clients:
             client.close()
+        if overflow is not None:
+            overflow.close()
+        if replacement is not None:
+            replacement.close()
         stop_server(server)
 
 

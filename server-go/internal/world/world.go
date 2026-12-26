@@ -34,6 +34,7 @@ const (
 var (
 	ErrInvalidRecord     = errors.New("invalid world record")
 	ErrInvalidTransition = errors.New("invalid world state transition")
+	ErrFull              = errors.New("world is full")
 	ErrDuplicateMember   = errors.New("player is already a world member")
 	ErrNotMember         = errors.New("player is not a world member")
 	ErrBlocked           = errors.New("player is blocked from this world")
@@ -295,7 +296,7 @@ func (r *Record) AddMember(id identity.ID) error {
 		return ErrBlocked
 	}
 	if len(r.Members) >= r.MaxPlayers {
-		return fmt.Errorf("%w: world is full", ErrInvalidRecord)
+		return ErrFull
 	}
 	r.Members = append(r.Members, id)
 	return r.Validate()
