@@ -1,0 +1,32 @@
+{
+  "recorded_at": "2026-12-26T04:49:16Z",
+  "host": "8.148.11.139",
+  "version": "1.0.0",
+  "artifact_sha256": "68c501d43212d1ec006797cf8baa8bc4670ef6089dc9082e4193328d029cb703",
+  "installed_path": "/opt/bzm/bzm-server",
+  "world_root": "/srv/bzm/worlds",
+  "backup": {
+    "path": "/opt/bzm/backups/release-20261226T044901Z",
+    "checksums_verified": [
+      "bzm-server",
+      "bzm-server.service",
+      "worlds.tar.gz"
+    ]
+  },
+  "service": {
+    "systemd": "active",
+    "tcp_listening": true,
+    "udp_kcp_listening": true,
+    "version_command": "1.0.0"
+  },
+  "public_smoke": {
+    "world_id": "world_fa7f7ae0d38bdd92",
+    "created": true,
+    "imported": true,
+    "guest_joined": true,
+    "p2_machine_mutated": true,
+    "closed_before_restart": true,
+    "restored_after_restart": true,
+    "temporary_world_deleted": true
+  }
+}
