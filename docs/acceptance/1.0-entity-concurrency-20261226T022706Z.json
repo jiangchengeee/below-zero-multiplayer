@@ -1,0 +1,22 @@
+{
+  "recorded_at": "2026-12-26T02:27:06.725990+00:00",
+  "ok": true,
+  "world_id": "world_64a731d68afcb7d3",
+  "concurrent_clients": 4,
+  "concurrent_duration_seconds": 0.188,
+  "independent_entities_per_client": 4,
+  "independent_write_count": 16,
+  "restored_revision": 17,
+  "shared_lease_race": {
+    "granted": 1,
+    "denied_busy": 1,
+    "loser_acquired_after_release": true
+  },
+  "checks": [
+    "four clients concurrently modified independent containers, machines, creatures and fires",
+    "all sixteen entity writes succeeded without a global lock or scope rejection",
+    "every independent mutation was present in the final materialized restore",
+    "two clients racing for one lease produced exactly one owner and one busy denial",
+    "the denied client acquired the same lease after the winner released it"
+  ]
+}
