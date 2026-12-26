@@ -43,13 +43,13 @@
     "public_world_smoke": true
   },
   "artifacts": {
-    "client_plugin_sha256": "e7af962750113aed0a8f5f923057134db0e0ad928d1fab80c1fc9d741690ec4b",
+    "client_plugin_sha256": "8cb8eaa9fd54be6ae9901517551d876475b3530022d8e83c3f681c76b20d662d",
     "client_plugin_bytes": 548352,
-    "server_linux_sha256": "c3f0f22952e2bc02dd28471a3a402bc68fd3a763e68597843c2c3644d359e385"
+    "server_linux_sha256": "ecb9a680a1b87d357e72ae85d6a30fa7a36aa7ae6823ca818410234884f8372a"
   },
   "deployment": {
     "host": "8.148.11.139",
-    "backup": "/opt/bzm/backups/release-room-meta-20261226T062827Z",
+    "backup": "/opt/bzm/backups/release-room-meta2-20261226T063025Z",
     "backup_checksums": "all OK",
     "service_active": true,
     "tcp_7888": true,

@@ -169,13 +169,26 @@ func (s *Server) worldIdentityOnline(worldID string, target identity.ID) bool {
 func (s *Server) worldIdentityDisplayName(
 	record world.Record, target identity.ID,
 ) string {
-	for _, client := range s.worldIdentityClients(record.ID, target) {
-		if client != nil && client.Name != "" {
-			return client.Name
-		}
+	if name := s.connectedIdentityName(target); name != "" {
+		return name
 	}
 	if target == record.Creator {
 		return record.HostName
+	}
+	return ""
+}
+
+func (s *Server) connectedIdentityName(target identity.ID) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, client := range s.clients {
+		if client == nil || client.Name == "" {
+			continue
+		}
+		id, err := identity.Parse(client.PersistentID)
+		if err == nil && id == target {
+			return client.Name
+		}
 	}
 	return ""
 }

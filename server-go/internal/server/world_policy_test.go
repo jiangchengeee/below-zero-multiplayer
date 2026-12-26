@@ -66,7 +66,7 @@ func TestWorldCreateListApplicationAndApprovalHandlers(t *testing.T) {
 		item[10] != "" || item[11] != "apply" || item[12] != "1" ||
 		item[13] != "" || item[14] != "4" || item[15] != "1" ||
 		item[16] != string(creatorID) || item[17] != "" ||
-		item[18] != "" || item[19] != "0" || item[20] != "" {
+		item[18] != "" || item[19] != "0" || item[20] != "creator" {
 		t.Fatalf("outsider lobby item = %v", item)
 	}
 	assertNextMessage(t, applicant, proto.TypeWorldListEnd)

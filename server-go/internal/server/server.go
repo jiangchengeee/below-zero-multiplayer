@@ -1218,6 +1218,10 @@ func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 		} else if record.HasApplication(actor) {
 			access = "pending"
 		}
+		hostName := record.HostName
+		if hostName == "" {
+			hostName = s.connectedIdentityName(record.Creator)
+		}
 		c.SendMessage(proto.Build(proto.TypeWorldItem,
 			record.ID, record.Name, string(record.Status),
 			strconv.Itoa(len(record.Members)), strconv.Itoa(record.MaxPlayers),
@@ -1232,7 +1236,7 @@ func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 			record.SaveSummary,
 			strings.Join(record.SaveIcons, ","),
 			boolDigit(record.HasScreenshot),
-			record.HostName))
+			hostName))
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldListEnd))
 	if err != nil {

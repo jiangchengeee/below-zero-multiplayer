@@ -931,9 +931,11 @@ namespace BelowZeroMultiplayer
             _detailMemberLines.Clear();
 
             _detailName.text = r.Name;
-            string host = string.IsNullOrEmpty(r.CreatorName)
-                ? Loc.T("未知", "Unknown")
-                : r.CreatorName;
+            string host = !string.IsNullOrEmpty(r.CreatorName)
+                ? r.CreatorName
+                : (!string.IsNullOrEmpty(r.CreatorIdentity)
+                    ? FriendlyIdentity(r.CreatorIdentity)
+                    : Loc.T("未知", "Unknown"));
             _detailSub.text = Loc.T("房主 ", "Host ") + host
                 + "   ·   " + Loc.T("房间 ID ", "Room ID ") + r.Id;
             _detailTags.text = (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"))
