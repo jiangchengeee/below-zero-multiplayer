@@ -120,6 +120,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--keep-plugin", action="store_true")
     parser.add_argument("--allow-running", action="store_true")
     parser.add_argument(
+        "--role-only",
+        choices=["host", "guest"],
+        help="只启动一个客户端；配合 --external-host 做跨机器联调",
+    )
+    parser.add_argument(
         "--anonymous-identities",
         action="store_true",
         help="仅 E2E：禁用 Steam provider，每个角色用独立本机匿名 profile",
@@ -2300,6 +2305,37 @@ def main() -> int:
             )
             server_process._bzm_log_file = server_log  # type: ignore[attr-defined]
             wait_port(server_host, port)
+
+        if args.role_only:
+            role_process = launch_game(
+                game_dir, run_dir, args.role_only, args, server_host, port)
+            if args.role_only == "host":
+                host_process = role_process
+            else:
+                guest_process = role_process
+            result_path = run_dir / f"result-{args.role_only}.json"
+            deadline = time.monotonic() + args.timeout + 60.0
+            while time.monotonic() < deadline and not result_path.exists():
+                if role_process.poll() is not None:
+                    raise RuntimeError(f"{args.role_only} 游戏进程提前退出")
+                time.sleep(0.5)
+            preserve_bepinex_log(game_dir, run_dir, args.role_only)
+            report = read_json(result_path)
+            summary = {
+                "ok": bool(report and report.get("ok")),
+                "scenario": args.scenario,
+                "role": args.role_only,
+                "server": f"{server_host}:{port}",
+                "report": report,
+                "run_dir": str(run_dir),
+            }
+            (run_dir / "summary.json").write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            print(f"结果：{'通过' if summary['ok'] else '失败'}")
+            print(f"报告：{run_dir / 'summary.json'}")
+            return 0 if summary["ok"] else 1
 
         host_process = launch_game(game_dir, run_dir, "host", args, server_host, port)
         room_file = run_dir / ("world.txt" if persistent else "room.txt")
