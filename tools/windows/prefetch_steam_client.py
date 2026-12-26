@@ -24,6 +24,9 @@ from pathlib import Path
 MANIFEST_URL = "https://client-update.akamai.steamstatic.com/steam_client_win32"
 PACKAGE_BASE_URL = "https://client-update.akamai.steamstatic.com/"
 SECTION_RE = re.compile(r'"([^"]+)"\s*\{([^{}]*)\}', re.DOTALL)
+LOG_PACKAGE_RE = re.compile(
+    r"/([A-Za-z0-9_.-]+\.zip\.vz\.[0-9a-f]+_(\d+))",
+)
 
 
 @dataclass(frozen=True)
@@ -58,6 +61,20 @@ def parse_packages(manifest: str) -> list[Package]:
             continue
         seen.add(filename)
         packages.append(Package(section, filename, size))
+    return packages
+
+
+def packages_from_bootstrap_log(path: Path) -> list[Package]:
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    packages: list[Package] = []
+    seen: set[str] = set()
+    for filename, size_text in LOG_PACKAGE_RE.findall(text):
+        if filename in seen:
+            continue
+        seen.add(filename)
+        packages.append(Package("bootstrap_log", filename, int(size_text)))
     return packages
 
 
@@ -103,6 +120,11 @@ def main() -> int:
         type=Path,
         help="use an already downloaded Steam manifest instead of the public one",
     )
+    parser.add_argument(
+        "--bootstrap-log",
+        type=Path,
+        default=Path(r"C:\Program Files (x86)\Steam\logs\bootstrap_log.txt"),
+    )
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     args.package_dir.mkdir(parents=True, exist_ok=True)
@@ -120,7 +142,12 @@ def main() -> int:
     packages = parse_packages(manifest)
     if not packages:
         raise RuntimeError("Steam manifest did not contain any packages")
-    print(f"Akamai manifest: {len(packages)} packages", flush=True)
+    seen = {package.filename for package in packages}
+    for package in packages_from_bootstrap_log(args.bootstrap_log):
+        if package.filename not in seen:
+            packages.append(package)
+            seen.add(package.filename)
+    print(f"Akamai package set: {len(packages)} packages", flush=True)
 
     failures = 0
     with concurrent.futures.ThreadPoolExecutor(
