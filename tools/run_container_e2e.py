@@ -35,7 +35,8 @@ SERVER_DIR = REPO / "server-go"
 PERSISTENT_SCENARIOS = frozenset({
     "persistent-world", "persistent-newgame", "persistent-handoff",
     "persistent-conflict", "persistent-playerstate", "persistent-ai",
-    "persistent-seatruck", "persistent-seatruck-fault", "persistent-machines",
+    "persistent-seatruck", "persistent-seatruck-fault",
+    "persistent-seatruck-passenger", "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
     "persistent-machine-runtime",
     "persistent-resync-storm",
@@ -52,6 +53,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-world", "persistent-newgame", "persistent-handoff",
             "persistent-conflict", "persistent-playerstate", "persistent-ai",
             "persistent-seatruck", "persistent-seatruck-fault",
+            "persistent-seatruck-passenger",
             "persistent-machines",
             "persistent-machine-conflict", "persistent-machine-takeover",
             "persistent-machine-runtime",
@@ -199,6 +201,9 @@ def launch_game(
         action_actor = "guest"
     elif args.scenario == "persistent-seatruck-fault":
         action = "seatruckfault" if role == "guest" else "none"
+        action_actor = "guest"
+    elif args.scenario == "persistent-seatruck-passenger":
+        action = "seatruckpassengercycle" if role == "guest" else "none"
         action_actor = "guest"
     elif args.scenario == "persistent-machines":
         if args.single_client:
@@ -379,6 +384,7 @@ def compare_reports(
     compare_time: bool = True,
     compare_runtime_state: bool = True,
     compare_containers: bool = True,
+    compare_energy: bool = True,
 ) -> list[str]:
     errors: list[str] = []
     if not host.get("ok"):
@@ -409,28 +415,29 @@ def compare_reports(
             elif host_state[uid] != guest_state[uid]:
                 errors.append(f"容器 {uid} 内容不一致")
 
-    for role, report_data in (("host", host), ("guest", guest)):
-        installed: dict[str, str] = {}
-        for slot in report_data.get("energy", []):
-            battery = str(slot.get("battery", ""))
-            if not battery:
-                continue
-            location = f"{slot['owner']}|{slot['index']}"
-            previous = installed.get(battery)
-            if previous is not None:
-                errors.append(
-                    f"{role} 电池 {battery} 同时出现在 {previous} 和 {location}")
-            installed[battery] = location
+    if compare_energy:
+        for role, report_data in (("host", host), ("guest", guest)):
+            installed: dict[str, str] = {}
+            for slot in report_data.get("energy", []):
+                battery = str(slot.get("battery", ""))
+                if not battery:
+                    continue
+                location = f"{slot['owner']}|{slot['index']}"
+                previous = installed.get(battery)
+                if previous is not None:
+                    errors.append(
+                        f"{role} 电池 {battery} 同时出现在 {previous} 和 {location}")
+                installed[battery] = location
 
-    host_energy = canonical_energy(host)
-    guest_energy = canonical_energy(guest)
-    for key in sorted(set(host_energy) | set(guest_energy)):
-        if key not in host_energy:
-            errors.append(f"guest 独有电池槽 {key}")
-        elif key not in guest_energy:
-            errors.append(f"host 独有电池槽 {key}")
-        elif host_energy[key] != guest_energy[key]:
-            errors.append(f"电池槽 {key} 状态不一致")
+        host_energy = canonical_energy(host)
+        guest_energy = canonical_energy(guest)
+        for key in sorted(set(host_energy) | set(guest_energy)):
+            if key not in host_energy:
+                errors.append(f"guest 独有电池槽 {key}")
+            elif key not in guest_energy:
+                errors.append(f"host 独有电池槽 {key}")
+            elif host_energy[key] != guest_energy[key]:
+                errors.append(f"电池槽 {key} 状态不一致")
     if compare_runtime_state:
         errors.extend(compare_runtime(host, guest, compare_time=compare_time))
     return errors
@@ -695,6 +702,57 @@ def compare_seatruck_fault_acceptance(
         errors.append("guest 未观察到拓扑应用失败后的本地回滚")
     if not guest.get("action_result"):
         errors.append("guest 未触发真实 SeaTruck 拓扑动作")
+    return errors
+
+
+def parse_passenger_snapshot(raw: str) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for part in raw.split(";"):
+        if "=" in part:
+            key, value = part.split("=", 1)
+            result[key] = value
+    return result
+
+
+def compare_seatruck_passenger_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors = compare_seatruck_acceptance(host, guest, reopen)
+    if guest is None:
+        return errors + ["缺少乘客 guest 报告"]
+    raw = str(guest.get("action_result", ""))
+    match = re.search(
+        r"before=(count=\d+;head=[^|]*;same=[01])"
+        r"\|split=(count=\d+;head=[^|]*;same=[01])"
+        r"\|after=(count=\d+;head=[^|]*;same=[01])",
+        raw,
+    )
+    if match is None:
+        return errors + [f"乘客传播结果格式无效: {raw!r}"]
+    before = parse_passenger_snapshot(match.group(1))
+    split = parse_passenger_snapshot(match.group(2))
+    after = parse_passenger_snapshot(match.group(3))
+    expected = 0
+    if guest.get("seatruck_topology"):
+        try:
+            expected = len(decode_topology_text(
+                str(guest["seatruck_topology"]))) - 1
+        except Exception as exc:
+            errors.append(f"无法计算最终 SeaTruck 段数: {exc}")
+    if expected <= 0:
+        errors.append("最终 SeaTruck 段数为 0")
+    if int(before.get("count", 0)) != expected or before.get("same") != "1":
+        errors.append(f"进入时乘客未传播到整条链: {before}, expected={expected}")
+    split_count = int(split.get("count", 0))
+    if not 0 < split_count < expected or split.get("same") != "1":
+        errors.append(f"拆链后乘客传播越出当前链: {split}, expected<{expected}")
+    if int(after.get("count", 0)) != expected or after.get("same") != "1":
+        errors.append(f"重新拼接后乘客未恢复整链传播: {after}, expected={expected}")
+    if after.get("head") != before.get("head"):
+        errors.append(
+            f"重新拼接后链头漂移: {before.get('head')} -> {after.get('head')}")
     return errors
 
 
@@ -1297,6 +1355,8 @@ def main() -> int:
                     host_report,
                     guest_report,
                     compare_runtime_state=not persistent,
+                    compare_energy=(
+                        args.scenario != "persistent-seatruck-passenger"),
                     compare_containers=(
                         args.scenario not in {
                             "persistent-machine-conflict",
@@ -1323,6 +1383,8 @@ def main() -> int:
                         reopen_report,
                         compare_time=False,
                         compare_runtime_state=False,
+                        compare_energy=(
+                            args.scenario != "persistent-seatruck-passenger"),
                         # These scenarios isolate their requested capability
                         # from native filtration output covered by GAM-08.
                         compare_containers=(
@@ -1356,6 +1418,9 @@ def main() -> int:
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-seatruck-fault":
                         errors.extend(compare_seatruck_fault_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-seatruck-passenger":
+                        errors.extend(compare_seatruck_passenger_acceptance(
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-machines":
                         errors.extend(compare_machine_acceptance(

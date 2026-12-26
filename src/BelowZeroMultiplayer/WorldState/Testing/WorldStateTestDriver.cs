@@ -91,6 +91,13 @@ namespace BelowZeroMultiplayer.WorldState
         private int _resyncSentBase;
         private int _resyncCompletedBase;
         private int _resyncSuppressedBase;
+        private int _passengerStage;
+        private double _passengerStageAt;
+        private string _passengerDetach = "";
+        private string _passengerAttach = "";
+        private string _passengerBefore = "";
+        private string _passengerSplit = "";
+        private string _passengerAfter = "";
 
         private sealed class SpatialTarget
         {
@@ -829,6 +836,64 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "seatruckpassengercycle")
+            {
+                double now = Plugin.Clock.Elapsed.TotalSeconds;
+                if (_passengerStage == 0)
+                {
+                    if (string.IsNullOrEmpty(_plugin.EnterSeaTruckForTest()))
+                    {
+                        Fail("没有找到可进入的 SeaTruck 主舱");
+                        return;
+                    }
+                    _passengerBefore =
+                        _plugin.CaptureSeaTruckPassengerForTest();
+                    _passengerDetach = _plugin.DetachSeaTruckTailForTest();
+                    if (string.IsNullOrEmpty(_passengerDetach))
+                    {
+                        Fail("乘客状态下无法拆分 SeaTruck");
+                        return;
+                    }
+                    _passengerStage = 1;
+                    return;
+                }
+                if (_passengerStage == 1)
+                {
+                    if (_plugin.SeaTruckTopologyGroupCountForTest < 2) return;
+                    _passengerStage = 2;
+                    _passengerStageAt = now;
+                    return;
+                }
+                if (_passengerStage == 2)
+                {
+                    if (now - _passengerStageAt < 0.5) return;
+                    _passengerSplit =
+                        _plugin.CaptureSeaTruckPassengerForTest();
+                    _passengerAttach = _plugin.ReattachSeaTruckTailForTest();
+                    if (string.IsNullOrEmpty(_passengerAttach))
+                    {
+                        Fail("乘客状态下无法重新拼接 SeaTruck");
+                        return;
+                    }
+                    _passengerStage = 3;
+                    _passengerStageAt = now;
+                    return;
+                }
+                if (now - _passengerStageAt < 0.5
+                    || _plugin.SeaTruckTopologyGroupCountForTest != 1
+                    || _plugin.SeaTruckTopologyGenerationForTest < 3)
+                    return;
+                _passengerAfter =
+                    _plugin.CaptureSeaTruckPassengerForTest();
+                _plugin.ExitSeaTruckForTest();
+                _actionResult = "detach=" + _passengerDetach
+                    + "|attach=" + _passengerAttach
+                    + "|before=" + _passengerBefore
+                    + "|split=" + _passengerSplit
+                    + "|after=" + _passengerAfter;
+                Advance(Phase.AfterAction);
+                return;
+            }
             if (_action == "machinecraft")
             {
                 bool coordinated = _scenario == "persistent-machine-conflict"
@@ -1122,6 +1187,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-ai"
                     || _scenario == "persistent-seatruck"
                     || _scenario == "persistent-seatruck-fault"
+                    || _scenario == "persistent-seatruck-passenger"
                     || _scenario == "persistent-machines"
                     || _scenario == "persistent-machine-conflict"
                     || _scenario == "persistent-machine-takeover"

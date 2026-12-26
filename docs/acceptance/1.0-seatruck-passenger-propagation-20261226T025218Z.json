@@ -1,0 +1,28 @@
+{
+  "recorded_at": "2026-12-26T02:52:18Z",
+  "scenario": "persistent-seatruck-passenger",
+  "ok": true,
+  "errors": [],
+  "head_uid": "4b21582c-ecfc-49f7-bd94-cacf07e78edb",
+  "passenger_segment_count": {
+    "after_enter": 6,
+    "after_detach": 1,
+    "after_reattach": 6
+  },
+  "same_chain_head": {
+    "after_enter": true,
+    "after_detach": true,
+    "after_reattach": true
+  },
+  "final_topology": {
+    "generation": 3,
+    "groups": 1,
+    "host_guest_reopen_equal": true
+  },
+  "checks": [
+    "the player entered the real SeaTruck main cabin and propagated to all six connected segments",
+    "after detaching, the player remained only on the main group and no detached segment retained the player",
+    "after reattaching, native propagation restored the player to all six segments with the same chain head",
+    "Go and Unity restart plus reopen preserved the final single-chain topology"
+  ]
+}

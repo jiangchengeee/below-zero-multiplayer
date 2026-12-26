@@ -429,6 +429,63 @@ namespace BelowZeroMultiplayer
             return headUid + "->" + tailUid;
         }
 
+        internal string EnterSeaTruckForTest()
+        {
+            if (Player.main == null) return "";
+            SeaTruckSegment[] segments =
+                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            for (int i = 0; i < segments.Length; i++)
+            {
+                SeaTruckSegment main = segments[i];
+                if (main == null || !main.isMainCab || main.rearConnection == null
+                    || main.rearConnection.GetConnection() == null) continue;
+                main.Enter(Player.main);
+                return UidOf(main.transform);
+            }
+            return "";
+        }
+
+        internal string ExitSeaTruckForTest()
+        {
+            if (Player.main == null) return "";
+            SeaTruckSegment[] segments =
+                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            for (int i = 0; i < segments.Length; i++)
+            {
+                SeaTruckSegment segment = segments[i];
+                if (segment == null || segment.GetPlayer() != Player.main) continue;
+                segment.Exit(null, true, false, null, null);
+                return UidOf(segment.transform);
+            }
+            return "";
+        }
+
+        internal string CaptureSeaTruckPassengerForTest()
+        {
+            if (Player.main == null) return "";
+            SeaTruckSegment[] segments =
+                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            int count = 0;
+            string firstHead = "";
+            bool sameHead = true;
+            for (int i = 0; i < segments.Length; i++)
+            {
+                SeaTruckSegment segment = segments[i];
+                if (segment == null || segment.GetPlayer() != Player.main) continue;
+                SeaTruckSegment first = segment;
+                while (first.isFrontConnected
+                    && first.frontConnection != null
+                    && first.frontConnection.GetConnection() != null)
+                    first = first.frontConnection.GetConnection().truckSegment;
+                string head = first != null ? UidOf(first.transform) : "";
+                if (string.IsNullOrEmpty(firstHead)) firstHead = head;
+                else if (head != firstHead) sameHead = false;
+                count++;
+            }
+            return "count=" + count + ";head=" + firstHead
+                + ";same=" + (sameHead ? "1" : "0");
+        }
+
         internal string StartFabricatorCraftForTest()
         {
             return StartFabricatorCraftForTest(120f);
