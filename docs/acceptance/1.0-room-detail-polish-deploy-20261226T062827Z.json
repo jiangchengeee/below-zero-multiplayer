@@ -43,8 +43,8 @@
     "public_world_smoke": true
   },
   "artifacts": {
-    "client_plugin_sha256": "2fdba66d3be5cab9c7ff0874ba93d3e46f6229ced2357f8fde79d6d9a1c16152",
-    "client_plugin_bytes": 548864,
+    "client_plugin_sha256": "b37fb47f64a60dfa87273160c391869bb0c833f0428224e89922a9e937ca3128",
+    "client_plugin_bytes": 549888,
     "server_linux_sha256": "8552183646fe0e46eeb78cb3efaee377ab7ebe2408a86f04daae2c14007c5952"
   },
   "deployment": {
@@ -62,5 +62,5 @@
   "player_card_polish": "Header accent bar and divider, 16px title, 17px member rows with 1.45 line spacing, accent-colored host star fixed first, and a larger filled-circle member marker.",
   "lobby_card_polish": "Room cards show no UID and no ownership label; name gets the main width, wraps to 2 lines and truncates with an ellipsis after 36 characters; count, join mode and visibility align in fixed columns.",
   "legacy_save_backfill": "Old rooms without summary metadata are parsed once from their uploaded base save to recover mode, play time, date, icons and screenshot.",
-  "presence": "Room details append 在线/离线 to every member; empty lobby queries list only worlds with at least one connected member, while exact UID search still finds offline worlds."
+  "presence": "Room details render fixed marker/name/status columns; empty lobby queries list only worlds with at least one connected member, while exact UID search still finds offline worlds."
 }

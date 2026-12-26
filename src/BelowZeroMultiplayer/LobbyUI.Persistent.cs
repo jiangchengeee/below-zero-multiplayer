@@ -192,13 +192,18 @@ namespace BelowZeroMultiplayer
                 SaveIcons = "SavedSeatruck,SavedSnowfox,SavedExo",
                 CreatorName = "fophbigi",
             });
-            _detailMemberLines.Clear();
-            _detailMemberLines.Add(FormatMemberLine(
-                "anon:0000000000000000000000000000beef", "creator", true, "fophbigi"));
-            _detailMemberLines.Add(FormatMemberLine(
-                "anon:00000000000000000000000000000002", "member", true, "队友"));
-            _detailMembers.text = string.Join("\n", _detailMemberLines.ToArray());
-            _detailPlayersLabel.text = Loc.T("玩家 ", "PLAYERS ") + "2 / 4";
+            _detailMemberEntries.Clear();
+            _detailMemberEntries.Add(new DetailMemberEntry
+            {
+                Name = "fophbigi", Role = "creator", Online = true,
+            });
+            _detailMemberEntries.Add(new DetailMemberEntry
+            {
+                Name = Loc.T("匿名玩家 · 64955B", "Anonymous · 64955B"),
+                Role = "member", Online = false,
+            });
+            RebuildDetailMemberRows();
+            _detailPlayersLabel.text = Loc.T("玩家 ", "Players ") + "2/4";
             _hint.text = "";
             return true;
         }

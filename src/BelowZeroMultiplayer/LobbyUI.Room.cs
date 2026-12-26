@@ -445,7 +445,14 @@ namespace BelowZeroMultiplayer
                     _detailSub.text = Loc.T("房主 ", "Host ") + displayName
                         + "   ·   " + Loc.T("房间 ID ", "Room ID ") + _detailRoom.Id;
                 }
-                _detailMemberLines.Add(FormatMemberLine(id, role, online, displayName));
+                _detailMemberEntries.Add(new DetailMemberEntry
+                {
+                    Name = !string.IsNullOrEmpty(displayName)
+                        ? displayName : FriendlyIdentity(id),
+                    Role = role == "creator" ? "creator" : "member",
+                    Online = online,
+                });
+                RebuildDetailMemberRows();
             }
         }
 
@@ -472,9 +479,7 @@ namespace BelowZeroMultiplayer
             if (_detailRoom != null && _detailRoom.Id == worldID
                 && _detailPage != null && _detailPage.activeSelf)
             {
-                _detailMembers.text = _detailMemberLines.Count == 0
-                    ? Loc.T("暂无成员", "No members")
-                    : string.Join("\n", _detailMemberLines.ToArray());
+                RebuildDetailMemberRows();
             }
         }
 
@@ -777,21 +782,6 @@ namespace BelowZeroMultiplayer
             return value.Length > 24
                 ? value.Substring(0, 10) + "…" + value.Substring(value.Length - 8)
                 : value;
-        }
-
-        private string FormatMemberLine(
-            string identity, string role, bool online, string displayName = null)
-        {
-            string label = !string.IsNullOrEmpty(displayName)
-                ? displayName
-                : FriendlyIdentity(identity);
-            string marker = role == "creator"
-                ? "<color=#4AD6CE>★</color>   " + label
-                : "<color=#83AAAD>●</color>   " + label;
-            string status = online
-                ? "   <color=#64D79D>在线</color>"
-                : "   <color=#83AAAD>离线</color>";
-            return marker + status;
         }
 
         private void RefreshChat()

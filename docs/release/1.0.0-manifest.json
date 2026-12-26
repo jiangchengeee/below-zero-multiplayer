@@ -3,12 +3,12 @@
   "release": "1.0.0",
   "protocol_version": 1,
   "license": "GPL-3.0-only",
-  "generated_at": "2026-12-26T07:05:49+00:00",
+  "generated_at": "2026-12-26T07:09:27+00:00",
   "artifacts": {
     "client_plugin": {
       "file": "BelowZeroMultiplayer.dll",
-      "bytes": 548864,
-      "sha256": "2fdba66d3be5cab9c7ff0874ba93d3e46f6229ced2357f8fde79d6d9a1c16152"
+      "bytes": 549888,
+      "sha256": "b37fb47f64a60dfa87273160c391869bb0c833f0428224e89922a9e937ca3128"
     },
     "server_macos_amd64": {
       "file": "bzm-server-darwin-amd64",
@@ -57,9 +57,9 @@
     }
   },
   "source_tree": {
-    "digest_sha256": "9010ee8dc4e6af70b6fcae13036e0221eb586a8a75fa3c15b9123c61675c30a6",
+    "digest_sha256": "3ee7e67f10c8634a5cc6b8f9903b35a19f062fe0af192df5e71ff5962e15c57a",
     "file_count": 287,
-    "uncompressed_bytes": 3982783,
+    "uncompressed_bytes": 3986080,
     "excluded": [
       "build caches and binaries",
       "outputs/",

@@ -71,7 +71,15 @@ namespace BelowZeroMultiplayer
         private Text _detailGlyph;
         private GameObject _detailIconsRoot;
         private RoomEntry _detailRoom;
-        private readonly List<string> _detailMemberLines = new List<string>();
+        private sealed class DetailMemberEntry
+        {
+            public string Name;
+            public string Role;
+            public bool Online;
+        }
+        private readonly List<DetailMemberEntry> _detailMemberEntries =
+            new List<DetailMemberEntry>();
+        private Transform _detailMemberRoot;
 #if BZM_E2E
         private bool _previewDetail;
 #endif
@@ -960,7 +968,7 @@ namespace BelowZeroMultiplayer
         private void ShowRoomDetail(RoomEntry r)
         {
             _detailRoom = r;
-            _detailMemberLines.Clear();
+            _detailMemberEntries.Clear();
 
             _detailName.text = r.Name;
             string host = !string.IsNullOrEmpty(r.CreatorName)
@@ -996,7 +1004,9 @@ namespace BelowZeroMultiplayer
             RebuildDetailIcons(r.SaveIcons);
 
             _detailPlayersLabel.text = Loc.T("玩家 ", "Players ") + r.Count + "/" + r.Max;
+            _detailMembers.gameObject.SetActive(true);
             _detailMembers.text = Loc.T("正在读取成员…", "Loading members…");
+            ClearDetailMemberRows();
 
             ShowPage(_detailPage);
             _title.text = Loc.T("房间详情", "Room details") + " · " + r.Name;
@@ -1050,6 +1060,72 @@ namespace BelowZeroMultiplayer
                 rt.sizeDelta = new Vector2(26f, 26f);
                 x += 30f;
             }
+        }
+
+        private void ClearDetailMemberRows()
+        {
+            if (_detailMemberRoot == null) return;
+            for (int i = _detailMemberRoot.childCount - 1; i >= 0; i--)
+                DestroyImmediate(_detailMemberRoot.GetChild(i).gameObject);
+        }
+
+        private void RebuildDetailMemberRows()
+        {
+            if (_detailMemberRoot == null || _detailMembers == null) return;
+            ClearDetailMemberRows();
+            if (_detailMemberEntries.Count == 0)
+            {
+                _detailMembers.gameObject.SetActive(true);
+                _detailMembers.text = Loc.T("暂无成员", "No members");
+                return;
+            }
+            _detailMembers.gameObject.SetActive(false);
+            _detailMemberEntries.Sort((a, b) =>
+            {
+                bool aHost = a.Role == "creator";
+                bool bHost = b.Role == "creator";
+                if (aHost != bHost) return aHost ? -1 : 1;
+                return string.CompareOrdinal(a.Name, b.Name);
+            });
+
+            int rows = Mathf.Min(4, _detailMemberEntries.Count);
+            for (int i = 0; i < rows; i++)
+            {
+                DetailMemberEntry entry = _detailMemberEntries[i];
+                GameObject row = new GameObject("MemberRow", typeof(RectTransform));
+                row.transform.SetParent(_detailMemberRoot, false);
+                RectTransform rt = row.GetComponent<RectTransform>();
+                rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+                rt.pivot = new Vector2(0f, 1f);
+                rt.anchoredPosition = new Vector2(0f, -i * 27f);
+                rt.sizeDelta = new Vector2(396f, 26f);
+
+                bool host = entry.Role == "creator";
+                Text marker = MakeText(row.transform, host ? "★" : "●", 17,
+                    TextAnchor.MiddleCenter, new Vector2(-186f, 0f), new Vector2(24f, 26f));
+                marker.color = host ? UiStyle.Accent : UiStyle.TextDim;
+
+                Text name = MakeText(row.transform, TruncateMemberName(entry.Name), 17,
+                    TextAnchor.MiddleLeft, new Vector2(-42f, 0f), new Vector2(240f, 26f));
+                name.color = UiStyle.Text;
+                name.resizeTextForBestFit = true;
+                name.resizeTextMinSize = 12;
+                name.resizeTextMaxSize = 17;
+                name.horizontalOverflow = HorizontalWrapMode.Wrap;
+                name.verticalOverflow = VerticalWrapMode.Truncate;
+
+                Text status = MakeText(row.transform, entry.Online
+                        ? Loc.T("在线", "Online") : Loc.T("离线", "Offline"),
+                    16, TextAnchor.MiddleCenter, new Vector2(145f, 0f), new Vector2(80f, 26f));
+                status.color = entry.Online ? UiStyle.Success : UiStyle.TextDim;
+            }
+        }
+
+        private static string TruncateMemberName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return Loc.T("玩家", "Player");
+            if (name.Length <= 20) return name;
+            return name.Substring(0, 19).TrimEnd() + "…";
         }
 
         private void OnWorldIcon(NetMessage msg)
@@ -1159,12 +1235,18 @@ namespace BelowZeroMultiplayer
             MakeLine(_detailPage.transform, new Vector2(250f, 25f),
                 new Vector2(396f, 1f), UiStyle.Border);
 
-            _detailMembers = MakeText(_detailPage.transform, "", 17, TextAnchor.UpperLeft,
-                new Vector2(250f, -46f), new Vector2(396f, 112f));
-            _detailMembers.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _detailMembers.verticalOverflow = VerticalWrapMode.Overflow;
-            _detailMembers.supportRichText = true;
-            _detailMembers.lineSpacing = 1.45f;
+            _detailMembers = MakeText(_detailPage.transform, "", 16, TextAnchor.MiddleLeft,
+                new Vector2(250f, -46f), new Vector2(396f, 32f));
+            _detailMembers.color = UiStyle.TextDim;
+
+            GameObject memberRoot = new GameObject("MemberRows");
+            memberRoot.transform.SetParent(_detailPage.transform, false);
+            RectTransform mrt = memberRoot.AddComponent<RectTransform>();
+            mrt.anchorMin = mrt.anchorMax = new Vector2(0.5f, 0.5f);
+            mrt.pivot = new Vector2(0.5f, 0.5f);
+            mrt.anchoredPosition = new Vector2(250f, -46f);
+            mrt.sizeDelta = new Vector2(396f, 112f);
+            _detailMemberRoot = memberRoot.transform;
 
             // ---- 底部按钮 ----
             MakeButton(_detailPage.transform, Loc.T("← 返回", "← Back"), new Vector2(-390f, -255f),
