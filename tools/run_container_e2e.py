@@ -48,6 +48,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-attack",
     "persistent-attack-missing",
     "persistent-conditional-base",
+    "persistent-control-room",
 })
 
 
@@ -70,6 +71,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-attack",
             "persistent-attack-missing",
             "persistent-conditional-base",
+            "persistent-control-room",
         ],
         default="snapshot",
     )
@@ -120,6 +122,8 @@ def parse_args() -> argparse.Namespace:
     elif args.scenario == "persistent-conditional-base":
         args.settle = max(args.settle, 8.0)
         args.after_action = max(args.after_action, 12.0)
+    elif args.scenario == "persistent-control-room":
+        args.after_action = max(args.after_action, 10.0)
     return args
 
 
@@ -271,6 +275,9 @@ def launch_game(
         action_actor = "both"
     elif args.scenario == "persistent-conditional-base":
         action = "baseconditional" if role == "host" else "none"
+        action_actor = "host"
+    elif args.scenario == "persistent-control-room":
+        action = "controlroom" if role == "host" else "none"
         action_actor = "host"
     else:
         action = (
@@ -1009,6 +1016,75 @@ def compare_conditional_base_acceptance(
             "nuclear_reactor", "fabricator", "planter",
         )):
             errors.append(f"{role} 基地特殊容器样本缺失: {counts}")
+    return errors
+
+
+def compare_control_room_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["控制室验收缺少 host/guest/reopen 报告"]
+    reports = {"host": host, "guest": guest, "reopen": reopen}
+    action = str(host.get("action_result", ""))
+    match = re.search(r"(?:^|\|)base=([^|]+)", action)
+    base_uid = match.group(1) if match else ""
+    if not base_uid or "|cell_type=11|" not in action or "|set=1" not in action:
+        errors.append(f"host 没有通过原版 Base.SetCell 建成控制室: {action!r}")
+    geometries = {
+        role: base_geometry_map(report)
+        for role, report in reports.items()
+    }
+    if geometries["host"] != geometries["guest"]:
+        errors.append("host/guest 控制室基地几何不一致")
+    if geometries["guest"] != geometries["reopen"]:
+        errors.append("重启后控制室基地几何不一致")
+    runtimes = {
+        role: dict(durable_fields_by_kind(report, "baseruntime"))
+        for role, report in reports.items()
+    }
+    for role, report in reports.items():
+        control_bases = {
+            str(key)
+            for key in report.get("conditional_audit", {}).get(
+                "control_room_bases", [])
+        }
+        if base_uid and base_uid not in control_bases:
+            errors.append(f"{role} 没有活动的 BaseControlRoom: {control_bases}")
+        base = geometries[role].get(base_uid)
+        if base is None:
+            errors.append(f"{role} 缺少控制室基地 {base_uid} 的几何")
+            continue
+        cell_types = {int(cell[3]) for cell in base[2] if len(cell) > 3}
+        if 11 not in cell_types:
+            errors.append(f"{role} 基地几何没有 ControlRoom CellType 11")
+        if base_uid not in runtimes[role]:
+            errors.append(f"{role} 缺少控制室基地 baseruntime")
+    host_fields = runtimes["host"].get(base_uid)
+    if host_fields:
+        for role in ("guest", "reopen"):
+            fields = runtimes[role].get(base_uid)
+            if not fields:
+                continue
+            if fields.get("leaking") != host_fields.get("leaking"):
+                errors.append(f"{role} 控制室基地漏水状态不一致")
+            try:
+                max_power = max(float(host_fields.get("maxpower", "1")), 1.0)
+                if abs(
+                    float(fields.get("power", "nan"))
+                    - float(host_fields.get("power", "nan"))
+                ) > max(2.0, max_power * 0.03):
+                    errors.append(f"{role} 控制室基地电力不一致")
+                for key, tolerance in (("health", 0.03), ("hull", 0.15)):
+                    if abs(
+                        float(fields.get(key, "nan"))
+                        - float(host_fields.get(key, "nan"))
+                    ) > tolerance:
+                        errors.append(f"{role} 控制室基地 {key} 不一致")
+            except ValueError:
+                errors.append("控制室基地 runtime 数值无效")
     return errors
 
 
@@ -2290,6 +2366,9 @@ def main() -> int:
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-conditional-base":
                         errors.extend(compare_conditional_base_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-control-room":
+                        errors.extend(compare_control_room_acceptance(
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-machines":
                         errors.extend(compare_machine_acceptance(

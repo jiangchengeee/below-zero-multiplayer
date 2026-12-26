@@ -112,6 +112,10 @@ namespace BelowZeroMultiplayer.WorldState
         private string _conditionalBayUid = "";
         private string _conditionalTruckUid = "";
         private string _conditionalDock = "";
+        private int _controlRoomStage;
+        private double _controlRoomStageAt;
+        private string _controlRoomBaseUid = "";
+        private string _controlRoomCell = "";
 
         private sealed class SpatialTarget
         {
@@ -927,6 +931,11 @@ namespace BelowZeroMultiplayer.WorldState
                 TickConditionalBase();
                 return;
             }
+            if (_action == "controlroom")
+            {
+                TickControlRoom();
+                return;
+            }
             if (_action == "machinecraft")
             {
                 bool coordinated = _scenario == "persistent-machine-conflict"
@@ -1347,6 +1356,125 @@ namespace BelowZeroMultiplayer.WorldState
             }
         }
 
+        private void TickControlRoom()
+        {
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (_controlRoomStage == 0)
+            {
+                Base[] bases = Resources.FindObjectsOfTypeAll<Base>();
+                Base target = null;
+                Int3 targetCell = default(Int3);
+                for (int b = 0; b < bases.Length && target == null; b++)
+                {
+                    Base candidateBase = bases[b];
+                    if (candidateBase == null || candidateBase.isGhost
+                        || !candidateBase.gameObject.activeInHierarchy
+                        || candidateBase.baseShape == null
+                        || candidateBase.cells == null) continue;
+                    Int3 shape = candidateBase.baseShape.ToInt3();
+                    for (int y = 0; y < shape.y && target == null; y++)
+                    for (int z = 0; z < shape.z && target == null; z++)
+                    for (int x = 0; x < shape.x && target == null; x++)
+                    {
+                        int index = candidateBase.baseShape.GetIndex(
+                            new Int3(x, y, z));
+                        if (index < 0 || index >= candidateBase.cells.Length
+                            || candidateBase.cells[index] != Base.CellType.Empty)
+                            continue;
+                        bool adjacent = false;
+                        int[] dx = { 1, -1, 0, 0 };
+                        int[] dz = { 0, 0, 1, -1 };
+                        for (int d = 0; d < dx.Length; d++)
+                        {
+                            int nx = x + dx[d], nz = z + dz[d];
+                            if (nx < 0 || nz < 0
+                                || nx >= shape.x || nz >= shape.z) continue;
+                            int ni = candidateBase.baseShape.GetIndex(
+                                new Int3(nx, y, nz));
+                            if (ni >= 0 && ni < candidateBase.cells.Length
+                                && candidateBase.cells[ni] != Base.CellType.Empty)
+                            {
+                                adjacent = true;
+                                break;
+                            }
+                        }
+                        if (!adjacent) continue;
+                        target = candidateBase;
+                        // Base.SetCell 使用本地格坐标；Capture 输出时才加
+                        // cellOffset 转成世界格。
+                        targetCell = new Int3(x, y, z);
+                    }
+                }
+                if (target == null)
+                {
+                    Fail("没有找到可放置控制室的真实基地");
+                    return;
+                }
+                bool placed = target.SetCell(
+                    targetCell, Base.CellType.ControlRoom);
+                if (!placed)
+                {
+                    Fail("原版 Base.SetCell 未能放置 ControlRoom");
+                    return;
+                }
+                _controlRoomBaseUid = UnityBaseWorld.BaseKey(target);
+                UnityBaseWorld baseWorld = new UnityBaseWorld();
+                BaseGeometrySnapshot rebuilt =
+                    baseWorld.CaptureByKey(_controlRoomBaseUid);
+                if (rebuilt == null
+                    || !baseWorld.ApplySnapshot(rebuilt))
+                {
+                    Fail("控制室写入后完整几何恢复重建失败");
+                    return;
+                }
+                _controlRoomCell = (targetCell.x + target.cellOffset.x).ToString(
+                    CultureInfo.InvariantCulture) + ","
+                    + (targetCell.y + target.cellOffset.y).ToString(
+                        CultureInfo.InvariantCulture) + ","
+                    + (targetCell.z + target.cellOffset.z).ToString(
+                        CultureInfo.InvariantCulture);
+                _controlRoomStage = 1;
+                _controlRoomStageAt = now;
+                _actionResult = "base=" + _controlRoomBaseUid
+                    + "|cell=" + _controlRoomCell
+                    + "|cell_type=11|set=1";
+                Plugin.Log.LogInfo("BZM-E2E 创造模式控制室已放置: "
+                    + _actionResult);
+                return;
+            }
+            if (_controlRoomStage == 1)
+            {
+                if (now - _controlRoomStageAt < 2.0) return;
+                int count = CountControlRooms(_controlRoomBaseUid);
+                if (count <= 0)
+                {
+                    Fail("ControlRoom cell 已写入但原版未生成 BaseControlRoom");
+                    return;
+                }
+                _actionResult += "|control_rooms=" + count;
+                Plugin.Log.LogInfo("BZM-E2E 控制室实例化完成: "
+                    + _actionResult);
+                Advance(Phase.AfterAction);
+            }
+        }
+
+        private static int CountControlRooms(string baseUid)
+        {
+            int count = 0;
+            BaseControlRoom[] rooms =
+                Resources.FindObjectsOfTypeAll<BaseControlRoom>();
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                BaseControlRoom room = rooms[i];
+                if (room == null || !room.gameObject.scene.IsValid()
+                    || !room.gameObject.activeInHierarchy) continue;
+                Base b = room.GetComponentInParent<Base>();
+                if (b != null && UnityBaseWorld.BaseKey(b) == baseUid)
+                    count++;
+            }
+            return count;
+        }
+
         private static VehicleDockingBay FindDockingBay(string baseUid)
         {
             VehicleDockingBay[] bays =
@@ -1600,7 +1728,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-resync-storm"
                     || _scenario == "persistent-attack"
                     || _scenario == "persistent-attack-missing"
-                    || _scenario == "persistent-conditional-base";
+                    || _scenario == "persistent-conditional-base"
+                    || _scenario == "persistent-control-room";
             }
         }
 

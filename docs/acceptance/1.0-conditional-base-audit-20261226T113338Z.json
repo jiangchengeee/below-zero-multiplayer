@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-26T11:33:38Z",
+  "recorded_at": "2026-12-26T12:03:57Z",
   "scope": "非 1.0 必需的条件验收项",
-  "status": "partial",
+  "status": "passed",
   "official_rules": [
     {
       "source": "https://wiki.subnautica.com/bz/Seatruck",
@@ -55,14 +55,28 @@
     "raw_evidence": "1.0-moonpool-containers-20261226T112556Z.json"
   },
   "GAM-13": {
-    "ok": false,
+    "ok": true,
     "title": "控制室显示状态由基地 runtime/几何真实恢复",
-    "status": "blocked_by_sample",
-    "reason": "当前全部本机存档只有 ControlRoom 蓝图/解锁记录，没有已建成的 ControlRoom cell（CellType 11）。无法在不伪造存档的前提下完成真实 UI 验收。",
-    "needed": "一个已经建成控制室的代表性存档；拿到后可继续验证发现/损坏/电力显示和重启恢复。"
+    "status": "passed",
+    "fixture": "将 slot0000 完整复制为 slot9999，仅把副本 gameMode 从 4 改为 3 开启创造模式；正式存档 slot0000 未修改",
+    "method": "在原版 Base.SetCell 写入 ControlRoom 后走完整基地几何快照重建，再由主机、客机和 Go/Unity 重启实例验证",
+    "finding": "主机、客机、重启实例均在基地 25c462f5-137b-4ae1-8563-3d2ef6a4583f 中发现活动 BaseControlRoom；控制室位于世界格 (0,0,3)，三端基地几何均为 10×3×10 且包含 CellType 11。三端 baseruntime 的电力 2500/2500、health 1、hull 8、leaking 0 一致。",
+    "base_uid": "25c462f5-137b-4ae1-8563-3d2ef6a4583f",
+    "control_room_cell": [0, 0, 3],
+    "control_room_cell_type": 11,
+    "base_shape": [10, 3, 10],
+    "active_control_room_bases": {
+      "host": ["25c462f5-137b-4ae1-8563-3d2ef6a4583f"],
+      "guest": ["25c462f5-137b-4ae1-8563-3d2ef6a4583f"],
+      "reopen": ["25c462f5-137b-4ae1-8563-3d2ef6a4583f"]
+    },
+    "raw_evidence": "1.0-control-room-20261226T120357Z.json"
   },
   "regression": {
     "persistent_seatruck_after_fix": true,
-    "evidence": "1.0-seatruck-docking-regression-20261226T113338Z.json"
+    "evidence": "1.0-seatruck-docking-regression-20261226T113338Z.json",
+    "persistent_world_after_shape_fix": true,
+    "persistent_seatruck_after_shape_fix": true,
+    "post_fix_shape_check": "persistent-world 与 persistent-seatruck 的 host/guest/reopen 均通过；三端基地形状保持 10×3×10 与 3×1×6，没有增量恢复扩高"
   }
 }

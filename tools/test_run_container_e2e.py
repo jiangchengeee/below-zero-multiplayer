@@ -387,6 +387,49 @@ class ReportComparisonTests(unittest.TestCase):
         self.assertTrue(any("docked=1" in error or "停靠" in error
                             for error in errors))
 
+    def test_control_room_acceptance_requires_geometry_component_and_runtime(self):
+        base_uid = "base-control"
+
+        def report():
+            return {
+                "base_geometry": [{
+                    "key": base_uid,
+                    "shape": [3, 1, 3],
+                    "offset": [0, 0, 0],
+                    "cells": [[1, 0, 1, 11, 0, 0, False]],
+                }],
+                "conditional_audit": {
+                    "control_room_bases": [base_uid],
+                },
+                "durable_entities": [{
+                    "kind": "baseruntime",
+                    "uid": base_uid,
+                    "fields": {
+                        "power": "100",
+                        "maxpower": "100",
+                        "health": "1",
+                        "hull": "9",
+                        "leaking": "0",
+                    },
+                }],
+            }
+
+        host = report()
+        host["action_result"] = (
+            f"base={base_uid}|cell=1,0,1|cell_type=11|set=1|control_rooms=1"
+        )
+        guest = report()
+        reopen = report()
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_control_room_acceptance(
+                host, guest, reopen),
+        )
+        reopen["conditional_audit"]["control_room_bases"] = []
+        errors = run_container_e2e.compare_control_room_acceptance(
+            host, guest, reopen)
+        self.assertTrue(any("BaseControlRoom" in error for error in errors))
+
 
 if __name__ == "__main__":
     unittest.main()

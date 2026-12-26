@@ -17,7 +17,7 @@
 | 公开/私有、精确 UID、直接/申请加入、批准/拒绝/踢出及重启 | [1.0-room-policy-20261226T080733Z.json](1.0-room-policy-20261226T080733Z.json) |
 | 最终 UI 改版后的真实双 Unity 持久房间 | [1.0-final-ui-persistent-world-20261226T080640Z.json](1.0-final-ui-persistent-world-20261226T080640Z.json) |
 | 旧大厅复用与房间策略 UI/协议复核 | [1.0-room-policy-ui-20261226T060900Z.json](1.0-room-policy-ui-20261226T060900Z.json) |
-| 发布面审计 | [1.0-release-surface-20261226T113514Z.json](1.0-release-surface-20261226T113514Z.json) |
+| 发布面审计 | [1.0-release-surface-20261226T120417Z.json](1.0-release-surface-20261226T120417Z.json) |
 | Windows amd64 服务端交叉构建 | [1.0-windows-server-build-20261225T193121Z.json](1.0-windows-server-build-20261225T193121Z.json) |
 | Linux RC 公网部署、冒烟与回滚 | [1.0-linux-public-rollback-20261226T024228Z.json](1.0-linux-public-rollback-20261226T024228Z.json) |
 | Linux 1.0.0 最终部署与公网重启恢复 | [1.0-linux-public-final-20261226T044916Z.json](1.0-linux-public-final-20261226T044916Z.json) |
@@ -27,7 +27,7 @@
 | 载具停靠持久化修复与生产部署 | [1.0-dock-persistence-deploy-20261226T113716Z.json](1.0-dock-persistence-deploy-20261226T113716Z.json) |
 | 最终 UI 两档分辨率自动点击与 12 张截图 | [1.0-final-ui-click-20261226T081000Z.json](1.0-final-ui-click-20261226T081000Z.json) |
 | 最终全部非 Windows 可执行回归 | [1.0-final-nonwindows-regression-20261226T082929Z.json](1.0-final-nonwindows-regression-20261226T082929Z.json) |
-| 条件验收：普通月池对接与特殊容器 | [1.0-conditional-base-audit-20261226T113338Z.json](1.0-conditional-base-audit-20261226T113338Z.json)（GAM-12/16 通过，GAM-13 缺控制室样本） |
+| 条件验收：普通月池对接、控制室恢复与特殊容器 | [1.0-conditional-base-audit-20261226T113338Z.json](1.0-conditional-base-audit-20261226T113338Z.json)（GAM-12/13/16 全部通过） |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |
 | 1.0.0 三平台产物与依赖 manifest | [1.0.0-manifest.json](../release/1.0.0-manifest.json) |
@@ -77,6 +77,7 @@
 | 四端同场机器/SeaTruck/Creature 并发 | [1.0-four-player-integration-20261226T044408Z.json](1.0-four-player-integration-20261226T044408Z.json) |
 | 普通主菜单大厅与 960/1280 视觉复核（部分） | [1.0-normal-ui-review-20261226T045610Z.json](1.0-normal-ui-review-20261226T045610Z.json) |
 | 普通月池只停海蛟号主舱、车厢自动脱开及 33 容器恢复 | [1.0-moonpool-containers-20261226T112556Z.json](1.0-moonpool-containers-20261226T112556Z.json) |
+| 创造模式临时副本中的控制室真实恢复与三端一致性 | [1.0-control-room-20261226T120357Z.json](1.0-control-room-20261226T120357Z.json) |
 | 月池修复后的海蛟号拆分/重拼回归 | [1.0-seatruck-docking-regression-20261226T113338Z.json](1.0-seatruck-docking-regression-20261226T113338Z.json) |
 | 普通玩家创建、进入、退出与同身份重进 | [1.0-manual-player-flow-20261226T052822Z.json](1.0-manual-player-flow-20261226T052822Z.json) |
 | 1280×720 与 960×600 关键页面人工布局验收 | [1.0-manual-ui-layout-20261226T053449Z.json](1.0-manual-ui-layout-20261226T053449Z.json) |

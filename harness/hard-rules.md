@@ -30,3 +30,4 @@
 17. **`INWORLD` 是 live durable 投递边界**。未 `INWORLD` 的成员不接收持续字段增量；进入世界时从服务器当前 materialized 状态补发，客户端进入 gameplay 后按帧限量应用。presence 与 simulation ownership 属于元数据，仍需在加载期同步，不能一起延后。
 18. **原版开始界面不能当作普通背景**：它叠在 ScreenSpaceOverlay UGUI 上，只提高 Canvas `sortingOrder` 无效。插件弹窗打开时必须暂存并隐藏原版主菜单与开场警告，关闭时恢复；同时用真实 `GraphicRaycaster` 点击和截图确认没有原版控件混入。
 19. **载具停靠按原版设施区分**：普通月池只收海蛟号主舱，停放前自动脱开车厢；海蛟号专用停靠坞才收整列带模块海蛟号。海蛟号对接模块只挂海虾号，雪狐号只使用雪狐停靠板。持久化停靠必须记录 `dock_bay`/`dock_type`，`docked` 权威只归主舱或海虾号，不能让模块共享同一状态；恢复时驾驶位保护不得拦截停靠字段，并需在进入 gameplay 后短暂重放以防原生存档初始化覆盖。
+20. **基地格坐标和恢复尺寸不能混用**：`Base.SetCell` 接收基地本地格坐标，只有几何快照输出才加 `cellOffset`。应用基地几何时按快照 `ShapeX/Y/Z` 调用 `SetSize`；不得把世界坐标 Bounds 再交给 `EnsureSize`，否则每次增量恢复都会错误扩高基地并影响控制室等原版组件生成。

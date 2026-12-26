@@ -108,6 +108,8 @@ python3 tools/run_container_e2e.py \
 python3 tools/run_container_e2e.py \
   --scenario persistent-conditional-base --slot slot0000 --timeout 600
 python3 tools/run_container_e2e.py \
+  --scenario persistent-control-room --slot slot9999 --timeout 600
+python3 tools/run_container_e2e.py \
   --scenario persistent-four-players --timeout 900
 python3 tools/run_container_e2e.py \
   --scenario persistent-attack --timeout 900 --settle 10 --after-action 12
@@ -131,7 +133,9 @@ go test -race ./internal/server \
 
 `persistent-machine-complete` 必须同时验证：材料按配方恰好扣除一次、产物恰好增加一次；非制造者库存不变；guest 与 reopen 的库存/装备/快捷栏一致；制造机回到清理态。
 
-`persistent-conditional-base` 必须选择普通月池，不能误用海蛟号专用停靠坞：原版停靠流程先脱开车厢，只允许海蛟号主舱 `docked=1`；三端拓扑应保持两组，以及 33 个共享容器/354 件物品逐 UID 一致。当前存档没有已建成控制室，因此该场景不把 GAM-13 记为通过。
+`persistent-conditional-base` 必须选择普通月池，不能误用海蛟号专用停靠坞：原版停靠流程先脱开车厢，只允许海蛟号主舱 `docked=1`；三端拓扑应保持两组，以及 33 个共享容器/354 件物品逐 UID 一致。
+
+`persistent-control-room` 只在用户提供的临时存档副本中使用创造模式样本，不能把正式存档改成创造模式。场景通过原版 `Base.SetCell` 放置 ControlRoom，并要求 host/guest/reopen 三端均有活动 `BaseControlRoom`、包含 `CellType 11` 的完整几何和一致的基地 runtime。验证后删除临时副本。
 
 失败时保留 `summary.json` 与必要的 `result-*.json`、`wait-*.txt` 到 `docs/acceptance/`；不要只保留终端输出。
 

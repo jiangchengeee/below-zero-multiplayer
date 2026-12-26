@@ -15,8 +15,6 @@ namespace BelowZeroMultiplayer.WorldState
     {
         private static readonly BindingFlags PrivateInstance =
             BindingFlags.Instance | BindingFlags.NonPublic;
-        private static readonly MethodInfo EnsureSizeMethod =
-            typeof(Base).GetMethod("EnsureSize", PrivateInstance);
         private static readonly MethodInfo StorePreviousFacesMethod =
             typeof(Base).GetMethod("StorePreviousFaces", PrivateInstance);
         private static readonly MethodInfo RecalculateFlowDataMethod =
@@ -170,7 +168,11 @@ namespace BelowZeroMultiplayer.WorldState
             if (b == null) return false;
             try
             {
-                EnsureShape(b, meta);
+                Int3 targetShape = new Int3(
+                    meta.ShapeX, meta.ShapeY, meta.ShapeZ);
+                Int3 currentShape = b.baseShape != null
+                    ? b.baseShape.ToInt3() : default(Int3);
+                if (!(currentShape == targetShape)) b.SetSize(targetShape);
                 b.cellOffset = new Int3(meta.OffsetX, meta.OffsetY, meta.OffsetZ);
                 b.anchor = new Int3(meta.AnchorX, meta.AnchorY, meta.AnchorZ);
                 ApplyCells(b, cells);
@@ -199,17 +201,6 @@ namespace BelowZeroMultiplayer.WorldState
                 Plugin.Log.LogWarning("BZM-BASE 删除失败 " + key + ": " + e.Message);
                 return false;
             }
-        }
-
-        private static void EnsureShape(Base b, BaseGeometryMeta meta)
-        {
-            if (EnsureSizeMethod == null) throw new InvalidOperationException("Base.EnsureSize missing");
-            Int3 min = new Int3(meta.OffsetX, meta.OffsetY, meta.OffsetZ);
-            Int3 max = new Int3(
-                meta.OffsetX + meta.ShapeX - 1,
-                meta.OffsetY + meta.ShapeY - 1,
-                meta.OffsetZ + meta.ShapeZ - 1);
-            EnsureSizeMethod.Invoke(b, new object[] { new Int3.Bounds(min, max) });
         }
 
         private static void ClearGeometry(Base b)
