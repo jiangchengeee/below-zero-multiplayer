@@ -466,10 +466,14 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldImportBegin(c, msg)
 	case proto.TypeWorldImportFile:
 		s.handleWorldImportFile(c, msg)
+	case proto.TypeWorldImportMeta:
+		s.handleWorldImportMeta(c, msg)
 	case proto.TypeWorldImportReady:
 		s.handleWorldImportReady(c, msg)
 	case proto.TypeWorldDownloadReq:
 		s.handleWorldDownloadRequest(c, msg)
+	case proto.TypeWorldIconReq:
+		s.handleWorldIconRequest(c, msg)
 	case proto.TypeWorldRestoreReq:
 		s.handleWorldRestoreRequest(c, msg)
 	case proto.TypeWorldMembersReq:
@@ -1224,7 +1228,11 @@ func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 			boolDigit(record.Public), access,
 			strconv.FormatInt(baseBytes, 10),
 			strconv.Itoa(len(record.BaseFiles)),
-			string(record.Creator)))
+			string(record.Creator),
+			record.SaveSummary,
+			strings.Join(record.SaveIcons, ","),
+			boolDigit(record.HasScreenshot),
+			record.HostName))
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldListEnd))
 	if err != nil {

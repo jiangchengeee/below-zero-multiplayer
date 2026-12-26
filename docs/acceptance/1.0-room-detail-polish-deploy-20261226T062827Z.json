@@ -1,0 +1,61 @@
+{
+  "recorded_at": "2026-12-26T06:29:00Z",
+  "task": "room-detail-reference-style-and-deploy",
+  "ok": true,
+  "reference": "截屏2026-12-24 15.52.28.png",
+  "detail_ui": {
+    "default_thumbnail": "concept art",
+    "uploaded_save_screenshot": "shown when available",
+    "product_copy": "no technical persistent-world wording",
+    "save_card": [
+      "存档",
+      "survival mode / play time / save date",
+      "uploaded / size / file count",
+      "vehicle and story icons"
+    ],
+    "players_card": [
+      "玩家 N/max",
+      "star marker for host",
+      "player display names"
+    ],
+    "bottom_actions": [
+      "返回",
+      "加入房间"
+    ],
+    "visual_check": "1280x720 preview matched the reference hierarchy and had no overlap"
+  },
+  "uploaded_metadata": {
+    "save_summary": true,
+    "save_icons": true,
+    "screenshot_jpeg": true,
+    "host_name": true,
+    "display_names_in_member_preview": true,
+    "jpeg_size_limit_bytes": 204800
+  },
+  "tests": {
+    "go_test_race_all": true,
+    "go_vet": true,
+    "strict_production_warnings": 0,
+    "strict_e2e_warnings": 0,
+    "protocol_schema_e2e": true,
+    "world_members_e2e": true,
+    "public_policy_smoke": true,
+    "public_world_smoke": true
+  },
+  "artifacts": {
+    "client_plugin_sha256": "e7af962750113aed0a8f5f923057134db0e0ad928d1fab80c1fc9d741690ec4b",
+    "client_plugin_bytes": 548352,
+    "server_linux_sha256": "c3f0f22952e2bc02dd28471a3a402bc68fd3a763e68597843c2c3644d359e385"
+  },
+  "deployment": {
+    "host": "8.148.11.139",
+    "backup": "/opt/bzm/backups/release-room-meta-20261226T062827Z",
+    "backup_checksums": "all OK",
+    "service_active": true,
+    "tcp_7888": true,
+    "udp_kcp_7888": true,
+    "installed_hash_matches": true,
+    "public_detail_metadata_and_screenshot_preview": true,
+    "public_lifecycle_restart_restore": true
+  }
+}

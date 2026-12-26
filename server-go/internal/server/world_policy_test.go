@@ -62,10 +62,11 @@ func TestWorldCreateListApplicationAndApprovalHandlers(t *testing.T) {
 
 	srv.handleWorldList(applicant, proto.Message{Args: []string{""}})
 	item := strings.Split(string(<-applicant.Send), " ")
-	if len(item) != 17 || item[0] != proto.TypeWorldItem ||
+	if len(item) != 21 || item[0] != proto.TypeWorldItem ||
 		item[10] != "" || item[11] != "apply" || item[12] != "1" ||
 		item[13] != "" || item[14] != "4" || item[15] != "1" ||
-		item[16] != string(creatorID) {
+		item[16] != string(creatorID) || item[17] != "" ||
+		item[18] != "" || item[19] != "0" || item[20] != "" {
 		t.Fatalf("outsider lobby item = %v", item)
 	}
 	assertNextMessage(t, applicant, proto.TypeWorldListEnd)
@@ -87,8 +88,9 @@ func TestWorldCreateListApplicationAndApprovalHandlers(t *testing.T) {
 
 	srv.handleWorldMembers(applicant, proto.Message{Args: []string{worldID}})
 	previewMember := strings.Split(string(<-applicant.Send), " ")
-	if len(previewMember) != 5 || previewMember[0] != proto.TypeWorldMember ||
-		previewMember[2] != string(creatorID) || previewMember[3] != "creator" {
+	if len(previewMember) != 6 || previewMember[0] != proto.TypeWorldMember ||
+		previewMember[2] != string(creatorID) || previewMember[3] != "creator" ||
+		previewMember[5] != "creator" {
 		t.Fatalf("outsider member preview = %v", previewMember)
 	}
 	assertNextMessage(t, applicant, "WORLD_MEMBERS_END "+worldID)

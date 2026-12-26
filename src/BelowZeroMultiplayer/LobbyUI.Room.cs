@@ -14,6 +14,7 @@ namespace BelowZeroMultiplayer
         private sealed class RoomMemberRow
         {
             public string Identity;
+            public string DisplayName;
             public string Role;
             public bool Online;
         }
@@ -418,7 +419,8 @@ namespace BelowZeroMultiplayer
             Sender("WORLD_MEMBERS_REQ", new[] { worldID });
         }
 
-        private void ApplyWorldMember(string worldID, string id, string role, bool online)
+        private void ApplyWorldMember(
+            string worldID, string id, string role, bool online, string displayName = null)
         {
             if (string.IsNullOrEmpty(id)) return;
             if (worldID == _roomId)
@@ -426,6 +428,7 @@ namespace BelowZeroMultiplayer
                 _roomMembers[id] = new RoomMemberRow
                 {
                     Identity = id,
+                    DisplayName = displayName ?? "",
                     Role = role == "creator" ? "creator" : "member",
                     Online = online,
                 };
@@ -436,7 +439,13 @@ namespace BelowZeroMultiplayer
             if (_detailRoom != null && _detailRoom.Id == worldID && _detailPage != null
                 && _detailPage.activeSelf)
             {
-                _detailMemberLines.Add(FormatMemberLine(id, role, online));
+                if (role == "creator" && !string.IsNullOrEmpty(displayName))
+                {
+                    _detailRoom.CreatorName = displayName;
+                    _detailSub.text = Loc.T("房主 ", "Host ") + displayName
+                        + "   ·   " + Loc.T("房间 ID ", "Room ID ") + _detailRoom.Id;
+                }
+                _detailMemberLines.Add(FormatMemberLine(id, role, online, displayName));
             }
         }
 
@@ -635,9 +644,11 @@ namespace BelowZeroMultiplayer
             for (int i = 0; i < rows.Count; i++)
             {
                 RoomMemberRow row = rows[i];
-                string label = row.Identity == self && !string.IsNullOrEmpty(selfName)
-                    ? selfName
-                    : FriendlyIdentity(row.Identity);
+                string label = !string.IsNullOrEmpty(row.DisplayName)
+                    ? row.DisplayName
+                    : row.Identity == self && !string.IsNullOrEmpty(selfName)
+                        ? selfName
+                        : FriendlyIdentity(row.Identity);
                 label += row.Online ? "" : Loc.T("（离线）", " (offline)");
                 if (row.Role == "creator") label += Loc.T("  [房主]", "  [Host]");
                 if (row.Identity == self) label += Loc.T("  (我)", "  (you)");
@@ -768,12 +779,13 @@ namespace BelowZeroMultiplayer
                 : value;
         }
 
-        private string FormatMemberLine(string identity, string role, bool online)
+        private string FormatMemberLine(
+            string identity, string role, bool online, string displayName = null)
         {
-            string label = FriendlyIdentity(identity);
-            if (role == "creator") label += Loc.T(" [房主]", " [Host]");
-            if (!online) label += Loc.T(" (离线)", " (offline)");
-            return (online ? "● " : "○ ") + label;
+            string label = !string.IsNullOrEmpty(displayName)
+                ? displayName
+                : FriendlyIdentity(identity);
+            return (role == "creator" ? "★ " : "· ") + label;
         }
 
         private void RefreshChat()

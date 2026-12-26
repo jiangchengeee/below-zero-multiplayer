@@ -22,6 +22,7 @@ import (
 
 const (
 	manifestName       = "manifest.json"
+	iconName           = "icon.jpg"
 	baseDirName        = "base"
 	baseBlobName       = "save.blob"
 	defaultMaxBaseSize = 128 << 20 // 128 MiB, enough while preventing disk abuse.
@@ -250,6 +251,59 @@ func (s *Store) ImportBase(id string, source io.Reader, files ...world.BaseFile)
 	return baseID, nil
 }
 
+// SetImportMeta stores optional presentation metadata shown by the normal
+// room-details UI. It does not affect authoritative world state.
+func (s *Store) SetImportMeta(
+	id, summary, hostName string, icons []string, screenshot []byte,
+) error {
+	if !world.ValidID(id) {
+		return ErrInvalidID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, err := s.load(id)
+	if err != nil {
+		return err
+	}
+	if record.Status != world.StatusCreating {
+		return fmt.Errorf("%w: world is not accepting import metadata",
+			world.ErrInvalidTransition)
+	}
+	record.SaveSummary = strings.TrimSpace(summary)
+	record.HostName = strings.TrimSpace(hostName)
+	record.SaveIcons = append([]string(nil), icons...)
+	if len(screenshot) > 0 {
+		if len(screenshot) > 200<<10 {
+			return ErrBaseTooLarge
+		}
+		dir := s.WorldDir(id)
+		if err := writeAtomicBytes(dir, iconName, screenshot); err != nil {
+			return err
+		}
+		record.HasScreenshot = true
+	}
+	if err := record.Validate(); err != nil {
+		return err
+	}
+	return s.writeManifest(s.WorldDir(id), record)
+}
+
+func (s *Store) ReadIcon(id string) ([]byte, error) {
+	if !world.ValidID(id) {
+		return nil, ErrInvalidID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, err := s.load(id)
+	if err != nil {
+		return nil, err
+	}
+	if !record.HasScreenshot {
+		return nil, os.ErrNotExist
+	}
+	return os.ReadFile(filepath.Join(s.WorldDir(id), iconName))
+}
+
 func (s *Store) OpenBase(id string) (*os.File, string, error) {
 	if !world.ValidID(id) {
 		return nil, "", ErrInvalidID
@@ -342,6 +396,35 @@ func (s *Store) writeManifest(dir string, record world.Record) error {
 		return err
 	}
 	if err := os.Rename(tmpPath, filepath.Join(dir, manifestName)); err != nil {
+		return err
+	}
+	_ = syncDir(dir)
+	return nil
+}
+
+func writeAtomicBytes(dir, name string, data []byte) error {
+	tmp, err := os.CreateTemp(dir, "."+name+"-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(0o640); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, filepath.Join(dir, name)); err != nil {
 		return err
 	}
 	_ = syncDir(dir)

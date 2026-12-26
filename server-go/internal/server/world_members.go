@@ -38,7 +38,7 @@ func (s *Server) handleWorldMembers(c *hub.Client, msg proto.Message) {
 		}
 		c.SendMessage(proto.Build(proto.TypeWorldMember,
 			record.ID, string(id), string(record.RoleOf(id)),
-			boolDigit(online == 1)))
+			boolDigit(online == 1), s.worldIdentityDisplayName(record, id)))
 	}
 	if record.Creator == actor {
 		for _, applicant := range record.Applications {
@@ -164,6 +164,20 @@ func (s *Server) broadcastWorldMemberUpdate(
 
 func (s *Server) worldIdentityOnline(worldID string, target identity.ID) bool {
 	return len(s.worldIdentityClients(worldID, target)) != 0
+}
+
+func (s *Server) worldIdentityDisplayName(
+	record world.Record, target identity.ID,
+) string {
+	for _, client := range s.worldIdentityClients(record.ID, target) {
+		if client != nil && client.Name != "" {
+			return client.Name
+		}
+	}
+	if target == record.Creator {
+		return record.HostName
+	}
+	return ""
 }
 
 func (s *Server) worldIdentityClients(

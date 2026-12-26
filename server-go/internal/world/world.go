@@ -73,6 +73,10 @@ type Record struct {
 	Applications       []identity.ID `json:"applications,omitempty"`
 	JoinMode           JoinMode      `json:"join_mode,omitempty"`
 	Public             bool          `json:"public,omitempty"`
+	SaveSummary        string        `json:"save_summary,omitempty"`
+	SaveIcons          []string      `json:"save_icons,omitempty"`
+	HostName           string        `json:"host_name,omitempty"`
+	HasScreenshot      bool          `json:"has_screenshot,omitempty"`
 	MaxPlayers         int           `json:"max_players"`
 	Status             Status        `json:"status"`
 	BaseSaveID         string        `json:"base_save_id,omitempty"`
@@ -152,6 +156,22 @@ func (r Record) Validate() error {
 	}
 	if r.JoinMode != "" && r.JoinMode != JoinOpen && r.JoinMode != JoinApply {
 		return fmt.Errorf("%w: join mode", ErrInvalidRecord)
+	}
+	if len([]rune(r.SaveSummary)) > 512 || strings.ContainsAny(r.SaveSummary, "\r\n") {
+		return fmt.Errorf("%w: save summary", ErrInvalidRecord)
+	}
+	if len([]rune(r.HostName)) > 64 || strings.ContainsAny(r.HostName, "\r\n") {
+		return fmt.Errorf("%w: host name", ErrInvalidRecord)
+	}
+	if len(r.SaveIcons) > 5 {
+		return fmt.Errorf("%w: save icons", ErrInvalidRecord)
+	}
+	seenIcons := make(map[string]bool, len(r.SaveIcons))
+	for _, icon := range r.SaveIcons {
+		if !validSaveIcon(icon) || seenIcons[icon] {
+			return fmt.Errorf("%w: save icon", ErrInvalidRecord)
+		}
+		seenIcons[icon] = true
 	}
 	if len(r.Members) == 0 || len(r.Members) > r.MaxPlayers {
 		return fmt.Errorf("%w: members", ErrInvalidRecord)
@@ -233,6 +253,16 @@ func (r Record) Validate() error {
 func ValidBaseFilePath(path string) bool {
 	return path != "" && !filepath.IsAbs(path) && filepath.Clean(path) == path &&
 		!strings.HasPrefix(path, "../") && !strings.Contains(path, `\`)
+}
+
+func validSaveIcon(value string) bool {
+	switch value {
+	case "SavedAlanInHead", "SavedSeatruck", "SavedSnowfox",
+		"SavedExo", "SavedAlanInBody":
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *Record) MarkReady(baseSaveID string, now time.Time) error {

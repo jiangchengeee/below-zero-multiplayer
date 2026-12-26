@@ -90,6 +90,48 @@ func TestImportBaseVerifiesAndSurvivesReopen(t *testing.T) {
 	}
 }
 
+func TestImportMetaAndIconPersistBeforeBaseImport(t *testing.T) {
+	root := t.TempDir()
+	store, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testWorld(t, store, "world_12345678")
+	icon := []byte{0xff, 0xd8, 0xff, 0xd9}
+	if err := store.SetImportMeta(
+		"world_12345678", "生存  ·  17 小时", "fophbigi",
+		[]string{"SavedSeatruck", "SavedSnowfox"}, icon,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := reopened.Get("world_12345678")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.SaveSummary != "生存  ·  17 小时" || record.HostName != "fophbigi" ||
+		len(record.SaveIcons) != 2 || !record.HasScreenshot {
+		t.Fatalf("metadata after reopen = %#v", record)
+	}
+	got, err := reopened.ReadIcon("world_12345678")
+	if err != nil || !bytes.Equal(got, icon) {
+		t.Fatalf("icon after reopen = %v, %v", got, err)
+	}
+
+	if _, err := reopened.ImportBase(
+		"world_12345678", bytes.NewReader([]byte("base"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.SetImportMeta(
+		"world_12345678", "late", "", nil, nil); !errors.Is(err, world.ErrInvalidTransition) {
+		t.Fatalf("late metadata error = %v", err)
+	}
+}
+
 func TestImportRecoversBlobRenamedBeforeManifestCommit(t *testing.T) {
 	store, _ := Open(t.TempDir())
 	testWorld(t, store, "world_12345678")

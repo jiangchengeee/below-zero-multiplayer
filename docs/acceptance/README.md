@@ -17,12 +17,12 @@
 | 公开/私有、精确 UID、直接/申请加入、批准/拒绝/踢出及重启 | [1.0-room-policy-20261226T055300Z.json](1.0-room-policy-20261226T055300Z.json) |
 | 房间策略改版后的真实双 Unity 持久房间 | [1.0-policy-persistent-world-20261226T060639Z.json](1.0-policy-persistent-world-20261226T060639Z.json) |
 | 旧大厅复用与房间策略 UI/协议复核 | [1.0-room-policy-ui-20261226T060900Z.json](1.0-room-policy-ui-20261226T060900Z.json) |
-| 发布面审计 | [1.0-release-surface-20261226T061457Z.json](1.0-release-surface-20261226T061457Z.json) |
+| 发布面审计 | [1.0-release-surface-20261226T062801Z.json](1.0-release-surface-20261226T062801Z.json) |
 | Windows amd64 服务端交叉构建 | [1.0-windows-server-build-20261225T193121Z.json](1.0-windows-server-build-20261225T193121Z.json) |
 | Linux RC 公网部署、冒烟与回滚 | [1.0-linux-public-rollback-20261226T024228Z.json](1.0-linux-public-rollback-20261226T024228Z.json) |
 | Linux 1.0.0 最终部署与公网重启恢复 | [1.0-linux-public-final-20261226T044916Z.json](1.0-linux-public-final-20261226T044916Z.json) |
 | 房间策略改版 Linux 部署、备份与公网策略冒烟 | [1.0-linux-policy-deploy-20261226T060946Z.json](1.0-linux-policy-deploy-20261226T060946Z.json) |
-| 房间详情恢复与最终生产部署 | [1.0-room-detail-deploy-20261226T061520Z.json](1.0-room-detail-deploy-20261226T061520Z.json) |
+| 房间详情参考图还原与最终生产部署 | [1.0-room-detail-polish-deploy-20261226T062827Z.json](1.0-room-detail-polish-deploy-20261226T062827Z.json) |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |
 | 1.0.0 三平台产物与依赖 manifest | [1.0.0-manifest.json](../release/1.0.0-manifest.json) |

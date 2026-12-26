@@ -186,12 +186,17 @@ namespace BelowZeroMultiplayer
                 BaseBytes = 28311552,
                 BaseFiles = 42,
                 LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                SaveSummary = Loc.T(
+                    "生存  ·  17 小时 26 分钟  ·  4 September 2026 - 3:48 PM",
+                    "Survival  ·  17 hours 26 minutes  ·  4 September 2026 - 3:48 PM"),
+                SaveIcons = "SavedSeatruck,SavedSnowfox,SavedExo",
+                CreatorName = "fophbigi",
             });
             _detailMemberLines.Clear();
             _detailMemberLines.Add(FormatMemberLine(
-                "anon:0000000000000000000000000000beef", "creator", true));
+                "anon:0000000000000000000000000000beef", "creator", true, "fophbigi"));
             _detailMemberLines.Add(FormatMemberLine(
-                "anon:00000000000000000000000000000002", "member", true));
+                "anon:00000000000000000000000000000002", "member", true, "队友"));
             _detailMembers.text = string.Join("\n", _detailMemberLines.ToArray());
             _detailPlayersLabel.text = Loc.T("玩家 ", "PLAYERS ") + "2 / 4";
             _hint.text = "";
@@ -266,6 +271,10 @@ namespace BelowZeroMultiplayer
                             BaseBytes = msg.Args.Length > 14 ? ParseLong(msg.Arg(14)) : 0,
                             BaseFiles = msg.Args.Length > 15 ? msg.IntArg(15) : 0,
                             CreatorIdentity = msg.Args.Length > 16 ? msg.Arg(16) : "",
+                            SaveSummary = msg.Args.Length > 17 ? msg.Arg(17) : "",
+                            SaveIcons = msg.Args.Length > 18 ? msg.Arg(18) : "",
+                            HasScreenshot = msg.Args.Length > 19 && msg.BoolArg(19),
+                            CreatorName = msg.Args.Length > 20 ? msg.Arg(20) : "",
                         };
                         int existing = -1;
                         for (int i = 0; i < _rooms.Count; i++)
@@ -353,6 +362,10 @@ namespace BelowZeroMultiplayer
                         StartWorldDownload(msg.Arg(1), msg.IntArg(2), msg.IntArg(3));
                     break;
 
+                case "WORLD_ICON":
+                    OnWorldIcon(msg);
+                    break;
+
                 case "WORLD_DELETED":
                     _hint.text = Loc.T("房间已移入删除保留区", "Room moved to deletion retention");
                     RequestRoomList(null);
@@ -397,7 +410,8 @@ namespace BelowZeroMultiplayer
                     break;
 
                 case "WORLD_MEMBER":
-                    ApplyWorldMember(msg.Arg(0), msg.Arg(1), msg.Arg(2), msg.IntArg(3) != 0);
+                    ApplyWorldMember(msg.Arg(0), msg.Arg(1), msg.Arg(2),
+                        msg.IntArg(3) != 0, msg.Args.Length > 4 ? msg.Arg(4) : "");
                     break;
 
                 case "WORLD_APPLICANT":
@@ -535,6 +549,23 @@ namespace BelowZeroMultiplayer
             _worldUploadNext = 0;
             _worldUploadCount = (blob.Length + SaveFiles.ChunkSize - 1) / SaveFiles.ChunkSize;
             _worldUploadStarted = false;
+            string summary = "";
+            string iconsCsv = "";
+            string screenshot = "";
+            string hostName = PlayerNameGetter != null ? PlayerNameGetter() : "";
+            try { summary = SaveFiles.Friendly(slot); } catch { }
+            try { iconsCsv = string.Join(",", SaveFiles.Badges(slot)); } catch { }
+            try
+            {
+                byte[] shot = SaveFiles.LoadScreenshotBytes(slot);
+                if (shot != null && shot.Length > 0 && shot.Length <= 200000)
+                    screenshot = Convert.ToBase64String(shot);
+            }
+            catch { }
+            Sender("WORLD_IMPORT_META", new[]
+            {
+                _pendingWorldImportID, summary, iconsCsv, screenshot, hostName,
+            });
             Sender("WORLD_IMPORT_BEGIN", new[]
             {
                 _pendingWorldImportID, blob.Length.ToString(), paths.Count.ToString(),

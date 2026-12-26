@@ -23,6 +23,10 @@ namespace BelowZeroMultiplayer
         public string CreatorIdentity;
         public long BaseBytes;
         public int BaseFiles;
+        public string SaveSummary;
+        public string SaveIcons;
+        public bool HasScreenshot;
+        public string CreatorName;
     }
 
     /// <summary>
@@ -65,6 +69,7 @@ namespace BelowZeroMultiplayer
         private Text _detailName, _detailSub, _detailTags, _detailSaveName, _detailSaveMeta, _detailPlayersLabel, _detailMembers;
         private RawImage _detailShot;
         private Text _detailGlyph;
+        private GameObject _detailIconsRoot;
         private RoomEntry _detailRoom;
         private readonly List<string> _detailMemberLines = new List<string>();
 #if BZM_E2E
@@ -804,6 +809,7 @@ namespace BelowZeroMultiplayer
                 case "WORLD_APPLICANT_DECIDED":
                 case "WORLD_DOWNLOAD_FILE":
                 case "WORLD_DOWNLOAD_READY":
+                case "WORLD_ICON":
                 case "WORLD_CLOSED":
                 case "WORLD_DELETED":
                 case "WORLD_RESTORED":
@@ -925,39 +931,41 @@ namespace BelowZeroMultiplayer
             _detailMemberLines.Clear();
 
             _detailName.text = r.Name;
-            string host = string.IsNullOrEmpty(r.CreatorIdentity)
-                ? Loc.T("读取中…", "Loading…")
-                : FriendlyIdentity(r.CreatorIdentity);
+            string host = string.IsNullOrEmpty(r.CreatorName)
+                ? Loc.T("未知", "Unknown")
+                : r.CreatorName;
             _detailSub.text = Loc.T("房主 ", "Host ") + host
                 + "   ·   " + Loc.T("房间 ID ", "Room ID ") + r.Id;
             _detailTags.text = (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"))
                 + "   ·   " + (r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"))
                 + "   ·   " + r.Status;
-            if (r.LastPlayed > 0)
+            if (!string.IsNullOrEmpty(r.SaveSummary))
+            {
+                _detailSaveName.text = r.SaveSummary;
+            }
+            else if (r.LastPlayed > 0)
             {
                 DateTime played = DateTimeOffset.FromUnixTimeSeconds(r.LastPlayed).LocalDateTime;
-                _detailSaveName.text = Loc.T("持久联机存档 · 最近游玩 ", "Persistent online save · Last played ")
+                _detailSaveName.text = Loc.T("最近游玩  ", "Last played  ")
                     + played.ToString("MM-dd HH:mm");
             }
             else
             {
-                _detailSaveName.text = Loc.T("持久联机存档 · 尚未开始游玩", "Persistent online save · Never played");
+                _detailSaveName.text = Loc.T("尚未开始", "Not started");
             }
             if (r.BaseFiles > 0)
                 _detailSaveMeta.text = string.Format(
-                    Loc.T("{0:0.0} MB  ·  {1} 个文件", "{0:0.0} MB  ·  {1} files"),
+                    Loc.T("已上传  ·  {0:0.0} MB  ·  {1} 个文件", "Uploaded  ·  {0:0.0} MB  ·  {1} files"),
                     r.BaseBytes / 1048576.0, r.BaseFiles);
             else if (r.Status == "CREATING")
                 _detailSaveMeta.text = Loc.T("等待上传基础存档", "Waiting for base save");
             else
                 _detailSaveMeta.text = Loc.T("基础存档信息不可用", "Base save metadata unavailable");
 
-            _detailShot.texture = null;
-            Texture2D def = Plugin.GetNewGameThumbnail();
-            if (def != null) _detailShot.texture = def;
-            _detailGlyph.gameObject.SetActive(_detailShot.texture == null);
+            SetDetailDefaultThumbnail();
+            RebuildDetailIcons(r.SaveIcons);
 
-            _detailPlayersLabel.text = Loc.T("玩家 ", "PLAYERS ") + r.Count + " / " + r.Max;
+            _detailPlayersLabel.text = Loc.T("玩家 ", "Players ") + r.Count + "/" + r.Max;
             _detailMembers.text = Loc.T("正在读取成员…", "Loading members…");
 
             ShowPage(_detailPage);
@@ -968,6 +976,73 @@ namespace BelowZeroMultiplayer
 #endif
             )
                 Sender("WORLD_MEMBERS_REQ", new[] { r.Id });
+#if BZM_E2E
+            if (Sender != null && !_previewDetail)
+#else
+            if (Sender != null)
+#endif
+                Sender("WORLD_ICON_REQ", new[] { r.Id });
+        }
+
+        private void SetDetailDefaultThumbnail()
+        {
+            _detailShot.texture = null;
+            Texture2D def = Plugin.GetNewGameThumbnail();
+            if (def != null) _detailShot.texture = def;
+            _detailGlyph.gameObject.SetActive(_detailShot.texture == null);
+        }
+
+        private void RebuildDetailIcons(string iconsCsv)
+        {
+            if (_detailIconsRoot == null) return;
+            for (int i = _detailIconsRoot.transform.childCount - 1; i >= 0; i--)
+                DestroyImmediate(_detailIconsRoot.transform.GetChild(i).gameObject);
+            if (string.IsNullOrEmpty(iconsCsv)) return;
+
+            string[] keys = iconsCsv.Split(',');
+            float x = 0f;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string key = keys[i].Trim();
+                if (key.Length == 0) continue;
+                Sprite sp = SaveIcons.Get(key);
+                if (sp == null) continue;
+                GameObject ic = new GameObject("Icon_" + key);
+                ic.transform.SetParent(_detailIconsRoot.transform, false);
+                Image im = ic.AddComponent<Image>();
+                im.sprite = sp;
+                im.raycastTarget = false;
+                im.preserveAspect = true;
+                RectTransform rt = ic.GetComponent<RectTransform>();
+                rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+                rt.pivot = new Vector2(0f, 0.5f);
+                rt.anchoredPosition = new Vector2(x, 0f);
+                rt.sizeDelta = new Vector2(26f, 26f);
+                x += 30f;
+            }
+        }
+
+        private void OnWorldIcon(NetMessage msg)
+        {
+            if (_detailRoom == null || msg.Arg(0) != _detailRoom.Id) return;
+            string b64 = msg.Arg(1);
+            if (string.IsNullOrEmpty(b64) || b64 == "-")
+            {
+                SetDetailDefaultThumbnail();
+                return;
+            }
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(b64);
+                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                tex.LoadImage(bytes);
+                _detailShot.texture = tex;
+                _detailGlyph.gameObject.SetActive(false);
+            }
+            catch
+            {
+                SetDetailDefaultThumbnail();
+            }
         }
 
         private void BuildDetailPage()
@@ -1030,6 +1105,14 @@ namespace BelowZeroMultiplayer
             _detailSaveMeta = MakeText(_detailPage.transform, "", 14, TextAnchor.MiddleLeft,
                 new Vector2(-255f, -55f), new Vector2(400f, 20f));
             _detailSaveMeta.color = UiStyle.TextDim;
+
+            _detailIconsRoot = new GameObject("Icons");
+            _detailIconsRoot.transform.SetParent(_detailPage.transform, false);
+            RectTransform irt = _detailIconsRoot.AddComponent<RectTransform>();
+            irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
+            irt.pivot = new Vector2(0.5f, 0.5f);
+            irt.anchoredPosition = new Vector2(-235f, -88f);
+            irt.sizeDelta = new Vector2(440f, 26f);
 
             // ---- 右卡片：玩家 ----
             MakeBox(_detailPage.transform, new Vector2(250f, -25f), new Vector2(440f, 180f),

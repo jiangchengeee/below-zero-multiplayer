@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import json
 import secrets
+from pathlib import Path
 
 from world_restart_e2e import WorldClient, upload_base
 
@@ -49,13 +51,27 @@ def run(host: str, port: int) -> dict:
         if len(exact) != 1 or exact[0][1] != private_id or exact[0][13] != "":
             raise RuntimeError(f"private exact UID search mismatch: {exact}")
 
+        icon_b64 = base64.b64encode(
+            (Path(__file__).resolve().parent.parent / "assets" / "bzm_newgame.jpg")
+            .read_bytes()
+        ).decode()
+        creator.send(
+            "WORLD_IMPORT_META", public_id, "生存  ·  17 小时 26 分钟  ·  Test",
+            "SavedSeatruck,SavedSnowfox", icon_b64, "PolicyHost")
         upload_base(creator, public_id, port, ("policy-" + token).encode(), tcp_host=host)
         creator.send("WORLD_OPEN", public_id)
         if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
             raise RuntimeError("public open failed")
         detail_row = list_rooms(player, public_id)[0]
-        if detail_row[15] != "1" or detail_row[16] != creator.identity:
+        if detail_row[15] != "1" or detail_row[16] != creator.identity \
+                or detail_row[17] != "生存  ·  17 小时 26 分钟  ·  Test" \
+                or detail_row[18] != "SavedSeatruck,SavedSnowfox" \
+                or detail_row[19] != "1" or detail_row[20] != "PolicyHost":
             raise RuntimeError(f"world detail metadata mismatch: {detail_row}")
+        player.send("WORLD_ICON_REQ", public_id)
+        icon = player.wait_for({"WORLD_ICON", "WORLD_ERROR"})
+        if icon != ["WORLD_ICON", public_id, icon_b64]:
+            raise RuntimeError("world screenshot preview mismatch")
 
         player.send("WORLD_MEMBERS_REQ", public_id)
         preview = player.wait_for({"WORLD_MEMBER", "WORLD_ERROR"})
@@ -134,6 +150,7 @@ def run(host: str, port: int) -> dict:
             "private_hidden_in_empty_lobby": True,
             "private_exact_uid_search": True,
             "detail_metadata_and_member_preview": True,
+            "save_screenshot_preview": True,
             "apply_pending_approve_reject": True,
             "approved_join": True,
             "creator_kick_and_reapply": True,

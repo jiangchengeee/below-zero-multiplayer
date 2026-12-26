@@ -110,10 +110,13 @@ const (
 	TypeWorldError              = "WORLD_ERROR"
 	TypeWorldImportBegin        = "WORLD_IMPORT_BEGIN"     // C→S: <worldId> <gzipBytes> <fileCount>
 	TypeWorldImportFile         = "WORLD_IMPORT_FILE"      // C→S: <worldId> <relativePath> <originalSize>
+	TypeWorldImportMeta         = "WORLD_IMPORT_META"      // C→S: <worldId> <saveSummary> <iconsCsv> <screenshotBase64> <hostName>
 	TypeWorldImportReady        = "WORLD_IMPORT_READY_REQ" // C→S: <worldId>
 	TypeWorldImportTicket       = "WORLD_IMPORT_READY"     // S→C: <worldId> <token>
 	TypeWorldImportDone         = "WORLD_IMPORT_DONE"      // S→C: <worldId> <baseSaveId>
 	TypeWorldDownloadReq        = "WORLD_DOWNLOAD_REQ"     // C→S: <worldId>
+	TypeWorldIconReq            = "WORLD_ICON_REQ"         // C→S: <worldId>
+	TypeWorldIcon               = "WORLD_ICON"             // S→C: <worldId> <screenshotBase64|->
 	TypeWorldDownloadFile       = "WORLD_DOWNLOAD_FILE"    // S→C: <worldId> <relativePath> <originalSize>
 	TypeWorldDownloadReady      = "WORLD_DOWNLOAD_READY"   // S→C: <worldId> <token> <gzipBytes> <fileCount>
 	TypeWorldData               = "WDATA"                  // TCP 下载：<chunkIndex> <base64>

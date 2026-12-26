@@ -26,7 +26,7 @@
 
 ## World manifest 可选策略字段
 
-manifest 仍为 schema v1。`join_mode`（`open/apply`）与 `public` 缺失时规范化为 `open/false`；`applications` 缺失时为空列表。三者不改变旧记录的基本类型和成员关系，已通过旧/新 manifest 重启测试，因此作为 v1 内可选字段读取。
+manifest 仍为 schema v1。`join_mode`（`open/apply`）与 `public` 缺失时规范化为 `open/false`；`applications` 缺失时为空列表。`save_summary`、`save_icons`、`host_name`、`has_screenshot` 是旧房间详情页的可选展示元数据，缺失时客户端使用游戏默认概念图与基础存档统计。它们不改变权威世界状态，已通过旧/新 manifest 重启测试，因此作为 v1 内可选字段读取。
 
 旧版本写出的 `admins/readonly/blocked` 仍被严格解码和校验，以免历史 world-root 无法打开；但新策略只输出 `creator/member`，这些旧字段不再授予或拒绝权限，踢出现在只移除成员、不写 `blocked`。下一次成员变更后旧字段不会重新增长。
 
