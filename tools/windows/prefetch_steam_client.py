@@ -98,12 +98,25 @@ def main() -> int:
         type=Path,
         default=Path(r"C:\Program Files (x86)\Steam\package"),
     )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        help="use an already downloaded Steam manifest instead of the public one",
+    )
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     args.package_dir.mkdir(parents=True, exist_ok=True)
 
-    with urllib.request.urlopen(MANIFEST_URL, timeout=30) as response:
-        manifest = response.read().decode("utf-8")
+    manifest_path = args.manifest or (
+        args.package_dir / "steam_client_win32.manifest"
+    )
+    if manifest_path.is_file():
+        manifest = manifest_path.read_text(encoding="utf-8-sig")
+        print(f"local manifest: {manifest_path}", flush=True)
+    else:
+        with urllib.request.urlopen(MANIFEST_URL, timeout=30) as response:
+            manifest = response.read().decode("utf-8")
+        print(f"public manifest: {MANIFEST_URL}", flush=True)
     packages = parse_packages(manifest)
     if not packages:
         raise RuntimeError("Steam manifest did not contain any packages")
