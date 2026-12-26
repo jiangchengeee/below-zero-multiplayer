@@ -20,6 +20,9 @@ namespace BelowZeroMultiplayer
         public string Access;
         public int CreatorPid;
         public long LastPlayed;
+        public string CreatorIdentity;
+        public long BaseBytes;
+        public int BaseFiles;
     }
 
     /// <summary>
@@ -64,6 +67,9 @@ namespace BelowZeroMultiplayer
         private Text _detailGlyph;
         private RoomEntry _detailRoom;
         private readonly List<string> _detailMemberLines = new List<string>();
+#if BZM_E2E
+        private bool _previewDetail;
+#endif
 
         private GameObject _lobbyPage;
         private GameObject _createPage;
@@ -919,20 +925,32 @@ namespace BelowZeroMultiplayer
             _detailMemberLines.Clear();
 
             _detailName.text = r.Name;
-            _detailSub.text = Loc.T("房间 ID ", "Room ID ") + r.Id;
+            string host = string.IsNullOrEmpty(r.CreatorIdentity)
+                ? Loc.T("读取中…", "Loading…")
+                : FriendlyIdentity(r.CreatorIdentity);
+            _detailSub.text = Loc.T("房主 ", "Host ") + host
+                + "   ·   " + Loc.T("房间 ID ", "Room ID ") + r.Id;
             _detailTags.text = (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"))
                 + "   ·   " + (r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"))
                 + "   ·   " + r.Status;
-            _detailSaveName.text = Loc.T("持久化联机房间", "Persistent co-op room");
-            if (r.Access == "pending")
-                _detailSaveMeta.text = Loc.T("申请已发出，等待房主处理", "Request pending");
-            else if (r.Role == "creator")
-                _detailSaveMeta.text = Loc.T("你创建了该房间", "You created this room");
-            else if (r.Role == "member")
-                _detailSaveMeta.text = Loc.T("你已是成员", "You are a member");
+            if (r.LastPlayed > 0)
+            {
+                DateTime played = DateTimeOffset.FromUnixTimeSeconds(r.LastPlayed).LocalDateTime;
+                _detailSaveName.text = Loc.T("持久联机存档 · 最近游玩 ", "Persistent online save · Last played ")
+                    + played.ToString("MM-dd HH:mm");
+            }
             else
-                _detailSaveMeta.text = string.Format(Loc.T("{0}/{1} 人 · {2}", "{0}/{1} players · {2}"),
-                    r.Count, r.Max, r.Status);
+            {
+                _detailSaveName.text = Loc.T("持久联机存档 · 尚未开始游玩", "Persistent online save · Never played");
+            }
+            if (r.BaseFiles > 0)
+                _detailSaveMeta.text = string.Format(
+                    Loc.T("{0:0.0} MB  ·  {1} 个文件", "{0:0.0} MB  ·  {1} files"),
+                    r.BaseBytes / 1048576.0, r.BaseFiles);
+            else if (r.Status == "CREATING")
+                _detailSaveMeta.text = Loc.T("等待上传基础存档", "Waiting for base save");
+            else
+                _detailSaveMeta.text = Loc.T("基础存档信息不可用", "Base save metadata unavailable");
 
             _detailShot.texture = null;
             Texture2D def = Plugin.GetNewGameThumbnail();
@@ -940,14 +958,15 @@ namespace BelowZeroMultiplayer
             _detailGlyph.gameObject.SetActive(_detailShot.texture == null);
 
             _detailPlayersLabel.text = Loc.T("玩家 ", "PLAYERS ") + r.Count + " / " + r.Max;
-            bool canSeeMembers = r.Role == "creator" || r.Role == "member";
-            _detailMembers.text = canSeeMembers
-                ? Loc.T("正在读取成员…", "Loading members…")
-                : Loc.T("加入房间后可查看成员", "Join this room to see its members");
+            _detailMembers.text = Loc.T("正在读取成员…", "Loading members…");
 
             ShowPage(_detailPage);
             _title.text = Loc.T("房间详情", "Room details") + " · " + r.Name;
-            if (canSeeMembers && Sender != null)
+            if (Sender != null
+#if BZM_E2E
+                && !_previewDetail
+#endif
+            )
                 Sender("WORLD_MEMBERS_REQ", new[] { r.Id });
         }
 
@@ -994,11 +1013,11 @@ namespace BelowZeroMultiplayer
 
             MakeLine(_detailPage.transform, new Vector2(0f, 76f), new Vector2(900f, 1.5f), UiStyle.Border);
 
-            // ---- 左卡片：房间信息 ----
+            // ---- 左卡片：存档 ----
             MakeBox(_detailPage.transform, new Vector2(-240f, -25f), new Vector2(470f, 180f),
                 new Color(0.055f, 0.165f, 0.196f, 0.9f));
-            Text saveLabel = MakeText(_detailPage.transform, Loc.T("房间信息", "ROOM INFO"), 14, TextAnchor.MiddleLeft,
-                new Vector2(-405f, 40f), new Vector2(140f, 20f));
+            Text saveLabel = MakeText(_detailPage.transform, Loc.T("存档", "SAVE"), 14, TextAnchor.MiddleLeft,
+                new Vector2(-405f, 40f), new Vector2(100f, 20f));
             saveLabel.color = UiStyle.Accent;
 
             // 描述可能很长（生存 · 17 小时 26 分钟 · 4 September 2026 · 3:48 PM）→ 要换行！

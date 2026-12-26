@@ -1,0 +1,59 @@
+{
+  "recorded_at": "2026-12-26T06:15:40Z",
+  "task": "room-detail-restore-and-deploy",
+  "ok": true,
+  "detail_ui": {
+    "layout": [
+      "thumbnail",
+      "room name",
+      "host and room ID",
+      "public/join/status tags",
+      "save card with last played, base size and file count",
+      "players card with online member preview",
+      "back/join buttons"
+    ],
+    "checked_resolution": "1280x720",
+    "non_member_member_preview": true,
+    "no_overlap_or_clipping": true
+  },
+  "server_protocol": {
+    "world_item_tail": [
+      "baseBytes",
+      "baseFiles",
+      "creatorIdentity"
+    ],
+    "world_members_preview_for_non_member": true,
+    "applications_still_creator_only": true
+  },
+  "tests": {
+    "go_test_race_all": true,
+    "go_vet": true,
+    "dotnet_production_warnings": 0,
+    "dotnet_e2e_warnings": 0,
+    "world_members_e2e": true,
+    "public_world_smoke": true,
+    "public_policy_detail_smoke": true
+  },
+  "artifacts": {
+    "client_plugin_sha256": "6bb14f637c3f4efc93caf99e8e6494547e837da3351deeed0ef9160da03b6a4f",
+    "server_linux_sha256": "0a21fe600247f283aba0661618026b5bad0ece510f07c4ca304776082bf529ea"
+  },
+  "deployment": {
+    "host": "8.148.11.139",
+    "backup": "/opt/bzm/backups/release-detail-20261226T061520Z",
+    "backup_checksums": "all OK",
+    "service_active": true,
+    "tcp_7888": true,
+    "udp_kcp_7888": true,
+    "installed_hash_matches": true,
+    "public_policy_smoke": {
+      "public_visible": true,
+      "private_hidden": true,
+      "private_exact_uid": true,
+      "detail_metadata_and_member_preview": true,
+      "apply_approve_reject": true,
+      "kick_and_reapply": true
+    },
+    "public_lifecycle_restart_restore": true
+  }
+}

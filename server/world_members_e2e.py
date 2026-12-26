@@ -159,10 +159,12 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         if applicant[2] != IDENTITIES["first"]:
             raise RuntimeError(f"creator applicant notice mismatch: {applicant}")
 
-        first.send("WORLD_MEMBERS_REQ", public_id)
-        denied_members = first.wait_for({"WORLD_ERROR"})
-        if denied_members != ["WORLD_ERROR", "members", "not_member"]:
-            raise RuntimeError(f"pending applicant listed members: {denied_members}")
+        preview_members, preview_applications = members(first, public_id)
+        if preview_members != {IDENTITIES["creator"]: ("creator", True)} \
+                or preview_applications:
+            raise RuntimeError(
+                f"pending applicant preview mismatch: "
+                f"{preview_members} {preview_applications}")
         second.send("WORLD_MEMBER_APPROVE", public_id, IDENTITIES["first"])
         forbidden = second.wait_for({"WORLD_ERROR"})
         if forbidden != ["WORLD_ERROR", "approve", "not_creator"]:

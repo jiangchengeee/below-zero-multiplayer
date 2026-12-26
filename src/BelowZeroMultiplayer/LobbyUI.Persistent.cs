@@ -170,6 +170,7 @@ namespace BelowZeroMultiplayer
         {
             if (_panel == null) return false;
             SetOpen(true);
+            _previewDetail = true;
             ShowRoomDetail(new RoomEntry
             {
                 Id = "world_preview1234",
@@ -181,7 +182,19 @@ namespace BelowZeroMultiplayer
                 Public = true,
                 Role = "",
                 Access = "",
+                CreatorIdentity = "anon:0000000000000000000000000000beef",
+                BaseBytes = 28311552,
+                BaseFiles = 42,
+                LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             });
+            _detailMemberLines.Clear();
+            _detailMemberLines.Add(FormatMemberLine(
+                "anon:0000000000000000000000000000beef", "creator", true));
+            _detailMemberLines.Add(FormatMemberLine(
+                "anon:00000000000000000000000000000002", "member", true));
+            _detailMembers.text = string.Join("\n", _detailMemberLines.ToArray());
+            _detailPlayersLabel.text = Loc.T("玩家 ", "PLAYERS ") + "2 / 4";
+            _hint.text = "";
             return true;
         }
 
@@ -250,6 +263,9 @@ namespace BelowZeroMultiplayer
                             Public = msg.Args.Length > 11 && msg.BoolArg(11),
                             Role = role,
                             Access = msg.Args.Length > 12 ? msg.Arg(12) : "",
+                            BaseBytes = msg.Args.Length > 14 ? ParseLong(msg.Arg(14)) : 0,
+                            BaseFiles = msg.Args.Length > 15 ? msg.IntArg(15) : 0,
+                            CreatorIdentity = msg.Args.Length > 16 ? msg.Arg(16) : "",
                         };
                         int existing = -1;
                         for (int i = 0; i < _rooms.Count; i++)

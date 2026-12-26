@@ -53,6 +53,16 @@ def run(host: str, port: int) -> dict:
         creator.send("WORLD_OPEN", public_id)
         if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
             raise RuntimeError("public open failed")
+        detail_row = list_rooms(player, public_id)[0]
+        if detail_row[15] != "1" or detail_row[16] != creator.identity:
+            raise RuntimeError(f"world detail metadata mismatch: {detail_row}")
+
+        player.send("WORLD_MEMBERS_REQ", public_id)
+        preview = player.wait_for({"WORLD_MEMBER", "WORLD_ERROR"})
+        if preview[0] != "WORLD_MEMBER" or preview[2] != creator.identity \
+                or preview[3] != "creator":
+            raise RuntimeError(f"member preview mismatch: {preview}")
+        player.wait_for({"WORLD_MEMBERS_END", "WORLD_ERROR"})
 
         player.send("WORLD_JOIN", public_id)
         pending = player.wait_for({"WORLD_JOIN_PENDING", "WORLD_OPENED", "WORLD_ERROR"})
@@ -123,6 +133,7 @@ def run(host: str, port: int) -> dict:
             "public_visible_in_empty_lobby": True,
             "private_hidden_in_empty_lobby": True,
             "private_exact_uid_search": True,
+            "detail_metadata_and_member_preview": True,
             "apply_pending_approve_reject": True,
             "approved_join": True,
             "creator_kick_and_reapply": True,

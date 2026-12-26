@@ -51,7 +51,12 @@ func TestMembersListContainsOnlyCreatorMemberAndPendingApplicant(t *testing.T) {
 	assertSessionMessage(t, f.host, "WORLD_MEMBERS_END "+f.record.ID)
 
 	f.server.handleWorldMembers(f.member, proto.Message{Args: []string{f.record.ID}})
-	assertSessionMessage(t, f.member, "WORLD_ERROR members not_member")
+	preview := assertSessionMessage(t, f.member, "")
+	if preview.Type != proto.TypeWorldMember ||
+		preview.Arg(1) != string(f.creator) || preview.Arg(2) != "creator" {
+		t.Fatalf("applicant preview member = %#v", preview)
+	}
+	assertSessionMessage(t, f.member, "WORLD_MEMBERS_END "+f.record.ID)
 }
 
 func TestCreatorApprovesApplicationAndApplicantCanJoin(t *testing.T) {

@@ -1204,6 +1204,10 @@ func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 		if !record.LastPlayedAt.IsZero() {
 			last = record.LastPlayedAt.Unix()
 		}
+		var baseBytes int64
+		for _, file := range record.BaseFiles {
+			baseBytes += int64(file.Size)
+		}
 		access := ""
 		if record.IsMember(actor) {
 			access = "member"
@@ -1217,7 +1221,10 @@ func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 			strconv.FormatUint(record.LatestRevision, 10),
 			strconv.FormatUint(record.CheckpointRevision, 10),
 			string(record.RoleOf(actor)), string(record.EffectiveJoinMode()),
-			boolDigit(record.Public), access))
+			boolDigit(record.Public), access,
+			strconv.FormatInt(baseBytes, 10),
+			strconv.Itoa(len(record.BaseFiles)),
+			string(record.Creator)))
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldListEnd))
 	if err != nil {

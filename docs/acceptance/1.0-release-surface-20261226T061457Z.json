@@ -1,0 +1,55 @@
+{
+  "ok": true,
+  "recorded_at": "2026-12-26T06:14:57.886214+00:00",
+  "strict_build": {
+    "treat_warnings_as_errors": true,
+    "production_warnings": 0,
+    "e2e_warnings": 0
+  },
+  "source_guard": {
+    "ok": true,
+    "counts": {
+      "BZM_E2E_": 26,
+      "BZM_UI_PREVIEW": 1,
+      "WorldStateTestDriver": 6,
+      "ForTest": 217,
+      "CaptureDebug": 16,
+      "HoldForTest": 2,
+      "DebugAdvanceTime": 2,
+      "DebugPulseBasePower": 2,
+      "DebugAdjustCharge": 2,
+      "ExplicitTestOverride": 2,
+      "DisplayNameForExplicit": 2
+    },
+    "gated_counts": {
+      "BZM_E2E_": 26,
+      "BZM_UI_PREVIEW": 1,
+      "WorldStateTestDriver": 6,
+      "ForTest": 217,
+      "CaptureDebug": 16,
+      "HoldForTest": 2,
+      "DebugAdvanceTime": 2,
+      "DebugPulseBasePower": 2,
+      "DebugAdjustCharge": 2,
+      "ExplicitTestOverride": 2,
+      "DisplayNameForExplicit": 2
+    },
+    "violations": []
+  },
+  "production": {
+    "ok": true,
+    "artifact": "production-release",
+    "bytes": 546304,
+    "sha256": "6bb14f637c3f4efc93caf99e8e6494547e837da3351deeed0ef9160da03b6a4f",
+    "forbidden_present": [],
+    "required_missing": []
+  },
+  "e2e": {
+    "ok": true,
+    "artifact": "e2e-release",
+    "bytes": 614912,
+    "sha256": "8f0b8f8ddc9b7b4e4f5e0a557babee93f6c810d6a715810fb2a91cbcffd30033",
+    "forbidden_present": [],
+    "required_missing": []
+  }
+}

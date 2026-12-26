@@ -19,9 +19,13 @@ func (s *Server) handleWorldMembers(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "members", "identity_required")
 		return
 	}
-	record, err := s.worlds.GetForMember(actor, msg.Arg(0))
+	record, err := s.worlds.Get(msg.Arg(0))
 	if err != nil {
 		s.worldError(c, "members", worldErrorCode(err))
+		return
+	}
+	if record.Status == world.StatusDeleting || record.Status == world.StatusDeleted {
+		s.worldError(c, "members", "not_found")
 		return
 	}
 	ids := make([]identity.ID, 0, len(record.Members))
