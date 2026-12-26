@@ -393,6 +393,7 @@ namespace BelowZeroMultiplayer
             _worldStateTestDriver = WorldStateTestDriver.Create(
                 this, _ui, _containerReplication, _energyReplication,
                 _worldRuntimeReplication);
+            _uiClickTestDriver = UiClickTestDriver.Create(_ui);
 #endif
 
             // 场景切换的"心跳"：看插件在切场景之后还活着没有
@@ -1482,6 +1483,7 @@ namespace BelowZeroMultiplayer
             _worldRuntimeReplication.Update();
 #if BZM_E2E
             if (_worldStateTestDriver != null) _worldStateTestDriver.Tick();
+            if (_uiClickTestDriver != null) _uiClickTestDriver.Tick();
 #endif
             SendAnimState();
             SendVehicleState();

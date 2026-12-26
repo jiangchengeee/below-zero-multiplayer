@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "world_id": "world_3d9e268bd155b66a",
+  "private_world_id": "world_5d8665a654eb41a7",
+  "direct_world_id": "world_057ad63d2f86e9f6",
+  "public_lobby_visible": true,
+  "private_lobby_hidden": true,
+  "exact_uid_search": true,
+  "apply_pending_approve_reject": true,
+  "direct_join_and_full": true,
+  "creator_kick_and_rejoin": true,
+  "policy_and_applications_persisted": true,
+  "recorded_at": "2026-12-26T08:07:33.822379+00:00"
+}

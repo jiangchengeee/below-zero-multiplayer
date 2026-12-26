@@ -1,0 +1,52 @@
+{
+  "recorded_at": "2026-12-26T08:29:28Z",
+  "scenario": "world_load_e2e --duration 1200 --faults",
+  "ok": true,
+  "workload_duration_seconds": 1200,
+  "verification_elapsed_seconds": 1202.945,
+  "worlds": 4,
+  "connections": 16,
+  "messages_sent": 351340,
+  "messages_per_second": 292.1,
+  "rss_mib": {
+    "average": 18.05,
+    "peak": 18.38,
+    "budget": 64.0
+  },
+  "cpu_percent": {
+    "average": 6.35,
+    "peak": 14.1,
+    "budget": 30.0
+  },
+  "samples": 2126,
+  "fault_injection": {
+    "proxied_clients": 16,
+    "dropped": 399,
+    "duplicated": 435,
+    "delayed": 151,
+    "injected_total": 1021,
+    "deterministic_final_pass_rules": 36
+  },
+  "final_consistency": {
+    "worlds_verified": 4,
+    "machines_verified": 16,
+    "creatures_verified": 16,
+    "topology_generations": [530, 530, 530, 530],
+    "containers_ok": true,
+    "owners_ok": true,
+    "world_revisions": [2140, 2140, 2140, 2139],
+    "final_machine_values": [
+      800, 801, 802, 803,
+      804, 805, 806, 807,
+      808, 809, 810, 811,
+      812, 813, 814, 815
+    ],
+    "final_creature_values": [
+      0.90, 0.89, 0.88, 0.87,
+      0.86, 0.85, 0.84, 0.83,
+      0.82, 0.81, 0.80, 0.79,
+      0.78, 0.77, 0.76, 0.75
+    ]
+  },
+  "source": "server/world_load_e2e.py --duration 1200 --faults"
+}

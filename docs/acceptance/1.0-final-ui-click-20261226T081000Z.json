@@ -1,0 +1,96 @@
+{
+  "ok": true,
+  "recorded_at": "2026-12-26T08:10:00Z",
+  "artifact": {
+    "production_sha256": "8432df6f8ea415775ef04c6dc0a5224553e33697ab395cd3b14a0377704b00a0",
+    "e2e_sha256": "ecf378488fec0cf1da3177a58889491980da4fe3c5ffb973180024122f195114"
+  },
+  "method": {
+    "layout": "真实 GraphicRaycaster 命中测试与活动控件矩形重叠检查",
+    "click": "按钮位于射线最上层后，通过 ExecuteEvents.pointerClickHandler 触发原生 UGUI 点击",
+    "underlying_menu": "弹窗打开时临时隐藏原版主菜单与开场警告，关闭后恢复"
+  },
+  "main_menu_flows": [
+    {
+      "screen": "960x600",
+      "ok": true,
+      "check_layout_passed": 6,
+      "click_path": [
+        "我的房间",
+        "查看",
+        "← 返回",
+        "转让",
+        "← 返回",
+        "← 返回大厅",
+        "创建房间",
+        "← 返回"
+      ],
+      "after_close_restored": true,
+      "screenshots": [
+        "screenshots/final-ui/lobby-960.png",
+        "screenshots/final-ui/myrooms-960.png",
+        "screenshots/final-ui/detail-960.png",
+        "screenshots/final-ui/transfer-960.png",
+        "screenshots/final-ui/create-960.png"
+      ]
+    },
+    {
+      "screen": "1280x720",
+      "ok": true,
+      "check_layout_passed": 6,
+      "click_path": [
+        "我的房间",
+        "查看",
+        "← 返回",
+        "转让",
+        "← 返回",
+        "← 返回大厅",
+        "创建房间",
+        "← 返回"
+      ],
+      "after_close_restored": true,
+      "screenshots": [
+        "screenshots/final-ui/lobby-1280.png",
+        "screenshots/final-ui/myrooms-1280.png",
+        "screenshots/final-ui/detail-1280.png",
+        "screenshots/final-ui/transfer-1280.png",
+        "screenshots/final-ui/create-1280.png"
+      ]
+    }
+  ],
+  "in_game_room_flows": [
+    {
+      "screen": "960x600",
+      "ok": true,
+      "check_layout_passed": 2,
+      "input_tested": "说点什么…",
+      "clicked": [
+        "发送",
+        "队友状态：开",
+        "队友状态：关"
+      ],
+      "screenshot": "screenshots/final-ui/room-960.png"
+    },
+    {
+      "screen": "1280x720",
+      "ok": true,
+      "check_layout_passed": 2,
+      "input_tested": "说点什么…",
+      "clicked": [
+        "发送",
+        "队友状态：开",
+        "队友状态：关"
+      ],
+      "screenshot": "screenshots/final-ui/room-1280.png"
+    }
+  ],
+  "real_double_unity": {
+    "ok": true,
+    "scenario": "persistent-world",
+    "world_id": "world_3e12d9007c1eebd6",
+    "host": true,
+    "guest": true,
+    "reopen": true,
+    "raw_summary": "1.0-final-ui-persistent-world-20261226T080640Z.json"
+  }
+}

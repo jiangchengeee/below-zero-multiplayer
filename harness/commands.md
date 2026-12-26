@@ -59,6 +59,20 @@ cp src/BelowZeroMultiplayer/bin/Release/BelowZeroMultiplayer.dll \
 
 E2E 产物只用于测试器，不能用测试 DLL 覆盖生产发布 DLL。
 
+## UI 自动点击与截图
+
+`UiClickTestDriver` 只在显式 E2E 构建中存在，使用真实 `GraphicRaycaster` 确认按钮未被遮挡，再触发原生 UGUI 点击。常用环境变量：
+
+```bash
+BZM_E2E_UI_SCRIPT='open;wait_button:创建房间;check_layout;click:我的房间;wait_text:我创建的;check_layout;close'
+BZM_E2E_UI_REPORT=/tmp/bzm-ui-click.json
+BZM_E2E_UI_TIMEOUT=30
+```
+
+- 步骤还包括 `screenshot:/绝对路径.png`、`wait_seconds:N`、`input:占位文字|值`、`wait_input:占位文字`、`wait_main_menu` 和 `click_contains:按钮子串`。
+- 游戏内房间页用 `BZM_UI_PREVIEW=room` 打开，不再执行 `open`；正式 DLL 不读取这些变量。
+- 截图前确认原版开始菜单与开场警告已隐藏，关闭后再确认原版提示恢复。
+
 ## 真实 Unity 回归
 
 身份：

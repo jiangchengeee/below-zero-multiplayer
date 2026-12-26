@@ -1,0 +1,154 @@
+{
+  "ok": true,
+  "recorded_at": "2026-12-26T08:29:29Z",
+  "scope": "1.0.0 最终 UI/房间改版后的全部非 Windows 可执行回归",
+  "client": {
+    "production_build": {
+      "strict_warnings_as_errors": true,
+      "warnings": 0,
+      "errors": 0
+    },
+    "e2e_build": {
+      "strict_warnings_as_errors": true,
+      "warnings": 0,
+      "errors": 0
+    },
+    "release_surface_audit_ok": true,
+    "worldsync_core_tests": {
+      "passed": 38,
+      "failed": 0,
+      "skipped": 0
+    },
+    "ui_click": {
+      "main_menu_pages": ["大厅", "我的房间", "房间详情", "转让房主", "创建房间"],
+      "main_menu_resolutions": ["960x600", "1280x720"],
+      "in_game_room_resolutions": ["960x600", "1280x720"],
+      "real_ugui_clicks": true,
+      "layout_overlap_checks": true,
+      "original_menu_hidden_and_restored": true,
+      "final_screenshot_count": 12,
+      "evidence": "1.0-final-ui-click-20261226T081000Z.json"
+    },
+    "real_double_unity": {
+      "scenario": "persistent-world",
+      "world_id": "world_3e12d9007c1eebd6",
+      "host_ok": true,
+      "guest_ok": true,
+      "reopen_ok": true,
+      "production_plugin_restored": true,
+      "evidence": "1.0-final-ui-persistent-world-20261226T080640Z.json"
+    }
+  },
+  "server_and_protocol": {
+    "go_test_race_all": true,
+    "go_vet": true,
+    "server_python_unit_tests": {
+      "passed": 5,
+      "failed": 0
+    },
+    "test_tool_unit_tests": {
+      "passed": 11,
+      "failed": 0
+    },
+    "protocol_version": {
+      "matching": "WELCOME",
+      "missing_version": "version_required",
+      "malformed_version": "version_required",
+      "newer_client": "version_mismatch"
+    },
+    "protocol_schema": {
+      "ok": true,
+      "cases": 16,
+      "max_frame_payload_bytes": 524288
+    },
+    "room_policy": {
+      "ok": true,
+      "public_visible": true,
+      "private_hidden": true,
+      "exact_uid_search": true,
+      "apply_pending_approve_reject": true,
+      "direct_join_and_full": true,
+      "creator_kick_and_rejoin": true,
+      "persisted_across_restart": true,
+      "evidence": "1.0-room-policy-20261226T080733Z.json"
+    },
+    "lifecycle": {
+      "ok": true,
+      "kick_releases_authority": true,
+      "coordinator_handoff": true,
+      "close_and_graceful_shutdown": true,
+      "evidence": "1.0-lifecycle-cleanup-20261226T080735Z.json"
+    },
+    "restart_reconnect_concurrency": {
+      "world_restart_ok": true,
+      "same_identity_reconnect_ok": true,
+      "four_client_independent_writes_ok": true,
+      "shared_lease_serialized": true,
+      "fifth_client_rejected": "session_full",
+      "stale_epoch_rejected": true
+    },
+    "active_set_p2": {
+      "ok": true,
+      "inactive_machine_withheld": true,
+      "activation_caught_up_to": 333
+    },
+    "fault_proxy": {
+      "ok": true,
+      "duplicate_mutation_revisions": 1,
+      "dropped_delta_recovered_by_resync": true,
+      "final_machine_water": 222,
+      "final_topology_generation": 2,
+      "final_creature_health": 0.7
+    },
+    "kcp_fault_coverage": {
+      "ok": true,
+      "kcp_dropped": 15,
+      "raw_udp_dropped": 14,
+      "duplicated": 24,
+      "delayed": 19,
+      "retransmissions": 10,
+      "reliable_retry_bounded": true
+    },
+    "restart_cycle": {
+      "ok": true,
+      "cycles": 100,
+      "restarts": 10,
+      "revision": 300,
+      "world_root_bytes": 16137,
+      "errors": [],
+      "evidence": "p2-cycle-20261226T080805Z.json"
+    },
+    "spatial_protocol": {
+      "ok": true,
+      "foreign_moves_received": 0,
+      "evidence": "p1-spatial-protocol-20261226T080951Z.json"
+    }
+  },
+  "public_server_smoke": {
+    "host": "8.148.11.139",
+    "port": 7888,
+    "policy_smoke_ok": true,
+    "world_lifecycle_smoke_ok": true,
+    "temporary_worlds_deleted": true,
+    "policy_worlds": [
+      "world_171e7519ac0adb80",
+      "world_57e7e728cc6c89c9"
+    ],
+    "lifecycle_world": "world_caee6bab12adddec"
+  },
+  "load_and_soak": {
+    "twenty_second_load_ok": true,
+    "twenty_minute_fault_soak_ok": true,
+    "final_soak_evidence": "1.0-p2-fault-soak-20m-20261226T082928Z.json"
+  },
+  "not_run_in_this_round": {
+    "reason": "Windows 设备不在身边，且本轮改动只涉及 UI、点击回归和本地测试驱动；已完成的旧双 Unity 游戏能力证据继续保留。",
+    "items": [
+      "REL-02 Windows 服务端实机",
+      "REL-03 Windows Unity 客户端",
+      "REL-04 macOS 与 Windows KCP 互通",
+      "REL-05 Windows 匿名身份/profile",
+      "REL-10 公网 KCP 双客户端/跨平台"
+    ]
+  }
+}

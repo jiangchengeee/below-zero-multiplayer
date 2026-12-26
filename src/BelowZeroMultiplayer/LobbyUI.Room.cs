@@ -255,9 +255,9 @@ namespace BelowZeroMultiplayer
             _chatText.verticalOverflow = VerticalWrapMode.Truncate;
             _chatText.lineSpacing = 1.15f;
             _chatInput = MakeInput(_roomPage.transform, Loc.T("说点什么…", "Say something…"),
-                new Vector2(190f, -180f), new Vector2(280f, 42f));
+                new Vector2(185f, -180f), new Vector2(270f, 42f));
             MakeButton(_roomPage.transform, Loc.T("发送", "Send"),
-                new Vector2(365f, -180f), new Vector2(90f, 42f), SendChat, BtnKind.Primary);
+                new Vector2(370f, -180f), new Vector2(90f, 42f), SendChat, BtnKind.Primary);
         }
 
         private void BuildToast()

@@ -25,6 +25,7 @@ namespace BelowZeroMultiplayer
         private SeaTruckTopologyReplication _seaTruckTopology;
 #if BZM_E2E
         private WorldStateTestDriver _worldStateTestDriver;
+        private UiClickTestDriver _uiClickTestDriver;
         private string _detachedSeaTruckHeadUid = "";
         private string _detachedSeaTruckTailUid = "";
 #endif

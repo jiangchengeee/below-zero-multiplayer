@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "world_id": "world_b07ba3a4fde2de29",
+  "routing": [
+    {
+      "player_id": 1,
+      "own_moves": 1,
+      "foreign_moves": 0
+    },
+    {
+      "player_id": 2,
+      "own_moves": 1,
+      "foreign_moves": 0
+    },
+    {
+      "player_id": 3,
+      "own_moves": 1,
+      "foreign_moves": 0
+    },
+    {
+      "player_id": 4,
+      "own_moves": 1,
+      "foreign_moves": 0
+    }
+  ],
+  "recorded_at": "2026-12-26T08:09:51.185262+00:00"
+}

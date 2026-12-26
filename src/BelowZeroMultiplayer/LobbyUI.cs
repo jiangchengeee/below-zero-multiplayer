@@ -96,6 +96,12 @@ namespace BelowZeroMultiplayer
 
         // ---- 状态 ----
         private bool _isOpen;
+        private uGUI_MainMenu _hiddenMainMenu;
+        private CanvasGroup _hiddenMainMenuCanvas;
+        private float _hiddenMainMenuAlpha;
+        private FlashingLightsDisclaimer _hiddenDisclaimer;
+        private CanvasGroup _hiddenDisclaimerCanvas;
+        private float _hiddenDisclaimerAlpha;
         private readonly List<RoomEntry> _rooms = new List<RoomEntry>();
         private int _createMax = 4;
         private bool _createApply;
@@ -548,6 +554,7 @@ namespace BelowZeroMultiplayer
         {
             _panel.SetActive(open);
             _isOpen = open;
+            SetUnderlyingMenuVisible(!open);
 
             if (open)
             {
@@ -616,6 +623,65 @@ namespace BelowZeroMultiplayer
             }
         }
 
+        /// <summary>
+        /// 原版开始界面与开场警告会叠在 ScreenSpaceOverlay UGUI 之上，并且
+        /// 可能延迟淡入或重新启用。弹窗打开期间持续隐藏，关闭后原样恢复；
+        /// 不修改原版提示内容或计时逻辑。
+        /// </summary>
+        private void SetUnderlyingMenuVisible(bool visible)
+        {
+            if (visible)
+            {
+                if (_hiddenMainMenuCanvas != null)
+                    _hiddenMainMenuCanvas.alpha = _hiddenMainMenuAlpha;
+                if (_hiddenMainMenu != null) _hiddenMainMenu.enabled = true;
+                if (_hiddenDisclaimerCanvas != null)
+                    _hiddenDisclaimerCanvas.alpha = _hiddenDisclaimerAlpha;
+                if (_hiddenDisclaimer != null) _hiddenDisclaimer.enabled = true;
+                _hiddenMainMenu = null;
+                _hiddenMainMenuCanvas = null;
+                _hiddenDisclaimer = null;
+                _hiddenDisclaimerCanvas = null;
+                return;
+            }
+
+            uGUI_MainMenu menu = uGUI_MainMenu.main;
+            if (menu != null && menu != _hiddenMainMenu)
+            {
+                _hiddenMainMenu = menu;
+                _hiddenMainMenuCanvas = menu.GetComponent<CanvasGroup>();
+                if (_hiddenMainMenuCanvas != null)
+                    _hiddenMainMenuAlpha = _hiddenMainMenuCanvas.alpha;
+            }
+            if (_hiddenMainMenuCanvas != null &&
+                _hiddenMainMenuCanvas.alpha != 0f)
+                _hiddenMainMenuCanvas.alpha = 0f;
+            if (_hiddenMainMenu != null && _hiddenMainMenu.enabled)
+                _hiddenMainMenu.enabled = false;
+            if (_hiddenDisclaimer == null)
+            {
+                _hiddenDisclaimer = FindObjectOfType<FlashingLightsDisclaimer>();
+                if (_hiddenDisclaimer != null)
+                {
+                    _hiddenDisclaimerCanvas =
+                        _hiddenDisclaimer.GetComponent<CanvasGroup>();
+                    if (_hiddenDisclaimerCanvas != null)
+                    {
+                        _hiddenDisclaimerAlpha = _hiddenDisclaimerCanvas.alpha;
+                        _hiddenDisclaimerCanvas.alpha = 0f;
+                    }
+                    _hiddenDisclaimer.enabled = false;
+                }
+            }
+            if (_hiddenDisclaimer != null)
+            {
+                if (_hiddenDisclaimerCanvas != null &&
+                    _hiddenDisclaimerCanvas.alpha != 0f)
+                    _hiddenDisclaimerCanvas.alpha = 0f;
+                if (_hiddenDisclaimer.enabled) _hiddenDisclaimer.enabled = false;
+            }
+        }
+
         /// <summary>把"为什么输入没锁住 / 中文打不进来"要看的几个值打到日志里。</summary>
         private void LogDiag(string tag)
         {
@@ -672,6 +738,7 @@ namespace BelowZeroMultiplayer
             {
                 UWE.Utils.lockCursor = false;
             }
+            if (_isOpen) SetUnderlyingMenuVisible(false);
         }
 
         // 界面文字是在 Build 的时候写死的；游戏里从设置切换语言后，这里重建一次面板。

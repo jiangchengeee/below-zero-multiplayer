@@ -28,3 +28,4 @@
 15. **同机多开使用进程隔离槽和独立 identity/profile**；测试清理只碰可确定属于已退出测试进程的 `bzm_p<pid>_*`，不能动正常存档或活进程目录。
 16. **部署先备份后替换**：备份 binary、unit 和 world-root；停止 systemd → 替换 → 启动 → 核对 active、hash、TCP/KCP 监听和日志中的 `-world-root`。
 17. **`INWORLD` 是 live durable 投递边界**。未 `INWORLD` 的成员不接收持续字段增量；进入世界时从服务器当前 materialized 状态补发，客户端进入 gameplay 后按帧限量应用。presence 与 simulation ownership 属于元数据，仍需在加载期同步，不能一起延后。
+18. **原版开始界面不能当作普通背景**：它叠在 ScreenSpaceOverlay UGUI 上，只提高 Canvas `sortingOrder` 无效。插件弹窗打开时必须暂存并隐藏原版主菜单与开场警告，关闭时恢复；同时用真实 `GraphicRaycaster` 点击和截图确认没有原版控件混入。

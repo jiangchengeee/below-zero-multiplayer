@@ -13,22 +13,35 @@
 | SeaTruck topology fuzz | [1.0-seatruck-topology-fuzz-20261225T134500Z.json](1.0-seatruck-topology-fuzz-20261225T134500Z.json) |
 | 持久化 schema 兼容 | [1.0-schema-compat-20261225T134534Z.json](1.0-schema-compat-20261225T134534Z.json) |
 | 写权限生命周期、P2 即时权限与协调者交接 | [1.0-lifecycle-cleanup-20261226T022740Z.json](1.0-lifecycle-cleanup-20261226T022740Z.json) |
-| 房间策略改版后的踢出与权限清理 | [1.0-lifecycle-cleanup-20261226T055252Z.json](1.0-lifecycle-cleanup-20261226T055252Z.json) |
-| 公开/私有、精确 UID、直接/申请加入、批准/拒绝/踢出及重启 | [1.0-room-policy-20261226T055300Z.json](1.0-room-policy-20261226T055300Z.json) |
-| 房间策略改版后的真实双 Unity 持久房间 | [1.0-policy-persistent-world-20261226T060639Z.json](1.0-policy-persistent-world-20261226T060639Z.json) |
+| 房间策略改版后的踢出与权限清理 | [1.0-lifecycle-cleanup-20261226T080735Z.json](1.0-lifecycle-cleanup-20261226T080735Z.json) |
+| 公开/私有、精确 UID、直接/申请加入、批准/拒绝/踢出及重启 | [1.0-room-policy-20261226T080733Z.json](1.0-room-policy-20261226T080733Z.json) |
+| 最终 UI 改版后的真实双 Unity 持久房间 | [1.0-final-ui-persistent-world-20261226T080640Z.json](1.0-final-ui-persistent-world-20261226T080640Z.json) |
 | 旧大厅复用与房间策略 UI/协议复核 | [1.0-room-policy-ui-20261226T060900Z.json](1.0-room-policy-ui-20261226T060900Z.json) |
-| 发布面审计 | [1.0-release-surface-20261226T074232Z.json](1.0-release-surface-20261226T074232Z.json) |
+| 发布面审计 | [1.0-release-surface-20261226T081326Z.json](1.0-release-surface-20261226T081326Z.json) |
 | Windows amd64 服务端交叉构建 | [1.0-windows-server-build-20261225T193121Z.json](1.0-windows-server-build-20261225T193121Z.json) |
 | Linux RC 公网部署、冒烟与回滚 | [1.0-linux-public-rollback-20261226T024228Z.json](1.0-linux-public-rollback-20261226T024228Z.json) |
 | Linux 1.0.0 最终部署与公网重启恢复 | [1.0-linux-public-final-20261226T044916Z.json](1.0-linux-public-final-20261226T044916Z.json) |
 | 房间策略改版 Linux 部署、备份与公网策略冒烟 | [1.0-linux-policy-deploy-20261226T060946Z.json](1.0-linux-policy-deploy-20261226T060946Z.json) |
 | 房间详情参考图还原与最终生产部署 | [1.0-room-detail-polish-deploy-20261226T062827Z.json](1.0-room-detail-polish-deploy-20261226T062827Z.json) |
 | 我的房间：转让、删除、退出与双列表 | [1.0-my-rooms-deploy-20261226T071722Z.json](1.0-my-rooms-deploy-20261226T071722Z.json) |
+| 最终 UI 两档分辨率自动点击与 12 张截图 | [1.0-final-ui-click-20261226T081000Z.json](1.0-final-ui-click-20261226T081000Z.json) |
+| 最终全部非 Windows 可执行回归 | [1.0-final-nonwindows-regression-20261226T082929Z.json](1.0-final-nonwindows-regression-20261226T082929Z.json) |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |
 | 1.0.0 三平台产物与依赖 manifest | [1.0.0-manifest.json](../release/1.0.0-manifest.json) |
 
 生产与 E2E 严格构建均为 0 警告；生产 DLL 禁止测试入口与环境覆盖，E2E 产物独立输出到 `src/BelowZeroMultiplayer/bin/E2E/`。
+
+### 最终 UI 截图
+
+| 页面 | 960×600 | 1280×720 |
+|---|---|---|
+| 大厅 | [打开](screenshots/final-ui/lobby-960.png) | [打开](screenshots/final-ui/lobby-1280.png) |
+| 我的房间 | [打开](screenshots/final-ui/myrooms-960.png) | [打开](screenshots/final-ui/myrooms-1280.png) |
+| 房间详情 | [打开](screenshots/final-ui/detail-960.png) | [打开](screenshots/final-ui/detail-1280.png) |
+| 转让房主 | [打开](screenshots/final-ui/transfer-960.png) | [打开](screenshots/final-ui/transfer-1280.png) |
+| 创建房间 | [打开](screenshots/final-ui/create-960.png) | [打开](screenshots/final-ui/create-1280.png) |
+| 游戏内房间页 | [打开](screenshots/final-ui/room-960.png) | [打开](screenshots/final-ui/room-1280.png) |
 
 ## P1 / P2 功能
 
@@ -38,8 +51,8 @@
 | 多 World 协议机器人 | [p1-bot-passed-20261225T102432Z.json](p1-bot-passed-20261225T102432Z.json) |
 | 历史成员角色/只读/封禁模型（已被房主+成员模型取代） | [p1-members-20261225T184745Z.json](p1-members-20261225T184745Z.json) |
 | 四区域空间恢复 | [p1-spatial-passed-20261225T094638Z.json](p1-spatial-passed-20261225T094638Z.json) |
-| 空间协议验证 | [p1-spatial-protocol-20261225T101034Z.json](p1-spatial-protocol-20261225T101034Z.json) |
-| 100 轮当前 P2 状态重启与磁盘上界 | [p2-cycle-20261225T193046Z.json](p2-cycle-20261225T193046Z.json) |
+| 空间协议验证 | [p1-spatial-protocol-20261226T080951Z.json](p1-spatial-protocol-20261226T080951Z.json) |
+| 100 轮当前 P2 状态重启与磁盘上界 | [p2-cycle-20261226T080805Z.json](p2-cycle-20261226T080805Z.json) |
 | Simulation 协议与重启 | [p2-simulation-protocol-20261225T110213Z.json](p2-simulation-protocol-20261225T110213Z.json) |
 | SeaTruck 拆分、再拼接与重启 | [1.0-seatruck-reattach-20261225T190042Z.json](1.0-seatruck-reattach-20261225T190042Z.json) |
 | 机器字段真实重启 | [p2-machines-protocol-20261225T124628Z.json](p2-machines-protocol-20261225T124628Z.json) |
@@ -56,7 +69,7 @@
 | Journal/checkpoint 故障注入 | [1.0-storage-fault-injection-20261225T192843Z.json](1.0-storage-fault-injection-20261225T192843Z.json) |
 | 机器连续值 dirty batch 上界 | [1.0-machine-dirty-batch-20261225T193328Z.json](1.0-machine-dirty-batch-20261225T193328Z.json) |
 | 16 连接 P2 流量与 RSS/CPU 预算 | [1.0-go-load-traffic-20261225T193627Z.json](1.0-go-load-traffic-20261225T193627Z.json) |
-| 20 分钟 4×4 P2 故障 soak 与最终一致性 | [1.0-p2-fault-soak-20m-20261226T040652Z.json](1.0-p2-fault-soak-20m-20261226T040652Z.json) |
+| 20 分钟 4×4 P2 故障 soak 与最终一致性 | [1.0-p2-fault-soak-20m-20261226T082928Z.json](1.0-p2-fault-soak-20m-20261226T082928Z.json) |
 | 高激活集合真实双 Unity 容量 | [1.0-active-set-capacity-20261225T194044Z.json](1.0-active-set-capacity-20261225T194044Z.json) |
 | 独立实体并发与共享 lease 串行 | [1.0-entity-concurrency-20261226T022706Z.json](1.0-entity-concurrency-20261226T022706Z.json) |
 | 四端同场机器/SeaTruck/Creature 并发 | [1.0-four-player-integration-20261226T044408Z.json](1.0-four-player-integration-20261226T044408Z.json) |
