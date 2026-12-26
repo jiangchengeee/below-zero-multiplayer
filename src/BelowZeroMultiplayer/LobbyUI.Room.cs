@@ -36,6 +36,7 @@ namespace BelowZeroMultiplayer
 
         private bool _infoRefreshing;
         private bool _roomPageDirty;
+        private bool _returningToMenu;
 #if BZM_E2E
         private bool _previewRoom;
 #endif
@@ -280,15 +281,8 @@ namespace BelowZeroMultiplayer
                 }
 
                 case "ROOM_DISSOLVED":
-                    ClearWorldSession();
-                    ResetRoomState();
-                    RefreshRoomPage();
-                    Toast(Loc.T("房间已关闭: ", "Room closed: ") + Loc.Server(msg.Arg(0)));
-                    if (_isOpen)
-                    {
-                        ShowPage(_lobbyPage);
-                        RequestRoomList(null);
-                    }
+                    LeaveWorldAndReturnToMenu(
+                        Loc.T("房间已关闭: ", "Room closed: ") + Loc.Server(msg.Arg(0)));
                     break;
 
                 case "CHAT":
@@ -509,11 +503,8 @@ namespace BelowZeroMultiplayer
             }
             if (role == "kicked" && id == Plugin.CurrentPlayerIdentity)
             {
-                ClearWorldSession();
-                ResetRoomState();
-                _hint.text = Loc.T("你已被房主移出房间", "The host removed you from the room");
-                ShowPage(_lobbyPage);
-                RequestRoomList(null);
+                LeaveWorldAndReturnToMenu(
+                    Loc.T("你已被房主移出房间", "The host removed you from the room"));
                 return;
             }
             if (id == Plugin.CurrentPlayerIdentity && _transferPage != null
@@ -540,9 +531,26 @@ namespace BelowZeroMultiplayer
         {
             if (!InRoom) return;
             if (Sender != null) Sender("ROOM_LEAVE", new string[0]);
+            LeaveWorldAndReturnToMenu(Loc.T("已离开房间", "Left the room"));
+        }
+
+        private void LeaveWorldAndReturnToMenu(string message)
+        {
             ClearWorldSession();
             ResetRoomState();
-            _hint.text = Loc.T("已离开房间", "Left the room");
+            _hint.text = message;
+            if (Player.main != null && !_returningToMenu)
+            {
+                _returningToMenu = true;
+                if (SaveLoader.QuitToMainMenu())
+                {
+                    if (_isOpen) SetOpen(false);
+                    return;
+                }
+                _returningToMenu = false;
+                _hint.text = Loc.T("返回主菜单失败，请手动退出当前存档",
+                    "Could not return to the main menu; exit the save manually");
+            }
             if (_isOpen)
             {
                 ShowPage(_lobbyPage);

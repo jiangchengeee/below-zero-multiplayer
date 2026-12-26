@@ -711,6 +711,8 @@ namespace BelowZeroMultiplayer
 
         private void Update()
         {
+            if (_returningToMenu && Player.main == null && !WaitScreen.IsWaiting)
+                _returningToMenu = false;
 #if BZM_E2E
             if (_pendingUploadSlot != null && Player.main != null && !WaitScreen.IsWaiting)
             {

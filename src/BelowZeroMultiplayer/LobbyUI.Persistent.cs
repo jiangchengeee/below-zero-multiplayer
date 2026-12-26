@@ -396,13 +396,8 @@ namespace BelowZeroMultiplayer
                     break;
 
                 case "WORLD_CLOSED":
-                    ClearWorldSession();
-                    _hint.text = Loc.T("房间已保存并关闭", "Room saved and closed");
-                    if (_isOpen)
-                    {
-                        RequestRoomList(null);
-                        ShowPage(_lobbyPage);
-                    }
+                    LeaveWorldAndReturnToMenu(
+                        Loc.T("房间已保存并关闭", "Room saved and closed"));
                     break;
 
                 case "WORLD_RESTORE_BEGIN":
@@ -908,6 +903,11 @@ namespace BelowZeroMultiplayer
                     return Loc.T("房间人数上限无效", "The room player limit is invalid");
                 case "invalid_identity":
                     return Loc.T("玩家身份格式无效", "The player identity is invalid");
+                case "invalid_entity_kind":
+                case "invalid_entity_cells":
+                case "invalid_entity_cell":
+                case "invalid_entity_loaded":
+                    return Loc.T("附近物体同步失败，已跳过并会自动重试", "An object sync failed and will retry automatically");
                 case "invalid_state":
                     return Loc.T("当前房间状态不允许此操作", "The room state does not allow that action");
                 case "state_unavailable":

@@ -160,5 +160,23 @@ namespace BelowZeroMultiplayer
                 return false;
             }
         }
+
+        /// <summary>Run the game's own "quit to main menu" coroutine.</summary>
+        public static bool QuitToMainMenu()
+        {
+            try
+            {
+                if (Player.main == null) return false;
+                IEnumerator routine = IngameMenu.QuitToMainMenuAsync();
+                if (routine != null) UWE.CoroutineHost.StartCoroutine(routine);
+                Plugin.Log.LogInfo("BZM: 已触发返回主菜单");
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("BZM: 返回主菜单失败: " + e.Message);
+                return false;
+            }
+        }
     }
 }

@@ -21,7 +21,9 @@
       "old_owner_leave": true,
       "new_owner_close_delete": true,
       "temporary_world_deleted": true
-    }
+    },
+    "spatial_basemachine_cells_accepted": true,
+    "leave_room_returns_to_main_menu": true
   },
   "tests": {
     "go_test_race_server": true,
@@ -32,13 +34,13 @@
     "my_rooms_preview_1280x720": true
   },
   "artifacts": {
-    "client_plugin_sha256": "bd6dcccc156bf33ece45266c6e7e3f2bb30b7f4e6d05b272dedadd5ebeaf8ad0",
-    "client_plugin_bytes": 558592,
-    "server_linux_sha256": "74c516287d7ce76666fa81a5ddf8e7574bde6319b2813487258796f51327e4b6"
+    "client_plugin_sha256": "d7fb6c6a69b60b48622b0ad0614808de20027e982a915eb74534742d22371c65",
+    "client_plugin_bytes": 559616,
+    "server_linux_sha256": "1293e8ffeaa3c584d7423b6779902d31849ad93239bd629a6b77d17fe84f898f"
   },
   "deployment": {
     "host": "8.148.11.139",
-    "backup": "/opt/bzm/backups/release-myrooms-20261226T071722Z",
+    "backup": "/opt/bzm/backups/release-entities-20261226T072352Z",
     "backup_checksums": "all OK",
     "service_active": true,
     "installed_hash_matches": true
