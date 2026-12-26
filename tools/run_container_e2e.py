@@ -43,7 +43,12 @@ SERVER_BINARY_NAME = "bzm-server.exe" if IS_WINDOWS else "bzm-server"
 def default_game_dir() -> Path:
     if IS_WINDOWS:
         program_files = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-        return program_files / "Steam" / "steamapps" / "common" / "Subnautica Below Zero"
+        common = program_files / "Steam" / "steamapps" / "common"
+        candidates = (
+            common / "SubnauticaZero",
+            common / "Subnautica Below Zero",
+        )
+        return next((path for path in candidates if path.is_dir()), candidates[0])
     return Path.home() / "Library" / "Application Support" / "Steam" / "steamapps" / "common" / "SubnauticaZero"
 
 
@@ -365,6 +370,32 @@ def launch_game(
         )
     stdout_path = run_dir / f"game-{role}.log"
     stdout_file = stdout_path.open("wb")
+    if IS_WINDOWS:
+        # Steam relaunches the game through its already-running client, which
+        # does not inherit the environment supplied to the first executable.
+        # Restart Steam with this role's environment so the relaunched game
+        # receives BZM_E2E_*.
+        subprocess.run(
+            ["taskkill", "/IM", "steam.exe", "/F", "/T"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        time.sleep(1.0)
+        steam = (
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+            / "Steam" / "steam.exe"
+        )
+        if steam.is_file():
+            subprocess.Popen(
+                [str(steam), "-silent"],
+                cwd=steam.parent,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **popen_kwargs(),
+            )
+            time.sleep(8.0)
     process = subprocess.Popen(
         command,
         cwd=game_dir,
