@@ -451,7 +451,7 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 	case proto.TypeWorldCreate:
 		s.handleWorldCreate(c, msg)
 	case proto.TypeWorldList:
-		s.handleWorldList(c)
+		s.handleWorldList(c, msg)
 	case proto.TypeWorldOpen:
 		s.handleWorldOpen(c, msg)
 	case proto.TypeWorldJoin:
@@ -474,12 +474,12 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldRestoreRequest(c, msg)
 	case proto.TypeWorldMembersReq:
 		s.handleWorldMembers(c, msg)
-	case proto.TypeWorldMemberRole:
-		s.handleWorldMemberRole(c, msg)
 	case proto.TypeWorldMemberKick:
 		s.handleWorldMemberKick(c, msg)
-	case proto.TypeWorldMemberUnblock:
-		s.handleWorldMemberUnblock(c, msg)
+	case proto.TypeWorldMemberApprove:
+		s.handleWorldMemberApprove(c, msg)
+	case proto.TypeWorldMemberReject:
+		s.handleWorldMemberReject(c, msg)
 	case proto.TypeLeaseAcquire:
 		s.handleLeaseAcquire(c, msg)
 	case proto.TypeLeaseRenew:
@@ -781,11 +781,6 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 // handleVehHealth：载具耐久（healthFraction）。同房间转发，带服务器记的 playerId。
 func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 	if c.PlayerID == 0 || c.Room == nil || !validContainerMessage(msg) {
-		return
-	}
-	if actor, ok := persistentIdentity(c); ok && s.isReadOnlyActor(c, actor) {
-		c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
-			"container:"+msg.Arg(1), "read_only"))
 		return
 	}
 	args := append([]string{strconv.Itoa(c.PlayerID)}, msg.Args...)
@@ -1153,17 +1148,39 @@ func (s *Server) handleWorldCreate(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "create", "invalid_max_players")
 		return
 	}
-	record, err := s.worlds.Create(actor, msg.Arg(0), maxPlayers)
+	joinMode := world.JoinOpen
+	if len(msg.Args) >= 3 && msg.Arg(2) != "" {
+		joinMode = world.JoinMode(msg.Arg(2))
+		if joinMode != world.JoinOpen && joinMode != world.JoinApply {
+			s.worldError(c, "create", "invalid_policy")
+			return
+		}
+	}
+	public := false
+	if len(msg.Args) >= 4 {
+		switch msg.Arg(3) {
+		case "", "0":
+			public = false
+		case "1":
+			public = true
+		default:
+			s.worldError(c, "create", "invalid_policy")
+			return
+		}
+	}
+	record, err := s.worlds.CreateWithPolicy(
+		actor, msg.Arg(0), maxPlayers, joinMode, public)
 	if err != nil {
 		s.worldError(c, "create", worldErrorCode(err))
 		return
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldCreated,
 		record.ID, record.Name, string(record.Status),
-		strconv.Itoa(record.MaxPlayers)))
+		strconv.Itoa(record.MaxPlayers), string(record.EffectiveJoinMode()),
+		boolDigit(record.Public)))
 }
 
-func (s *Server) handleWorldList(c *hub.Client) {
+func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 	if s.worlds == nil {
 		s.worldError(c, "list", "world_store_unavailable")
 		return
@@ -1173,7 +1190,11 @@ func (s *Server) handleWorldList(c *hub.Client) {
 		s.worldError(c, "list", "identity_required")
 		return
 	}
-	records, err := s.worlds.ListFor(actor)
+	query := ""
+	if len(msg.Args) > 0 {
+		query = msg.Arg(0)
+	}
+	records, err := s.worlds.ListLobby(actor, query)
 	for _, record := range records {
 		creator := 0
 		if record.Creator == actor {
@@ -1183,13 +1204,20 @@ func (s *Server) handleWorldList(c *hub.Client) {
 		if !record.LastPlayedAt.IsZero() {
 			last = record.LastPlayedAt.Unix()
 		}
+		access := ""
+		if record.IsMember(actor) {
+			access = "member"
+		} else if record.HasApplication(actor) {
+			access = "pending"
+		}
 		c.SendMessage(proto.Build(proto.TypeWorldItem,
 			record.ID, record.Name, string(record.Status),
 			strconv.Itoa(len(record.Members)), strconv.Itoa(record.MaxPlayers),
 			strconv.Itoa(creator), strconv.FormatInt(last, 10),
 			strconv.FormatUint(record.LatestRevision, 10),
 			strconv.FormatUint(record.CheckpointRevision, 10),
-			string(record.RoleOf(actor))))
+			string(record.RoleOf(actor)), string(record.EffectiveJoinMode()),
+			boolDigit(record.Public), access))
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldListEnd))
 	if err != nil {
@@ -1224,20 +1252,20 @@ func (s *Server) openWorldSession(c *hub.Client, worldID string, join bool) {
 		return
 	}
 	if join {
-		if _, err := s.worlds.Join(actor, worldID); err != nil {
+		record, pending, err := s.worlds.RequestJoin(actor, worldID)
+		if err != nil {
 			s.worldError(c, "join", worldErrorCode(err))
+			return
+		}
+		if pending {
+			c.SendMessage(proto.Build(proto.TypeWorldJoinPending, worldID))
+			s.sendWorldIdentity(record.Creator,
+				proto.Build(proto.TypeWorldApplicant, worldID, string(actor)))
 			return
 		}
 	}
 
 	_, hasRuntime := s.worldRuntime.get(worldID)
-	if !hasRuntime {
-		if record, getErr := s.worlds.GetForMember(actor, worldID); getErr == nil &&
-			record.IsReadOnly(actor) {
-			s.worldError(c, "open", "read_only_cannot_coordinate")
-			return
-		}
-	}
 	var record world.Record
 	var err error
 	if hasRuntime {
@@ -1729,8 +1757,6 @@ func worldErrorCode(err error) string {
 		return "already_active"
 	case errors.Is(err, worldmanager.ErrNotCoordinator):
 		return "not_coordinator"
-	case errors.Is(err, world.ErrBlocked):
-		return "blocked"
 	case errors.Is(err, world.ErrForbidden):
 		return "forbidden"
 	case errors.Is(err, world.ErrActiveCoordinator):

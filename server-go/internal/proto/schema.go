@@ -85,8 +85,8 @@ var clientMessageShapes = map[string]clientShape{
 	TypeWorldRemove: exactArgs(2, 0, 1),
 	TypeWorldBatch:  exactArgs(1, 0),
 
-	TypeWorldCreate:        exactArgs(2, 0, 1),
-	TypeWorldList:          exactArgs(0),
+	TypeWorldCreate:        rangeArgs(2, 4, 0, 1),
+	TypeWorldList:          rangeArgs(0, 1),
 	TypeWorldOpen:          exactArgs(1, 0),
 	TypeWorldJoin:          exactArgs(1, 0),
 	TypeWorldClose:         exactArgs(1, 0),
@@ -98,9 +98,9 @@ var clientMessageShapes = map[string]clientShape{
 	TypeWorldDownloadReq:   exactArgs(1, 0),
 	TypeWorldRestoreReq:    exactArgs(1, 0),
 	TypeWorldMembersReq:    exactArgs(1, 0),
-	TypeWorldMemberRole:    exactArgs(3, 0, 1, 2),
 	TypeWorldMemberKick:    exactArgs(2, 0, 1),
-	TypeWorldMemberUnblock: exactArgs(2, 0, 1),
+	TypeWorldMemberApprove: exactArgs(2, 0, 1),
+	TypeWorldMemberReject:  exactArgs(2, 0, 1),
 
 	TypeLeaseAcquire: exactArgs(4, 0, 1, 2, 3),
 	TypeLeaseRenew:   exactArgs(3, 0, 1, 2),

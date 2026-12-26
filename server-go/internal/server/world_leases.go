@@ -37,8 +37,8 @@ func (s *Server) leaseActor(c *hub.Client) (identity.ID, bool) {
 }
 
 // sessionActor returns a stable denial code instead of collapsing every
-// failure into "invalid request". New 1.0 write paths use this so clients can
-// distinguish read-only, blocked/non-member and not-in-session states.
+// failure into "invalid request". New write paths use this so clients can
+// distinguish non-member and not-in-session states.
 func (s *Server) sessionActor(c *hub.Client) (identity.ID, string) {
 	if c == nil || c.PlayerID == 0 || c.Room == nil ||
 		s.worldPersistence == nil || s.worlds == nil ||
@@ -52,18 +52,7 @@ func (s *Server) sessionActor(c *hub.Client) (identity.ID, string) {
 	if _, err := s.worlds.GetForMember(actor, c.Room.ID); err != nil {
 		return "", worldErrorCode(err)
 	}
-	if s.isReadOnlyActor(c, actor) {
-		return actor, "read_only"
-	}
 	return actor, ""
-}
-
-func (s *Server) isReadOnlyActor(c *hub.Client, actor identity.ID) bool {
-	if s.worlds == nil || c == nil || c.Room == nil {
-		return false
-	}
-	record, err := s.worlds.GetForMember(actor, c.Room.ID)
-	return err == nil && record.IsReadOnly(actor)
 }
 
 func (s *Server) handleLeaseAcquire(c *hub.Client, msg proto.Message) {
@@ -71,10 +60,6 @@ func (s *Server) handleLeaseAcquire(c *hub.Client, msg proto.Message) {
 	requestID, entity := msg.Arg(0), msg.Arg(1)
 	if !ok || len(msg.Args) != 4 || !validLeaseRequest(requestID, entity) {
 		s.leaseDeny(c, requestID, entity, "invalid_request")
-		return
-	}
-	if s.isReadOnlyActor(c, actor) {
-		s.leaseDeny(c, requestID, entity, "read_only")
 		return
 	}
 	ttlMillis, err := strconv.ParseInt(msg.Arg(3), 10, 64)
@@ -101,10 +86,6 @@ func (s *Server) handleLeaseRenew(c *hub.Client, msg proto.Message) {
 	requestID, entity := msg.Arg(0), msg.Arg(1)
 	if !ok || len(msg.Args) != 3 || !validLeaseRequest(requestID, entity) {
 		s.leaseDeny(c, requestID, entity, "invalid_request")
-		return
-	}
-	if s.isReadOnlyActor(c, actor) {
-		s.leaseDeny(c, requestID, entity, "read_only")
 		return
 	}
 	ttlMillis, err := strconv.ParseInt(msg.Arg(2), 10, 64)
@@ -144,11 +125,6 @@ func (s *Server) requireLease(c *hub.Client, entity string) (identity.ID, bool) 
 	actor, ok := s.leaseActor(c)
 	if !ok {
 		s.worldError(c, "sync", "not_in_session")
-		return "", false
-	}
-	if s.isReadOnlyActor(c, actor) {
-		c.SendMessage(proto.Build(proto.TypeLeaseDenied,
-			"mutation", entity, "read_only"))
 		return "", false
 	}
 	err := s.worldLeases.Authorize(

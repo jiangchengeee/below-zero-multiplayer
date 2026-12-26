@@ -461,7 +461,9 @@ namespace BelowZeroMultiplayer
             string page = Environment.GetEnvironmentVariable("BZM_UI_PREVIEW");
             if (string.IsNullOrEmpty(page)) return;
             _uiPreviewShown = true;
-            _ui.OpenWorldPageForPreview(page == "create");
+            if (page == "room") _ui.OpenRoomPageForPreview();
+            else if (page == "detail") _ui.OpenDetailPageForPreview();
+            else _ui.OpenWorldPageForPreview(page == "create");
         }
 #endif
 

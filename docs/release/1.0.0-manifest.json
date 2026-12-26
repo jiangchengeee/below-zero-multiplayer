@@ -3,27 +3,27 @@
   "release": "1.0.0",
   "protocol_version": 1,
   "license": "GPL-3.0-only",
-  "generated_at": "2026-12-26T05:35:20+00:00",
+  "generated_at": "2026-12-26T06:10:46+00:00",
   "artifacts": {
     "client_plugin": {
       "file": "BelowZeroMultiplayer.dll",
-      "bytes": 564224,
-      "sha256": "3e25a61e4d50ef08bb3faada362493a9a58ac335d225d20668d552c49ef2b9da"
+      "bytes": 546304,
+      "sha256": "eed1abb674049c2d16ba4cc288c36e5b59784b01988f8e7802ef182898e78db2"
     },
     "server_macos_amd64": {
       "file": "bzm-server-darwin-amd64",
-      "bytes": 6921472,
-      "sha256": "d124242e63254b096b7b4e6c0cf7134e8ebe810229d8084f7a5d7476e95fbcd9"
+      "bytes": 6925600,
+      "sha256": "501ddf3045e3bc16c04a39eb66fc53558fab58525ca05881a3adf897ed1aa7ed"
     },
     "server_linux_amd64": {
       "file": "bzm-server-linux-amd64",
-      "bytes": 6865056,
-      "sha256": "68c501d43212d1ec006797cf8baa8bc4670ef6089dc9082e4193328d029cb703"
+      "bytes": 6873248,
+      "sha256": "cb6a33d58b3220abe7b528a570e301ed4fd482164a1585da6de82733cc3f6b52"
     },
     "server_windows_amd64": {
       "file": "bzm-server-windows-amd64.exe",
-      "bytes": 7041024,
-      "sha256": "9ddb2fb3bfabe182f145b7a10ceb9f59a3c8fad75096dd5e5faad66e9341e5b5"
+      "bytes": 7047680,
+      "sha256": "9360a8004d21bd7165001d5e95c28c77a1a4842492ec13b3cbe90935e24ab92a"
     }
   },
   "distribution_files": {
@@ -36,30 +36,30 @@
       "sha256": "40a57e1b6e1a66df598ba5bf0f06ac988ffb76d4725a8eb428a394b4fe00747f"
     },
     "README.md": {
-      "bytes": 4507,
-      "sha256": "b9778312cca70063761c425b579080cd7f2b3c24071fa2975b82e903f004c498"
+      "bytes": 4710,
+      "sha256": "3a3014204d49b4319ed7050086da14dd2caa3793a30895ec1862c5e25a593651"
     },
     "deploy/systemd/bzm-server.service": {
       "bytes": 314,
       "sha256": "36a0960119ee4e518a0cd93b5b8d413af24ec659ac279bac17db0396871cecac"
     },
     "docs/玩法与身份手册.md": {
-      "bytes": 4360,
-      "sha256": "a4a717ee24d6301cb6b5ec2636ec2ed4e673d66fe3b7b6e48e16fea061f13dda"
+      "bytes": 4905,
+      "sha256": "a50e1eed0936db633d6d3008ee34107e2357ba2a5fb10e59843fc7c33d3f528b"
     },
     "docs/1.0兼容矩阵.md": {
-      "bytes": 3434,
-      "sha256": "feead22449ab709302b59aa2a7464db996b7f9c4ea838c4e2d2b9cbe209d7b9b"
+      "bytes": 3439,
+      "sha256": "ee9a65fd2a156670b3a6b34151b57b4ecc202d371f5f535e680df859b1b49e3d"
     },
     "docs/1.0.0-release-notes.md": {
-      "bytes": 2730,
-      "sha256": "136a31ce5150558372d0997826886ac412ef8c95872d711631af681e0d11458f"
+      "bytes": 2790,
+      "sha256": "e8c67c2f8a795988c851c8dbb7db4be3b11ea8892cdabc32534d7301674ed312"
     }
   },
   "source_tree": {
-    "digest_sha256": "7a99eebf57c05d27386e876f0d0a583ee5671dad7c95541a4a59d0fdd73c5014",
-    "file_count": 268,
-    "uncompressed_bytes": 3098589,
+    "digest_sha256": "a8a7ba1a6c36aad955021a61436c66d0e5b1329348cb2423da7a494af458c76c",
+    "file_count": 277,
+    "uncompressed_bytes": 3518599,
     "excluded": [
       "build caches and binaries",
       "outputs/",

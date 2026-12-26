@@ -55,7 +55,7 @@ func TestMemberDisconnectRevokesOnlyCurrentWorldAndConnection(t *testing.T) {
 	f.acquireLease(t, f.host, "topology-after-leave", "seatrucktopology:world")
 }
 
-func TestKickRevokesIdentityOwnersBeforeBlockedBroadcast(t *testing.T) {
+func TestKickRevokesIdentityOwnersBeforeRemovalBroadcast(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)
 	f.openAndRead(t, f.member, true)
@@ -83,15 +83,31 @@ func TestKickRevokesIdentityOwnersBeforeBlockedBroadcast(t *testing.T) {
 		Args: []string{f.record.ID, string(f.guest)},
 	})
 
-	for index := 0; index < 2; index++ {
+	releasedSimulations := 0
+	sawRoomLeft := false
+	for releasedSimulations < 2 {
 		released := assertSessionMessage(t, f.host, "")
-		if released.Type != proto.TypeSimChanged || released.Arg(1) != "0" {
-			t.Fatalf("release %d before kick update = %#v", index, released)
+		switch released.Type {
+		case proto.TypeSimChanged:
+			if released.Arg(1) != "0" {
+				t.Fatalf("release %d after kick = %#v", releasedSimulations, released)
+			}
+			releasedSimulations++
+		case proto.TypeRoomLeft:
+			sawRoomLeft = true
+		default:
+			t.Fatalf("unexpected message before all kick releases = %#v", released)
 		}
 	}
-	blocked := assertSessionMessage(t, f.host, "")
-	if blocked.Type != proto.TypeWorldMemberUpdated || blocked.Arg(2) != "blocked" {
-		t.Fatalf("kick update after cleanup = %#v", blocked)
+	if !sawRoomLeft {
+		left := assertSessionMessage(t, f.host, "")
+		if left.Type != proto.TypeRoomLeft {
+			t.Fatalf("kick room leave after cleanup = %#v", left)
+		}
+	}
+	kicked := assertSessionMessage(t, f.host, "")
+	if kicked.Type != proto.TypeWorldMemberUpdated || kicked.Arg(2) != "kicked" {
+		t.Fatalf("kick update after cleanup = %#v", kicked)
 	}
 	if _, owned := f.server.worldSimulations.Get(secondSim); owned {
 		t.Fatal("stale connection simulation survived identity kick")
@@ -103,37 +119,6 @@ func TestKickRevokesIdentityOwnersBeforeBlockedBroadcast(t *testing.T) {
 	if f.member.Room != nil {
 		t.Fatal("kicked client remained attached")
 	}
-}
-
-func TestReadOnlyDowngradeRevokesSimulationBeforeRoleUpdate(t *testing.T) {
-	f := newWorldSessionFixture(t)
-	f.openAndRead(t, f.host, false)
-	f.openAndRead(t, f.member, true)
-	acquireSimulation(t, f, f.member, "sim-readonly",
-		"creature:fish-readonly")
-	f.acquireLease(t, f.member, "topology-readonly", "seatrucktopology:world")
-	drainSessionMessages(f.host)
-	drainSessionMessages(f.member)
-
-	f.server.handleWorldMemberRole(f.host, proto.Message{
-		Args: []string{f.record.ID, string(f.guest), "readonly"},
-	})
-
-	released := assertSessionMessage(t, f.host, "")
-	if released.Type != proto.TypeSimChanged || released.Arg(1) != "0" {
-		t.Fatalf("simulation was not revoked first: %#v", released)
-	}
-	updated := assertSessionMessage(t, f.host, "")
-	if updated.Type != proto.TypeWorldMemberUpdated ||
-		updated.Arg(2) != "readonly" {
-		t.Fatalf("role update order = %#v", updated)
-	}
-	assertWorldLeaseGone(t, f, f.record.ID, "seatrucktopology:world",
-		f.guest, f.member.PlayerID)
-	f.acquireLease(t, f.host, "topology-after-readonly",
-		"seatrucktopology:world")
-	acquireSimulation(t, f, f.host, "sim-after-readonly",
-		"creature:fish-readonly")
 }
 
 func TestCoordinatorHandoffKeepsSurvivorAndRevokesDepartingAuthority(t *testing.T) {

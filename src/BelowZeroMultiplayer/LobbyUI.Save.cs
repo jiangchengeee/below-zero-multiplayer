@@ -15,6 +15,9 @@ namespace BelowZeroMultiplayer
     /// </summary>
     public partial class LobbyUI
     {
+        // Legacy temporary-room transfer is kept only for BZM_E2E regression
+        // scenarios. Production rooms use LobbyUI.Persistent.cs.
+#if BZM_E2E
         // ---- 上传（房主） ----
         private bool _uploading;
         private byte[] _uploadBlob;
@@ -31,6 +34,7 @@ namespace BelowZeroMultiplayer
         private readonly List<string> _downPaths = new List<string>();
         private readonly List<int> _downSizes = new List<int>();
         private string _downloadedRoom;
+#endif
 
         // ---- 存档选择 ----
         private string _saveSlot;
@@ -42,7 +46,6 @@ namespace BelowZeroMultiplayer
         private readonly List<Texture2D> _savePickTextures = new List<Texture2D>();
         private bool _saveSlotChosen;
         private Text _saveDescText;
-        private bool _savePickForWorld;
 
         /// <summary>刷新"当前选了啥"（门口那一小行文字）。</summary>
         private void RefreshSaveSlots()
@@ -95,7 +98,7 @@ namespace BelowZeroMultiplayer
             rt.offsetMax = Vector2.zero;
 
             MakeButton(_savePickPage.transform, Loc.T("← 返回", "← Back"), new Vector2(-400f, 210f), new Vector2(130f, 44f),
-                () => ShowPage(_savePickForWorld ? _worldCreatePage : _createPage));
+                () => ShowPage(_createPage));
 
             // ---- 滚动区域 ----
             GameObject scrollGo = new GameObject("Scroll");
@@ -218,15 +221,7 @@ namespace BelowZeroMultiplayer
             {
                 _saveSlot = s;
                 _saveSlotChosen = true;
-                if (_savePickForWorld)
-                {
-                    RefreshWorldCreateSummary();
-                    ShowPage(_worldCreatePage);
-                }
-                else
-                {
-                    ShowPage(_createPage);     // 选完回创建页
-                }
+                ShowPage(_createPage);     // 选完回创建页
             });
 
             LayoutElement le = row.AddComponent<LayoutElement>();
@@ -327,6 +322,7 @@ namespace BelowZeroMultiplayer
 
         // ================= 上传 =================
 
+#if BZM_E2E
         private void StartUpload(string slot)
         {
             if (string.IsNullOrEmpty(slot))
@@ -709,5 +705,6 @@ namespace BelowZeroMultiplayer
             }
             WatchHostSlot();
         }
+#endif
     }
 }

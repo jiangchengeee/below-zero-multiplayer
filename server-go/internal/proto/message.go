@@ -89,13 +89,16 @@ const (
 	TypeWorldBatch  = "WORLD_BATCH" // C→S: <base64 lines>，一批 world.set/remove 原子提交
 
 	// 持久联机世界管理
-	TypeWorldCreate             = "WORLD_CREATE"
+	TypeWorldCreate             = "WORLD_CREATE" // C→S: <name> <max> [open|apply] [public 0|1]
 	TypeWorldCreated            = "WORLD_CREATED"
-	TypeWorldList               = "WORLD_LIST"
-	TypeWorldItem               = "WORLD_ITEM"
+	TypeWorldList               = "WORLD_LIST" // C→S: [worldId exact search]
+	TypeWorldItem               = "WORLD_ITEM" // S→C: includes policy and actor access state
 	TypeWorldListEnd            = "WORLD_LIST_END"
 	TypeWorldOpen               = "WORLD_OPEN"
 	TypeWorldJoin               = "WORLD_JOIN" // C→S: <worldId>；加入成员并进入同一 Session
+	TypeWorldJoinPending        = "WORLD_JOIN_PENDING"
+	TypeWorldJoinAccepted       = "WORLD_JOIN_ACCEPTED"
+	TypeWorldJoinRejected       = "WORLD_JOIN_REJECTED"
 	TypeWorldOpened             = "WORLD_OPENED"
 	TypeWorldCoordinator        = "WORLD_COORDINATOR" // S→C: <worldId> <newPid> <identity> <epoch> <name>
 	TypeWorldClose              = "WORLD_CLOSE"
@@ -129,9 +132,11 @@ const (
 	TypeWorldMembersReq         = "WORLD_MEMBERS_REQ"          // C→S: <worldId>
 	TypeWorldMember             = "WORLD_MEMBER"               // S→C: <worldId> <identity> <role> <online 0|1>
 	TypeWorldMembersEnd         = "WORLD_MEMBERS_END"          // S→C: <worldId>
-	TypeWorldMemberRole         = "WORLD_MEMBER_ROLE"          // C→S: <worldId> <identity> <admin|member|readonly>
 	TypeWorldMemberKick         = "WORLD_MEMBER_KICK"          // C→S: <worldId> <identity>
-	TypeWorldMemberUnblock      = "WORLD_MEMBER_UNBLOCK"       // C→S: <worldId> <identity>
+	TypeWorldMemberApprove      = "WORLD_MEMBER_APPROVE"       // C→S: <worldId> <identity>
+	TypeWorldMemberReject       = "WORLD_MEMBER_REJECT"        // C→S: <worldId> <identity>
+	TypeWorldApplicant          = "WORLD_APPLICANT"            // S→C: <worldId> <identity>
+	TypeWorldApplicantDecided   = "WORLD_APPLICANT_DECIDED"    // S→C: <worldId> <identity> <accepted|rejected>
 	TypeWorldMemberUpdated      = "WORLD_MEMBER_UPDATED"       // S→C: <worldId> <identity> <role>
 
 	// 短生命周期实体编辑权。只在当前 World Session 内有效，不写入 journal。

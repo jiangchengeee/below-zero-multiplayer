@@ -10,14 +10,14 @@
 ## 权限与冲突
 
 5. **资源 lease 与 simulation ownership 是两道独立授权**。两者都绑定 `identity + playerID + World scope`；旧连接不能操作重连后的新 owner。复制来的制造进度在 owner 明确变化前不得在跟随端完成或拾取。
-6. **退出清理顺序固定**：先撤销 simulation，再撤销资源/SeaTruck topology lease。普通离开只清当前连接；踢出/只读按 World + identity 清全部连接。
+6. **退出清理顺序固定**：先撤销 simulation，再撤销资源/SeaTruck topology lease。普通离开只清当前连接；踢出按 World + identity 清全部连接，随后移除持久成员身份。
 7. **高频道写入必须归并**：连续 health/power/charge/pose 进入约 2 秒 dirty batch；身份变化、死亡、拆除、拾取和状态切换立即提交。
 8. **未知状态不能造默认值**。只持久化真实样本确认可读写的字段；没有样本就不发送或保持原值。
 
 ## 协议与磁盘
 
 9. **C→S 消息先过统一 schema**：参数数量必须用客户端真实发布线形做正向测试，不能只靠自动填充；TCP/KCP 帧 512 KiB、单参数 384 KiB、裸 UDP 1200 B。
-10. **错误是数据契约**：服务端只发稳定 code 与纯数据 detail，客户端本地化；不要把管理权限、只读、未入会话和资源冲突折叠成同一个错误。
+10. **错误是数据契约**：服务端只发稳定 code 与纯数据 detail，客户端本地化；不要把房主权限、未入会话、人数已满和资源冲突折叠成同一个错误。
 11. **磁盘格式 fail closed**：新写 manifest、journal、checkpoint、durable entity、player_state 都带显式 schema version；未来版本、未知字段、尾随数据和错误 fingerprint 拒绝读取。
 12. **公开数据结构保持唯一权威**：creature/vehicle 行为只由 simulation owner 写；玩家私人状态只按 identity 恢复；服务器 World 不导出成本地单机世界。
 

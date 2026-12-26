@@ -1,0 +1,44 @@
+{
+  "recorded_at": "2026-12-26T06:10:20Z",
+  "task": "REL-07",
+  "ok": true,
+  "host": "8.148.11.139",
+  "installed_path": "/opt/bzm/bzm-server",
+  "version": "1.0.0",
+  "binary": {
+    "sha256": "cb6a33d58b3220abe7b528a570e301ed4fd482164a1585da6de82733cc3f6b52",
+    "bytes": 6873248
+  },
+  "backup": {
+    "path": "/opt/bzm/backups/release-policy-20261226T060946Z",
+    "binary_unit_worlds_checksums": "all OK",
+    "prior_binary_sha256": "68c501d43212d1ec006797cf8baa8bc4670ef6089dc9082e4193328d029cb703",
+    "rollback": "restore the three verified backup files and start bzm-server"
+  },
+  "service": {
+    "active": true,
+    "world_root": "/srv/bzm/worlds",
+    "tcp_7888": true,
+    "udp_kcp_7888": true,
+    "graceful_stop_log": true,
+    "startup_version_log": "1.0.0"
+  },
+  "public_tcp_lifecycle": {
+    "command": "python3 server/public_world_smoke.py",
+    "ok": true,
+    "created_imported_joined_mutated_closed": true,
+    "restored_after_service_restart": true,
+    "temporary_world_deleted": true
+  },
+  "public_room_policy": {
+    "command": "python3 server/public_policy_smoke.py",
+    "ok": true,
+    "public_visible_in_empty_lobby": true,
+    "private_hidden_in_empty_lobby": true,
+    "private_exact_uid_search": true,
+    "apply_pending_approve_reject": true,
+    "approved_join": true,
+    "creator_kick_and_reapply": true,
+    "temporary_worlds_deleted": true
+  }
+}

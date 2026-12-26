@@ -24,6 +24,12 @@
 | player_state wrapper | `1` | `schema_version` | `DisallowUnknownFields`，拒绝 | 仅旧 wrapper 解释为 v1 | 拒绝 |
 | player_state payload | 文本首行 `1` | `1\n` | 未知 record kind 拒绝 | 空/缺失拒绝 | 非 `1` 拒绝 |
 
+## World manifest 可选策略字段
+
+manifest 仍为 schema v1。`join_mode`（`open/apply`）与 `public` 缺失时规范化为 `open/false`；`applications` 缺失时为空列表。三者不改变旧记录的基本类型和成员关系，已通过旧/新 manifest 重启测试，因此作为 v1 内可选字段读取。
+
+旧版本写出的 `admins/readonly/blocked` 仍被严格解码和校验，以免历史 world-root 无法打开；但新策略只输出 `creator/member`，这些旧字段不再授予或拒绝权限，踢出现在只移除成员、不写 `blocked`。下一次成员变更后旧字段不会重新增长。
+
 ## durable entity
 
 新记录写为：

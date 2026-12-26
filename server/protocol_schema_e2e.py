@@ -109,6 +109,39 @@ def main() -> int:
         if response != ["ERROR", "room_not_joined"]:
             raise RuntimeError(f"chat error response: {response}")
 
+        connection.send("WORLD_LIST", "")
+        response = read_until(connection, {"WORLD_LIST_END", "ERROR"})
+        cases.append({"name": "world-list-empty-search", "response": response})
+        if response != ["WORLD_LIST_END"]:
+            raise RuntimeError(f"world list response: {response}")
+
+        connection.send("WORLD_LIST", "one", "two")
+        response = read_until(connection, {"ERROR"})
+        cases.append({"name": "world-list-too-many-args", "response": response})
+        if response != ["ERROR", "protocol_invalid"]:
+            raise RuntimeError(f"world list extra args response: {response}")
+
+        connection.send(
+            "WORLD_MEMBER_ROLE", "world_12345678", IDENTITY, "readonly")
+        response = read_until(connection, {"ERROR"})
+        cases.append({"name": "removed-member-role-command", "response": response})
+        if response != ["ERROR", "protocol_invalid"]:
+            raise RuntimeError(f"removed role command response: {response}")
+
+        connection.send(
+            "WORLD_CREATE", "Schema World", "4", "invalid", "1")
+        response = read_until(connection, {"WORLD_CREATED", "WORLD_ERROR"})
+        cases.append({"name": "world-invalid-policy", "response": response})
+        if response != ["WORLD_ERROR", "create", "invalid_policy"]:
+            raise RuntimeError(f"world invalid policy response: {response}")
+
+        connection.send(
+            "WORLD_CREATE", "Schema World", "4", "open", "1", "extra")
+        response = read_until(connection, {"ERROR"})
+        cases.append({"name": "world-create-too-many-args", "response": response})
+        if response != ["ERROR", "protocol_invalid"]:
+            raise RuntimeError(f"world create extra args response: {response}")
+
         connection.send(
             "ROOM_CREATE", "Schema room", "4", "open", "1", "", "")
         created = read_until(connection, {"ROOM_CREATED", "ERROR"})

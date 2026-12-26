@@ -115,15 +115,15 @@ def join_world(member: WorldClient, world_id: str) -> None:
         raise RuntimeError(f"{member.name}: join failed {joined[1:]}")
 
 
-def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
+def kick_and_rejoin_scenario(port: int) -> dict[str, Any]:
     creator = connect(port, "creator", "creator")
     member = connect(port, "member", "member")
     try:
         world_id = create_world(creator, port)
         join_world(member, world_id)
-        sim_entity = "creature:fish-lifecycle-readonly"
+        sim_entity = "creature:fish-lifecycle-kick"
         topology = "seatrucktopology:world"
-        machine = "basemachine:basemachine:filtration:lifecycle-role"
+        machine = "basemachine:basemachine:filtration:lifecycle-kick"
 
         member.acquire_simulation(sim_entity)
         member.acquire_simulation(machine, kind="exclusive")
@@ -134,49 +134,6 @@ def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
         )
         member.acquire_lease(topology)
         member.acquire_lease(machine)
-        creator.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["member"], "readonly")
-        released = creator.wait_for(
-            {"SIM_CHANGED"},
-            predicate=lambda item: item[1] == sim_entity and item[2] == "0",
-        )
-        creator.wait_for(
-            {"SIM_CHANGED"},
-            predicate=lambda item: item[1] == machine and item[2] == "0",
-        )
-        wait_member_update(creator, world_id, IDENTITIES["member"], "readonly")
-        wait_member_update(member, world_id, IDENTITIES["member"], "readonly")
-        if released[1] != sim_entity:
-            raise RuntimeError(f"readonly simulation release = {released}")
-
-        creator.acquire_simulation(sim_entity)
-        creator.acquire_lease(topology)
-        creator.acquire_simulation(machine, kind="exclusive")
-        creator.acquire_lease(machine)
-        denied_owner = member.acquire_simulation(
-            machine, expect_granted=False)
-        denied_lease = member.acquire_lease(machine, expect_granted=False)
-        if denied_owner[3] != "read_only" or denied_lease[3] != "read_only":
-            raise RuntimeError(
-                f"readonly P2 denial mismatch: {denied_owner} {denied_lease}")
-        creator.release_simulation(sim_entity)
-        creator.release_lease(topology)
-        creator.release_simulation(machine)
-        creator.release_lease(machine)
-        room_info_ping(creator)
-
-        creator.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["member"], "member")
-        wait_member_update(creator, world_id, IDENTITIES["member"], "member")
-        wait_member_update(member, world_id, IDENTITIES["member"], "member")
-        member.acquire_simulation(sim_entity)
-        member.acquire_lease(topology)
-        member.acquire_simulation(machine, kind="exclusive")
-        member.acquire_lease(machine)
-        creator.wait_for(
-            {"SIM_CHANGED"},
-            predicate=lambda item: item[1] == sim_entity
-            and item[2] == str(member.player_id) and item[4] == "transient",
-        )
-
         creator.send("WORLD_MEMBER_KICK", world_id, IDENTITIES["member"])
         creator.wait_for(
             {"SIM_CHANGED"},
@@ -186,7 +143,15 @@ def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
             {"SIM_CHANGED"},
             predicate=lambda item: item[1] == machine and item[2] == "0",
         )
-        wait_member_update(creator, world_id, IDENTITIES["member"], "blocked")
+        wait_member_update(creator, world_id, IDENTITIES["member"], "kicked")
+        wait_member_update(member, world_id, IDENTITIES["member"], "kicked")
+        denied_owner = member.acquire_simulation(machine, expect_granted=False)
+        denied_lease = member.acquire_lease(machine, expect_granted=False)
+        if denied_owner[3] != "not_in_session" or denied_lease[3] != "invalid_request":
+            raise RuntimeError(
+                f"kicked authority denial mismatch: {denied_owner} {denied_lease}")
+
+        # A normal member now reacquires the freed authorities.
         creator.acquire_simulation(sim_entity)
         creator.acquire_lease(topology)
         creator.acquire_simulation(machine, kind="exclusive")
@@ -196,23 +161,22 @@ def readonly_and_kick_scenario(port: int) -> dict[str, Any]:
         creator.release_simulation(machine)
         creator.release_lease(machine)
         room_info_ping(creator)
+
+        member.send("WORLD_JOIN", world_id)
+        rejoined = member.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if rejoined[0] != "WORLD_OPENED":
+            raise RuntimeError(f"kicked member could not rejoin: {rejoined}")
         creator.send("WORLD_CLOSE", world_id)
         creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
         return {
             "world_id": world_id,
-            "readonly": {
-                "simulation_released": True,
-                "topology_released": True,
-                "machine_owner_released": True,
-                "readonly_owner_denied": True,
-                "readonly_lease_denied": True,
-                "later_acquirer_succeeded": True,
-            },
             "kick": {
                 "simulation_released": True,
                 "topology_released": True,
                 "machine_owner_released": True,
+                "authority_denied_after_kick": True,
                 "later_acquirer_succeeded": True,
+                "clean_rejoin": True,
             },
         }
     finally:
@@ -417,12 +381,12 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
     root.mkdir()
     server = start_server(binary, root, port, work_dir / "server-1.log")
     try:
-        readonly_kick = readonly_and_kick_scenario(port)
+        kick_rejoin = kick_and_rejoin_scenario(port)
         lifecycle = handoff_close_and_shutdown_scenario(port, binary, server)
         return {
             "ok": True,
             "elapsed_seconds": round(time.monotonic() - started, 3),
-            "readonly_and_kick": readonly_kick,
+            "kick_and_rejoin": kick_rejoin,
             "handoff_close_shutdown": lifecycle,
         }
     finally:

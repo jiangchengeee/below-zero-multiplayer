@@ -87,10 +87,11 @@ func TestBaseFilesRejectTraversalAndDuplicates(t *testing.T) {
 	}
 }
 
-func TestMemberRolesKickAndUnblock(t *testing.T) {
+func TestMemberKickAllowsRejoinAndIgnoresLegacyAccess(t *testing.T) {
 	creator, _ := identity.SteamID64("76561199684220342")
 	admin, _ := identity.SteamID64("76561199684220343")
 	reader, _ := identity.SteamID64("76561199684220344")
+	blocked, _ := identity.SteamID64("76561199684220345")
 	now := time.Now().UTC()
 	r, _ := New("world_12345678", "Co-op save", creator, 4, now)
 	if err := r.AddMember(admin); err != nil {
@@ -99,34 +100,28 @@ func TestMemberRolesKickAndUnblock(t *testing.T) {
 	if err := r.AddMember(reader); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.SetRole(admin, RoleAdmin, now); err != nil {
+	r.Admins = []identity.ID{admin}
+	r.ReadOnly = []identity.ID{reader}
+	r.Blocked = []identity.ID{blocked}
+	if err := r.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.SetRole(reader, RoleReadOnly, now); err != nil {
-		t.Fatal(err)
-	}
-	if r.RoleOf(creator) != RoleCreator || r.RoleOf(admin) != RoleAdmin ||
-		r.RoleOf(reader) != RoleReadOnly || !r.IsReadOnly(reader) {
+	if r.RoleOf(creator) != RoleCreator || r.RoleOf(admin) != RoleMember ||
+		r.RoleOf(reader) != RoleMember || r.RoleOf(blocked) != "" {
 		t.Fatalf("roles = creator:%s admin:%s reader:%s",
 			r.RoleOf(creator), r.RoleOf(admin), r.RoleOf(reader))
 	}
 	if err := r.KickMember(reader, now); err != nil {
 		t.Fatal(err)
 	}
-	if r.IsMember(reader) || r.RoleOf(reader) != RoleBlocked {
+	if r.IsMember(reader) || r.RoleOf(reader) != "" || len(r.Blocked) != 1 {
 		t.Fatalf("kicked role = %s member=%v", r.RoleOf(reader), r.IsMember(reader))
-	}
-	if err := r.AddMember(reader); !errors.Is(err, ErrBlocked) {
-		t.Fatalf("blocked rejoin error = %v", err)
-	}
-	if err := r.Unblock(reader, now); err != nil {
-		t.Fatal(err)
-	}
-	if r.RoleOf(reader) != "" {
-		t.Fatalf("unblocked role = %q", r.RoleOf(reader))
 	}
 	if err := r.AddMember(reader); err != nil {
 		t.Fatal(err)
+	}
+	if err := r.AddMember(blocked); err != nil {
+		t.Fatalf("legacy block denied membership: %v", err)
 	}
 	if err := r.KickMember(creator, now); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("kick creator error = %v", err)

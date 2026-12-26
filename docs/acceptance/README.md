@@ -13,10 +13,15 @@
 | SeaTruck topology fuzz | [1.0-seatruck-topology-fuzz-20261225T134500Z.json](1.0-seatruck-topology-fuzz-20261225T134500Z.json) |
 | 持久化 schema 兼容 | [1.0-schema-compat-20261225T134534Z.json](1.0-schema-compat-20261225T134534Z.json) |
 | 写权限生命周期、P2 即时权限与协调者交接 | [1.0-lifecycle-cleanup-20261226T022740Z.json](1.0-lifecycle-cleanup-20261226T022740Z.json) |
-| 发布面审计 | [1.0-release-surface-20261225T193516Z.json](1.0-release-surface-20261225T193516Z.json) |
+| 房间策略改版后的踢出与权限清理 | [1.0-lifecycle-cleanup-20261226T055252Z.json](1.0-lifecycle-cleanup-20261226T055252Z.json) |
+| 公开/私有、精确 UID、直接/申请加入、批准/拒绝/踢出及重启 | [1.0-room-policy-20261226T055300Z.json](1.0-room-policy-20261226T055300Z.json) |
+| 房间策略改版后的真实双 Unity 持久房间 | [1.0-policy-persistent-world-20261226T060639Z.json](1.0-policy-persistent-world-20261226T060639Z.json) |
+| 旧大厅复用与房间策略 UI/协议复核 | [1.0-room-policy-ui-20261226T060900Z.json](1.0-room-policy-ui-20261226T060900Z.json) |
+| 发布面审计 | [1.0-release-surface-20261226T060853Z.json](1.0-release-surface-20261226T060853Z.json) |
 | Windows amd64 服务端交叉构建 | [1.0-windows-server-build-20261225T193121Z.json](1.0-windows-server-build-20261225T193121Z.json) |
 | Linux RC 公网部署、冒烟与回滚 | [1.0-linux-public-rollback-20261226T024228Z.json](1.0-linux-public-rollback-20261226T024228Z.json) |
 | Linux 1.0.0 最终部署与公网重启恢复 | [1.0-linux-public-final-20261226T044916Z.json](1.0-linux-public-final-20261226T044916Z.json) |
+| 房间策略改版 Linux 部署、备份与公网策略冒烟 | [1.0-linux-policy-deploy-20261226T060946Z.json](1.0-linux-policy-deploy-20261226T060946Z.json) |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |
 | 1.0.0 三平台产物与依赖 manifest | [1.0.0-manifest.json](../release/1.0.0-manifest.json) |
@@ -29,7 +34,7 @@
 |---|---|
 | 四玩家真实容量与恢复 | [p1-stress-final-20261225T054330Z.json](p1-stress-final-20261225T054330Z.json) |
 | 多 World 协议机器人 | [p1-bot-passed-20261225T102432Z.json](p1-bot-passed-20261225T102432Z.json) |
-| 成员角色、只读与踢出 | [p1-members-20261225T184745Z.json](p1-members-20261225T184745Z.json) |
+| 历史成员角色/只读/封禁模型（已被房主+成员模型取代） | [p1-members-20261225T184745Z.json](p1-members-20261225T184745Z.json) |
 | 四区域空间恢复 | [p1-spatial-passed-20261225T094638Z.json](p1-spatial-passed-20261225T094638Z.json) |
 | 空间协议验证 | [p1-spatial-protocol-20261225T101034Z.json](p1-spatial-protocol-20261225T101034Z.json) |
 | 100 轮当前 P2 状态重启与磁盘上界 | [p2-cycle-20261225T193046Z.json](p2-cycle-20261225T193046Z.json) |
@@ -124,16 +129,28 @@
 - 最终远区 filtration `water_time=119`，Creature `health=0.700 / aggression=0.48`，SeaTruck topology generation 3；两协议成员均用 materialized restore 命中最终值。
 - 两端 Unity 报告成功，共享 owner 观察一致，没有任何实体同时被两个 Unity 本地拥有；Go 与 Unity 重启后的 reopen 通过。
 
-## 普通玩家 UI 复核（尚未关闭 UX）
+## 房间策略改版后的 UI 与交互
 
 当前记录：
+[1.0-room-policy-ui-20261226T060900Z.json](1.0-room-policy-ui-20261226T060900Z.json)
+
+- 正式生产 DLL 在主菜单按 `Ctrl+R` 打开旧大厅；已删除“联机世界”入口和第二套世界/成员 UI。
+- 960×600 与 1280×720 下复核旧大厅、创建页、房间页（成员、房主踢出、申请批准/拒绝、聊天、离开）与详情页；修复了并发刷新时房间行重复和单条申请行被纵向拉伸两个布局缺陷。
+- 真实双 Unity `persistent-world` 场景通过：主机创建/导入、客机加入/下载、恢复、关闭重启后 reopen。
+- 真实 Go 进程验证公开/私有可见性、完整 UID 精确搜索、申请待定/批准/拒绝、非房主拒绝、直接加入、满员、踢出重进与重启持久化。
+- CUA 键盘可送达 Unity，但合成鼠标点击不会进入 Unity UGUI；视觉页面通过仅 E2E 构建提供的预览入口打开，按钮对应的协议与状态机由上述真实进程测试覆盖。
+
+以下两节保留的是改版前“联机世界”页面的历史人工验收，不能再作为当前旧大厅复用方案的点击证据：
+
+### 历史：改版前普通玩家 UI 复核
+
 [1.0-normal-ui-review-20261226T045610Z.json](1.0-normal-ui-review-20261226T045610Z.json)
 
 - 正式 `1.0.0` 客户端经真实 KCP 连接公网服务器，在主菜单按 `Ctrl+R`。首次复核发现 `ROOM_LIST` 缺搜索参数导致连接被 schema 拒绝；修复后空搜索返回 `ROOM_LIST_END`，大厅显示“已连接”和“没有找到房间”。
 - 同一流程发现 `WorldMembersPage` 默认可见并与大厅控件重叠；纳入 `ShowPage` 后，[1280×720](screenshots/ux-lobby-1280x720.png) 与 [960×600](screenshots/ux-lobby-960x600.png) 实机截图中大厅按钮和提示均无重叠。
 - 当前自动化能发送游戏快捷键并截图，但 Unity 不接收 CUA 合成鼠标点击，因此建房、导入、加入、退出/重进与错误提示点击流程尚未完成；UX-01～03 继续保留为发布阻断。
 
-## UX-01 普通玩家完整流程
+### 历史：改版前 UX-01
 
 成功记录：
 [1.0-manual-player-flow-20261226T052822Z.json](1.0-manual-player-flow-20261226T052822Z.json)
@@ -143,7 +160,7 @@
 - 退出并完全关闭客户端后，以同一 `manual-guest` profile 重进；服务器分配新 playerId 16，旧连接 playerId 15 已离开，容器、基地、机器、Creature 和载具恢复，移动与 SeaTruck 操作再次正常。
 - 测试存档进入时已处于低饮食状态；这属于存档角色生命状态，不是联机恢复失败。
 
-## UX-02 两档分辨率页面
+### 历史：改版前 UX-02
 
 成功记录：
 [1.0-manual-ui-layout-20261226T053449Z.json](1.0-manual-ui-layout-20261226T053449Z.json)

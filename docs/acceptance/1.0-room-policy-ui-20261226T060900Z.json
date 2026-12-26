@@ -1,0 +1,65 @@
+{
+  "recorded_at": "2026-12-26T06:09:00Z",
+  "task": "room-policy-ui-refactor",
+  "ok": true,
+  "production_build": {
+    "warnings": 0,
+    "errors": 0,
+    "bytes": 546304,
+    "sha256": "eed1abb674049c2d16ba4cc288c36e5b59784b01988f8e7802ef182898e78db2"
+  },
+  "protocol": {
+    "command": "python3 server/protocol_schema_e2e.py",
+    "ok": true,
+    "new_checks": [
+      "WORLD_LIST empty exact-search request succeeds",
+      "WORLD_MEMBER_ROLE is rejected as protocol_invalid",
+      "invalid join mode returns WORLD_ERROR create invalid_policy",
+      "WORLD_CREATE rejects trailing arguments"
+    ]
+  },
+  "policy_matrix": {
+    "report": "1.0-room-policy-20261226T055300Z.json",
+    "public_lobby_visible": true,
+    "private_lobby_hidden": true,
+    "exact_uid_search": true,
+    "apply_pending_approve_reject": true,
+    "non_creator_rejected": true,
+    "direct_join_and_full": true,
+    "creator_kick_and_rejoin": true,
+    "policy_and_applications_persisted": true
+  },
+  "lifecycle": {
+    "report": "1.0-lifecycle-cleanup-20261226T055252Z.json",
+    "kick_revoked_simulation": true,
+    "kick_revoked_resource_and_topology_leases": true,
+    "kicked_authority_denied": true,
+    "clean_rejoin": true,
+    "coordinator_handoff_preserved": true
+  },
+  "unity_transport": {
+    "report": "1.0-policy-persistent-world-20261226T060639Z.json",
+    "scenario": "persistent-world",
+    "host_create_import_and_restore": true,
+    "guest_join_download_and_restore": true,
+    "reopen_after_restart": true
+  },
+  "ui_visual": {
+    "production_main_menu_ctrl_r_lobby_960x600": "passed",
+    "e2e_preview_lobby_1280x720": "passed",
+    "e2e_preview_create_960x600_and_1280x720": "passed",
+    "e2e_preview_room_members_approvals_kick_960x600_and_1280x720": "passed",
+    "e2e_preview_detail_960x600": "passed",
+    "defects_fixed": [
+      "duplicate lobby rows when two list requests race",
+      "single pending application row was stretched vertically by layout group"
+    ],
+    "cua_note": "CUA keyboard input reaches Unity; synthetic mouse clicks do not reach the Unity UGUI event module. Visual pages were opened with the E2E-only preview entry, while protocol and real-Unity transport paths were validated independently."
+  },
+  "cleanup": {
+    "removed_second_ui": "LobbyUI.Worlds.cs",
+    "production_legacy_save_transport_compiled_out": true,
+    "plugin_and_config_backup_restored": true,
+    "temporary_game_and_server_processes": 0
+  }
+}

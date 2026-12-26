@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Public-server smoke for the old-UI persistent room policy."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import secrets
+
+from world_restart_e2e import WorldClient, upload_base
+
+
+def list_rooms(client: WorldClient, query: str = "") -> list[list[str]]:
+    client.send("WORLD_LIST", query)
+    rows: list[list[str]] = []
+    while True:
+        message = client.wait_for({"WORLD_ITEM", "WORLD_LIST_END", "WORLD_ERROR"})
+        if message[0] == "WORLD_ERROR":
+            raise RuntimeError(f"list failed: {message}")
+        if message[0] == "WORLD_LIST_END":
+            return rows
+        rows.append(message)
+
+
+def run(host: str, port: int) -> dict:
+    token = secrets.token_hex(12)
+    creator = WorldClient(host, port, "policy-creator", "anon:" + secrets.token_hex(16))
+    player = WorldClient(host, port, "policy-player", "anon:" + secrets.token_hex(16))
+    public_id = ""
+    private_id = ""
+    try:
+        creator.send("WORLD_CREATE", "Policy " + token[:6], 4, "apply", "1")
+        created = creator.wait_for({"WORLD_CREATED", "WORLD_ERROR"})
+        if created[0] != "WORLD_CREATED" or created[5:] != ["apply", "1"]:
+            raise RuntimeError(f"public create failed: {created}")
+        public_id = created[1]
+
+        creator.send("WORLD_CREATE", "Private " + token[:6], 4, "open", "0")
+        created = creator.wait_for({"WORLD_CREATED", "WORLD_ERROR"})
+        if created[0] != "WORLD_CREATED":
+            raise RuntimeError(f"private create failed: {created}")
+        private_id = created[1]
+
+        empty_ids = [row[1] for row in list_rooms(player)]
+        if public_id not in empty_ids or private_id in empty_ids:
+            raise RuntimeError("public/private lobby visibility mismatch")
+        exact = list_rooms(player, private_id)
+        if len(exact) != 1 or exact[0][1] != private_id or exact[0][13] != "":
+            raise RuntimeError(f"private exact UID search mismatch: {exact}")
+
+        upload_base(creator, public_id, port, ("policy-" + token).encode(), tcp_host=host)
+        creator.send("WORLD_OPEN", public_id)
+        if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
+            raise RuntimeError("public open failed")
+
+        player.send("WORLD_JOIN", public_id)
+        pending = player.wait_for({"WORLD_JOIN_PENDING", "WORLD_OPENED", "WORLD_ERROR"})
+        if pending != ["WORLD_JOIN_PENDING", public_id]:
+            raise RuntimeError(f"apply mode did not queue a request: {pending}")
+        applicant = creator.wait_for(
+            {"WORLD_APPLICANT"},
+            predicate=lambda item: item[2] == player.identity,
+        )
+        creator.send("WORLD_MEMBER_APPROVE", public_id, player.identity)
+        decided = creator.wait_for({"WORLD_APPLICANT_DECIDED", "WORLD_ERROR"})
+        if decided[0] != "WORLD_APPLICANT_DECIDED" or decided[3] != "accepted":
+            raise RuntimeError(f"approve failed: {decided}")
+        accepted = player.wait_for({"WORLD_JOIN_ACCEPTED", "WORLD_ERROR"})
+        if accepted[0] != "WORLD_JOIN_ACCEPTED":
+            raise RuntimeError(f"acceptance notice failed: {accepted}")
+        player.send("WORLD_JOIN", public_id)
+        if player.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
+            raise RuntimeError("approved member could not join")
+
+        creator.send("WORLD_MEMBER_KICK", public_id, player.identity)
+        creator.wait_for(
+            {"WORLD_MEMBER_UPDATED", "WORLD_ERROR"},
+            predicate=lambda item: item[0] == "WORLD_MEMBER_UPDATED"
+            and item[1] == public_id and item[2] == player.identity and item[3] == "kicked",
+        )
+        kicked = player.wait_for(
+            {"WORLD_MEMBER_UPDATED", "WORLD_ERROR"},
+            predicate=lambda item: item[0] == "WORLD_MEMBER_UPDATED"
+            and item[3] == "kicked",
+        )
+        if kicked[2] != player.identity:
+            raise RuntimeError(f"kicked notice mismatch: {kicked}")
+
+        player.send("WORLD_JOIN", public_id)
+        if player.wait_for({"WORLD_JOIN_PENDING", "WORLD_ERROR"})[0] != "WORLD_JOIN_PENDING":
+            raise RuntimeError("kicked player was not able to apply again")
+        creator.wait_for(
+            {"WORLD_APPLICANT"},
+            predicate=lambda item: item[2] == player.identity,
+        )
+        creator.send("WORLD_MEMBER_REJECT", public_id, player.identity)
+        creator.wait_for(
+            {"WORLD_APPLICANT_DECIDED", "WORLD_ERROR"},
+            predicate=lambda item: item[0] == "WORLD_APPLICANT_DECIDED"
+            and item[3] == "rejected",
+        )
+        player.wait_for(
+            {"WORLD_JOIN_REJECTED", "WORLD_ERROR"},
+            predicate=lambda item: item[0] == "WORLD_JOIN_REJECTED",
+        )
+
+        creator.send("WORLD_CLOSE", public_id)
+        if creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})[0] != "WORLD_CLOSED":
+            raise RuntimeError("close failed")
+        creator.send("WORLD_DELETE", public_id)
+        if creator.wait_for({"WORLD_DELETED", "WORLD_ERROR"})[0] != "WORLD_DELETED":
+            raise RuntimeError("public cleanup failed")
+        creator.send("WORLD_DELETE", private_id)
+        if creator.wait_for({"WORLD_DELETED", "WORLD_ERROR"})[0] != "WORLD_DELETED":
+            raise RuntimeError("private cleanup failed")
+        return {
+            "ok": True,
+            "host": host,
+            "port": port,
+            "public_world": public_id,
+            "private_world": private_id,
+            "public_visible_in_empty_lobby": True,
+            "private_hidden_in_empty_lobby": True,
+            "private_exact_uid_search": True,
+            "apply_pending_approve_reject": True,
+            "approved_join": True,
+            "creator_kick_and_reapply": True,
+            "temporary_worlds_deleted": True,
+            "recorded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        }
+    finally:
+        creator.close()
+        player.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="8.148.11.139")
+    parser.add_argument("--port", type=int, default=7888)
+    args = parser.parse_args()
+    print(json.dumps(run(args.host, args.port), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

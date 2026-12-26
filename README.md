@@ -2,20 +2,20 @@
 
 《深海迷航：零度之下》持久联机 mod。服务端保存一个由基础存档、materialized Delta、journal 和 checkpoint 组成的 World；玩家用稳定身份加入，客户端按写权限和空间激活集合恢复与同步世界。
 
-当前主体功能、故障注入、20 分钟 4×4 长跑、制造/攻击/SeaTruck 真实双 Unity 闭环和生产 Linux RC 已通过。剩余工作集中在四端同场、Windows 实机、公网跨平台 KCP、界面/文档和最终发布收口，见 [当前状态](docs/15-持久世界开工执行计划.md)。
+当前主体功能、故障注入、20 分钟 4×4 长跑、制造/攻击/SeaTruck 真实双 Unity 闭环、房间策略改版和生产 Linux 基线已通过。旧大厅/创建页/房间页直接承载持久房间；剩余工作集中在本次改版生产发布、文档/清单收口与 Windows 实机补测，见 [当前状态](docs/15-持久世界开工执行计划.md)。
 
 ## 玩家快速开始
 
 1. 安装 64 位 BepInEx 5，把生产版 `BelowZeroMultiplayer.dll` 放入游戏的 `BepInEx/plugins/`。
 2. 启动游戏生成配置；在 `BepInEx/config/com.jiangchengeee.bzm.cfg` 的 `[网络]` 中填写 `ServerHost`、`ServerPort` 和 `Transport`。官方测试服默认是 `8.148.11.139:7888`。
-3. 进入主菜单后按 `Ctrl+R`。创建者选本地存档创建持久 World，成员刷新列表后加入。
-4. 保持 BepInEx、游戏和 mod 版本一致。完整身份、备份、只读/踢出和 multi-open 说明见 [玩法与身份手册](docs/玩法与身份手册.md)。
+3. 进入主菜单后按 `Ctrl+R`。在旧大厅点“创建房间”，选择存档、人数、直接/申请加入和公开/私有；其他玩家从公开大厅或完整房间 ID 搜索加入。
+4. 保持 BepInEx、游戏和 mod 版本一致。完整身份、备份、申请/批准/踢出和 multi-open 说明见 [玩法与身份手册](docs/玩法与身份手册.md)。
 
 当前支持基线是 Steam macOS `1.22.53872` 与服务端 Linux amd64；Windows 代码与交叉构建保留在 1.0 范围，真实 Windows 设备验收仍待完成。组合细节见 [兼容矩阵](docs/1.0兼容矩阵.md)。
 
 ## 已实现
 
-- 持久 World：创建、导入、加入、关闭、重启恢复、成员角色、只读、踢出和协调者交接。
+- 持久 World：旧大厅创建/导入/加入、公开或完整 UID 搜索、直接/申请加入、房主批准/拒绝/踢出、关闭/重启恢复和协调者交接。
 - 世界状态：容器、电池、结构化基地、GHOST、火、生物、载具、掉落物、私人库存、SeaTruck 实时拓扑和基地机器。
 - 并发控制：资源 lease、独立 simulation ownership、TTL/epoch、防止旧连接接管、统一退出清理。
 - 网络：Go 服务端，TCP/KCP 与裸 UDP；协议版本、入站 schema、帧上限和稳定错误码。

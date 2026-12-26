@@ -36,8 +36,8 @@ python3 server/world_cycle_e2e.py --cycles 100
 
 - `protocol_version_e2e.py`：匹配、缺版本、畸形、不匹配，以及拒绝后不得收到 `WELCOME`。
 - `protocol_schema_e2e.py`：缺参、未知消息、奇偶字段和超限帧。
-- `world_lifecycle_e2e.py`：只读、踢出、交接、关世界、SIGTERM 与重启后的权限清理。
-- `world_members_e2e.py`：角色持久化、管理员边界、只读拒绝和踢出封禁。
+- `world_lifecycle_e2e.py`：踢出、权限撤销、普通成员重取、交接、关世界、SIGTERM 与重启后的权限清理。
+- `world_members_e2e.py`：公开/私有可见性、完整 UID 搜索、直接/申请加入、房主批准/拒绝/踢出及重启持久化。
 - `world_restart_e2e.py`：真实 Go 进程关闭、重启和 revision/checkpoint/materialized 恢复。
 - `world_reconnect_e2e.py`：同一 identity 立即重连时，P2 owner 撤销、私人状态与模拟/拓扑/机器状态恢复。
 - `world_cycle_e2e.py`：多轮真实进程重启与磁盘增长。

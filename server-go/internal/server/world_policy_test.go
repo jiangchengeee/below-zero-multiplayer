@@ -1,0 +1,108 @@
+package server
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldmanager"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
+)
+
+func newPolicyServer(t *testing.T) (*Server, *worldmanager.Manager) {
+	t.Helper()
+	store, err := worldstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := worldmanager.New(store)
+	srv := New(false)
+	srv.SetWorldManager(manager)
+	return srv, manager
+}
+
+func TestWorldCreateListApplicationAndApprovalHandlers(t *testing.T) {
+	srv, manager := newPolicyServer(t)
+	creatorID, _ := identity.SteamID64("76561199684221101")
+	applicantID, _ := identity.SteamID64("76561199684221102")
+	creator := &hub.Client{
+		PlayerID: 1, Name: "creator", PersistentID: string(creatorID),
+		Send: make(chan []byte, 16),
+	}
+	applicant := &hub.Client{
+		PlayerID: 2, Name: "applicant", PersistentID: string(applicantID),
+		Send: make(chan []byte, 16),
+	}
+	srv.clients[1] = creator
+	srv.clients[2] = applicant
+
+	srv.handleWorldCreate(creator, proto.Message{Args: []string{
+		"Policy Room", "4", "apply", "1",
+	}})
+	created := strings.Split(string(<-creator.Send), " ")
+	if len(created) != 7 || created[0] != proto.TypeWorldCreated ||
+		created[5] != "apply" || created[6] != "1" {
+		t.Fatalf("created response = %v", created)
+	}
+	worldID := created[1]
+	if _, err := manager.ImportBase(creatorID, worldID,
+		bytes.NewReader([]byte("base")),
+		world.BaseFile{Path: "gameinfo.json", Size: 4}); err != nil {
+		t.Fatal(err)
+	}
+	srv.handleWorldOpen(creator, proto.Message{Args: []string{worldID}})
+	opened := strings.Split(string(<-creator.Send), " ")
+	if opened[0] != proto.TypeWorldOpened {
+		t.Fatalf("creator open = %v", opened)
+	}
+
+	srv.handleWorldList(applicant, proto.Message{Args: []string{""}})
+	item := strings.Split(string(<-applicant.Send), " ")
+	if len(item) != 14 || item[0] != proto.TypeWorldItem ||
+		item[10] != "" || item[11] != "apply" || item[12] != "1" ||
+		item[13] != "" {
+		t.Fatalf("outsider lobby item = %v", item)
+	}
+	assertNextMessage(t, applicant, proto.TypeWorldListEnd)
+
+	srv.handleWorldJoin(applicant, proto.Message{Args: []string{worldID}})
+	assertNextMessage(t, applicant, proto.TypeWorldJoinPending+" "+worldID)
+	applicantNotice := strings.Split(string(<-creator.Send), " ")
+	if applicantNotice[0] != proto.TypeWorldApplicant ||
+		applicantNotice[2] != string(applicantID) {
+		t.Fatalf("creator applicant notice = %v", applicantNotice)
+	}
+
+	srv.handleWorldList(applicant, proto.Message{Args: []string{worldID}})
+	pendingItem := strings.Split(string(<-applicant.Send), " ")
+	if pendingItem[13] != "pending" {
+		t.Fatalf("pending list access = %v", pendingItem)
+	}
+	assertNextMessage(t, applicant, proto.TypeWorldListEnd)
+
+	srv.handleWorldMembers(applicant, proto.Message{Args: []string{worldID}})
+	assertNextMessage(t, applicant, "WORLD_ERROR members not_member")
+
+	srv.handleWorldMemberApprove(creator, proto.Message{Args: []string{
+		worldID, string(applicantID),
+	}})
+	assertNextMessage(t, creator,
+		"WORLD_APPLICANT_DECIDED "+worldID+" "+string(applicantID)+" accepted")
+	assertNextMessage(t, applicant,
+		"WORLD_JOIN_ACCEPTED "+worldID)
+	memberUpdate := strings.Split(string(<-creator.Send), " ")
+	if memberUpdate[0] != proto.TypeWorldMemberUpdated ||
+		memberUpdate[3] != "member" {
+		t.Fatalf("approval member update = %v", memberUpdate)
+	}
+
+	srv.handleWorldJoin(applicant, proto.Message{Args: []string{worldID}})
+	final := strings.Split(string(<-applicant.Send), " ")
+	if final[0] != proto.TypeWorldOpened {
+		t.Fatalf("approved join response = %v", final)
+	}
+}

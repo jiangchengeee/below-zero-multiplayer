@@ -15,13 +15,11 @@ namespace BelowZeroMultiplayer
         public int Max;
         public string JoinMode;
         public bool Public;
-        public string SaveName;
-        public string HostName;
-        public string Icons;
-        public bool SaveReady;
-        public int SaveTotal;
-        public int SaveFiles;
-        public string SaveDesc;
+        public string Status;
+        public string Role;
+        public string Access;
+        public int CreatorPid;
+        public long LastPlayed;
     }
 
     /// <summary>
@@ -64,7 +62,6 @@ namespace BelowZeroMultiplayer
         private Text _detailName, _detailSub, _detailTags, _detailSaveName, _detailSaveMeta, _detailPlayersLabel, _detailMembers;
         private RawImage _detailShot;
         private Text _detailGlyph;
-        private GameObject _detailIconsRoot;
         private RoomEntry _detailRoom;
         private readonly List<string> _detailMemberLines = new List<string>();
 
@@ -238,7 +235,6 @@ namespace BelowZeroMultiplayer
             BuildSavePickPage();
             BuildRoomPage();
             BuildDetailPage();
-            BuildWorldPages();
             BuildToast();
             ShowPage(_lobbyPage);
         }
@@ -301,8 +297,8 @@ namespace BelowZeroMultiplayer
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            _searchInput = MakeInput(_lobbyPage.transform, Loc.T("输入房间 ID 搜索…", "Search by room ID…"),
-                new Vector2(-240f, 210f), new Vector2(480f, 44f));
+            _searchInput = MakeInput(_lobbyPage.transform, Loc.T("输入完整房间 ID 搜索…", "Search exact room ID…"),
+                new Vector2(-225f, 210f), new Vector2(510f, 44f));
 
             MakeButton(_lobbyPage.transform, Loc.T("搜索", "Search"), new Vector2(15f, 210f), new Vector2(95f, 44f),
                 () => RequestRoomList(_searchInput.text));
@@ -311,9 +307,7 @@ namespace BelowZeroMultiplayer
                 () => RequestRoomList(null));
 
             MakeButton(_lobbyPage.transform, Loc.T("创建房间", "Create room"), new Vector2(245f, 210f), new Vector2(130f, 44f),
-                () => ShowPage(_createPage));
-            MakeButton(_lobbyPage.transform, Loc.T("联机世界", "Online worlds"), new Vector2(385f, 210f), new Vector2(140f, 44f),
-                () => { ShowPage(_worldHubPage); RequestWorldList(); }, BtnKind.Primary);
+                () => ShowPage(_createPage), BtnKind.Primary);
 
             // 房间列表容器
             GameObject listRoot = new GameObject("RoomList");
@@ -334,7 +328,7 @@ namespace BelowZeroMultiplayer
 
             _roomListRoot = listRoot.transform;
 
-            Text empty = MakeText(_roomListRoot, Loc.T("还没有房间 —— 点右边的「创建房间」开一个", "No rooms yet — click \"Create room\" on the right"), 18,
+            Text empty = MakeText(_roomListRoot, Loc.T("还没有公开房间 —— 可以创建一个，或按完整 ID 搜索", "No public rooms yet — create one or search by exact ID"), 18,
                 TextAnchor.MiddleCenter, Vector2.zero, new Vector2(800f, 40f));
             empty.color = UiStyle.TextDim;
         }
@@ -355,13 +349,13 @@ namespace BelowZeroMultiplayer
 
             // 房间 ID 由服务器分配（建好之后显示出来），这里只让玩家起名字
             MakeLabel(_createPage.transform, Loc.T("房间名", "Room name"), new Vector2(-260f, y));
-            _createNameInput = MakeInput(_createPage.transform, Loc.T("默认为房间 ID", "Defaults to room ID"),
+            _createNameInput = MakeInput(_createPage.transform, Loc.T("输入房间名", "Enter a room name"),
                 new Vector2(120f, y), new Vector2(480f, 44f));
 
             y -= 66f;
             MakeLabel(_createPage.transform, Loc.T("存档", "Save"), new Vector2(-260f, y));
             MakeButton(_createPage.transform, Loc.T("选择存档…", "Choose save…"), new Vector2(20f, y), new Vector2(140f, 40f),
-                () => { _savePickForWorld = false; ShowPage(_savePickPage); });
+                () => ShowPage(_savePickPage));
             _saveDescText = MakeText(_createPage.transform, "", 15, TextAnchor.MiddleLeft,
                 new Vector2(270f, y), new Vector2(370f, 40f));
             _saveDescText.color = UiStyle.TextDim;
@@ -474,10 +468,6 @@ namespace BelowZeroMultiplayer
             {
                 _detailPage.SetActive(page == _detailPage);
             }
-            if (_worldHubPage != null) _worldHubPage.SetActive(page == _worldHubPage);
-            if (_worldCreatePage != null) _worldCreatePage.SetActive(page == _worldCreatePage);
-            if (_worldMembersPage != null)
-                _worldMembersPage.SetActive(page == _worldMembersPage);
 
             if (page == _detailPage)
             {
@@ -494,18 +484,6 @@ namespace BelowZeroMultiplayer
             else if (page == _savePickPage)
             {
                 _title.text = Loc.T("选择存档", "Choose save");
-            }
-            else if (page == _worldHubPage)
-            {
-                _title.text = Loc.T("联机世界", "Online worlds");
-            }
-            else if (page == _worldCreatePage)
-            {
-                _title.text = Loc.T("创建联机世界", "Create online world");
-            }
-            else if (page == _worldMembersPage)
-            {
-                _title.text = Loc.T("世界成员", "World members");
             }
             else
             {
@@ -561,20 +539,24 @@ namespace BelowZeroMultiplayer
                 LogDiag("打开面板");
 
                 _hint.text = "";
-                if (InRoom)
+#if BZM_E2E
+                if (_previewRoom)
                 {
                     ShowPage(_roomPage);
-                    RequestRoomInfo();     // 顺便刷新一下成员表
                 }
-                else if (IsInWorldSession)
+                else if (HasActiveSession)
+#else
+                if (HasActiveSession)
+#endif
                 {
-                    ShowPage(_worldHubPage);
-                    RequestWorldList();
+                    ShowPage(_roomPage);
+                    if (IsInWorldSession) RequestRoomMembers(RoomId);
+                    else RequestRoomInfo();
                 }
                 else
                 {
                     ShowPage(_lobbyPage);
-                    RequestRoomList(null); // 一打开就去要房间列表
+                    RequestRoomList(null);
                 }
             }
             else if (Player.main != null)
@@ -696,15 +678,19 @@ namespace BelowZeroMultiplayer
 
         private void Update()
         {
+#if BZM_E2E
             if (_pendingUploadSlot != null && Player.main != null && !WaitScreen.IsWaiting)
             {
                 string upSlot = _pendingUploadSlot;
                 _pendingUploadSlot = null;
                 StartUpload(upSlot);
             }
+#endif
 
             CheckLanguageChanged();
-            TickSave();      // 存档传输：上传/下载的每帧进度
+#if BZM_E2E
+            TickSave();
+#endif
             TickWorldUi();
             UpdateToast();
 
@@ -734,10 +720,9 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
-            // ROOM_LIST always carries a search field, which may be empty.
-            // Sending zero arguments is a schema violation and disconnects
-            // the normal main-menu lobby before the player can create a room.
-            Sender("ROOM_LIST", new[] { (search ?? "").Trim() });
+            // Always send one argument: empty lists public rooms, non-empty
+            // searches by exact World UID.
+            Sender("WORLD_LIST", new[] { (search ?? "").Trim() });
         }
 
         private void DoCreateRoom()
@@ -750,6 +735,10 @@ namespace BelowZeroMultiplayer
             }
 
             string name = _createNameInput != null ? _createNameInput.text.Trim() : "";
+            if (string.IsNullOrEmpty(name))
+            {
+                name = Loc.T("联机房间", "Co-op room");
+            }
 
             if (Sender == null)
             {
@@ -757,20 +746,22 @@ namespace BelowZeroMultiplayer
             }
 
             _hint.text = Loc.T("正在创建…", "Creating…");
-            // 房间 id 由服务器分配（不用传）；存档名是本地槽位名
-            string iconsCsv = "";
-            if (!string.IsNullOrEmpty(_saveSlot))
-            {
-                try { iconsCsv = string.Join(",", SaveFiles.Badges(_saveSlot)); } catch { }
-            }
-            Sender("ROOM_CREATE", new[]
+            _lastCreatedWorldID = null;
+            _pendingCreatedWorldName = name;
+            _pendingCreatedWorldMax = _createMax;
+            _pendingCreatedWorldJoinMode = _createApply ? "apply" : "open";
+            _pendingCreatedWorldPublic = _createPublic;
+            _pendingWorldImportSlot = !string.IsNullOrEmpty(_saveSlot) ? _saveSlot : null;
+            _pendingWorldImportID = null;
+#if BZM_E2E
+            _worldPreparedForTest = false;
+#endif
+            Sender("WORLD_CREATE", new[]
             {
                 name,
                 _createMax.ToString(),
                 _createApply ? "apply" : "open",
                 _createPublic ? "1" : "0",
-                _saveSlot ?? "",
-                iconsCsv
             });
         }
 
@@ -779,66 +770,32 @@ namespace BelowZeroMultiplayer
         {
             switch (msg.Type)
             {
-                case "ROOM_ITEM":
-                    if (msg.Args.Length >= 7)
-                    {
-                        _rooms.Add(new RoomEntry
-                        {
-                            Id = msg.Arg(0),
-                            Name = msg.Arg(1),
-                            Count = msg.IntArg(2),
-                            Max = msg.IntArg(3),
-                            JoinMode = msg.Arg(4),
-                            Public = msg.BoolArg(5),
-                            SaveName = msg.Arg(6),
-                            HostName = msg.Arg(7),
-                            Icons = msg.Arg(8),
-                            SaveReady = msg.BoolArg(9),
-                            SaveTotal = msg.IntArg(10),
-                            SaveFiles = msg.IntArg(11),
-                            SaveDesc = msg.Arg(12),
-                        });
-                    }
-                    break;
-
-                case "ROOM_LIST_END":
-                    RebuildRoomList();
-                    break;
-
-                case "ROOM_PEEK_MEMBER":
-                    OnRoomPeekMember(msg);
-                    break;
-
-                case "ROOM_PEEK_END":
-                    OnRoomPeekEnd(msg);
-                    break;
-
-                case "ROOM_PEEK_ICON":
-                    OnRoomPeekIcon(msg);
-                    break;
-
                 case "INWORLD":
+                {
+                    int pid = msg.IntArg(0);
+                    string name = msg.Arg(1);
+                    if (pid > 0 && !string.IsNullOrEmpty(name))
+                    {
+                        _members[pid] = name;
+                    }
                     // 房主也发 INWORLD（他读档可能比我们晚）→ 别弹“房主 加入了房间”，会看不懂
-                    if (msg.IntArg(0) != MyId && msg.IntArg(0) != _roomHostId)
+                    if (pid != MyId && pid != _roomHostId)
                     {
-                        Toast(msg.Arg(1) + Loc.T(" 加入了房间", " joined the room"));
+                        Toast(name + Loc.T(" 加入了房间", " joined the room"));
                     }
                     break;
-
-                case "ROOMS_CHANGED":
-                    // 存档上传完了 → 房间列表变了，大厅开着就刷新一下
-                    if (_isOpen && !InRoom && _lobbyPage != null && _lobbyPage.activeSelf
-                        && _searchInput != null)
-                    {
-                        RequestRoomList(_searchInput.text);
-                    }
-                    break;
+                }
 
                 case "WORLD_CREATED":
                 case "WORLD_ITEM":
                 case "WORLD_LIST_END":
                 case "WORLD_OPENED":
                 case "WORLD_COORDINATOR":
+                case "WORLD_JOIN_PENDING":
+                case "WORLD_JOIN_ACCEPTED":
+                case "WORLD_JOIN_REJECTED":
+                case "WORLD_APPLICANT":
+                case "WORLD_APPLICANT_DECIDED":
                 case "WORLD_DOWNLOAD_FILE":
                 case "WORLD_DOWNLOAD_READY":
                 case "WORLD_CLOSED":
@@ -860,8 +817,11 @@ namespace BelowZeroMultiplayer
 
                 case "ERROR":
                     _hint.text = Loc.ServerError(msg);
-                    // 出错了就重拉一次房间信息（清掉可能残留的申请行）
-                    if (InRoom)
+                    if (IsInWorldSession)
+                    {
+                        RequestRoomMembers(RoomId);
+                    }
+                    else if (InRoom)
                     {
                         RequestRoomInfo();
                     }
@@ -914,8 +874,13 @@ namespace BelowZeroMultiplayer
             foreach (RoomEntry r in _rooms)
             {
                 RoomEntry captured = r;
+                string state = r.Access == "pending"
+                    ? Loc.T("等待批准", "Pending")
+                    : r.Role == "creator" ? Loc.T("我创建的", "Mine")
+                    : r.Role == "member" ? Loc.T("已加入", "Member")
+                    : r.Status;
                 string label = string.Format("{0}   [{1}]   {2}/{3}   {4}   {5}   {6}",
-                    r.Name, r.Id, r.Count, r.Max, r.HostName,
+                    r.Name, r.Id, r.Count, r.Max, state,
                     r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"),
                     r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"));
 
@@ -954,70 +919,36 @@ namespace BelowZeroMultiplayer
             _detailMemberLines.Clear();
 
             _detailName.text = r.Name;
-            _detailSub.text = Loc.T("房主 ", "Host ") + r.HostName + "   ·   " + Loc.T("房间 ID ", "Room ID ") + r.Id;
+            _detailSub.text = Loc.T("房间 ID ", "Room ID ") + r.Id;
             _detailTags.text = (r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"))
-                + "   ·   " + (r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"));
+                + "   ·   " + (r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"))
+                + "   ·   " + r.Status;
+            _detailSaveName.text = Loc.T("持久化联机房间", "Persistent co-op room");
+            if (r.Access == "pending")
+                _detailSaveMeta.text = Loc.T("申请已发出，等待房主处理", "Request pending");
+            else if (r.Role == "creator")
+                _detailSaveMeta.text = Loc.T("你创建了该房间", "You created this room");
+            else if (r.Role == "member")
+                _detailSaveMeta.text = Loc.T("你已是成员", "You are a member");
+            else
+                _detailSaveMeta.text = string.Format(Loc.T("{0}/{1} 人 · {2}", "{0}/{1} players · {2}"),
+                    r.Count, r.Max, r.Status);
 
-            if (!string.IsNullOrEmpty(r.SaveDesc)) _detailSaveName.text = r.SaveDesc;
-            else if (string.IsNullOrEmpty(r.SaveName)) _detailSaveName.text = Loc.T("新游戏", "New Game");
-            else _detailSaveName.text = r.SaveName;
-
-            // 新游戏没有存档截图 → 官方宣传图；有存档的先占位等 ROOM_PEEK_ICON
             _detailShot.texture = null;
-            if (string.IsNullOrEmpty(r.SaveName))
-            {
-                Texture2D def = Plugin.GetNewGameThumbnail();
-                if (def != null) _detailShot.texture = def;
-            }
+            Texture2D def = Plugin.GetNewGameThumbnail();
+            if (def != null) _detailShot.texture = def;
             _detailGlyph.gameObject.SetActive(_detailShot.texture == null);
 
-            // 不再显示“已上传/存档已就绪”这种废话 —— 只留大小/文件数
-            string saveStatus;
-            if (r.SaveReady) saveStatus = string.Format("{0:0.0} MB  ·  {1} {2}",
-                r.SaveTotal / 1048576.0, r.SaveFiles, Loc.T("个文件", "files"));
-            else if (r.SaveTotal > 0) saveStatus = "";
-            else saveStatus = Loc.T("无存档", "No save");
-            _detailSaveMeta.text = saveStatus;
-
             _detailPlayersLabel.text = Loc.T("玩家 ", "PLAYERS ") + r.Count + " / " + r.Max;
-            _detailMembers.text = Loc.T("正在读取成员…", "Loading members…");
-            RebuildDetailIcons(r);
+            bool canSeeMembers = r.Role == "creator" || r.Role == "member";
+            _detailMembers.text = canSeeMembers
+                ? Loc.T("正在读取成员…", "Loading members…")
+                : Loc.T("加入房间后可查看成员", "Join this room to see its members");
 
             ShowPage(_detailPage);
             _title.text = Loc.T("房间详情", "Room details") + " · " + r.Name;
-            if (Sender != null) Sender("ROOM_PEEK", new[] { r.Id });
-        }
-
-        private void RebuildDetailIcons(RoomEntry r)
-        {
-            for (int i = _detailIconsRoot.transform.childCount - 1; i >= 0; i--)
-            {
-                DestroyImmediate(_detailIconsRoot.transform.GetChild(i).gameObject);
-            }
-            if (string.IsNullOrEmpty(r.Icons)) return;
-
-            string[] keys = r.Icons.Split(',');
-            float x = 0f;
-            for (int i = 0; i < keys.Length; i++)
-            {
-                if (string.IsNullOrEmpty(keys[i])) continue;
-                Sprite sp = SaveIcons.Get(keys[i]);
-                if (sp == null) continue;
-
-                GameObject ic = new GameObject("Icon_" + keys[i]);
-                ic.transform.SetParent(_detailIconsRoot.transform, false);
-                Image im = ic.AddComponent<Image>();
-                im.sprite = sp;
-                im.raycastTarget = false;
-                im.preserveAspect = true;
-
-                RectTransform irt = ic.GetComponent<RectTransform>();
-                irt.anchorMin = irt.anchorMax = new Vector2(0f, 0.5f);
-                irt.pivot = new Vector2(0f, 0.5f);
-                irt.anchoredPosition = new Vector2(x, 0f);
-                irt.sizeDelta = new Vector2(26f, 26f);
-                x += 30f;
-            }
+            if (canSeeMembers && Sender != null)
+                Sender("WORLD_MEMBERS_REQ", new[] { r.Id });
         }
 
         private void BuildDetailPage()
@@ -1063,11 +994,11 @@ namespace BelowZeroMultiplayer
 
             MakeLine(_detailPage.transform, new Vector2(0f, 76f), new Vector2(900f, 1.5f), UiStyle.Border);
 
-            // ---- 左卡片：存档 ----
+            // ---- 左卡片：房间信息 ----
             MakeBox(_detailPage.transform, new Vector2(-240f, -25f), new Vector2(470f, 180f),
                 new Color(0.055f, 0.165f, 0.196f, 0.9f));
-            Text saveLabel = MakeText(_detailPage.transform, Loc.T("存档", "SAVE"), 14, TextAnchor.MiddleLeft,
-                new Vector2(-405f, 40f), new Vector2(100f, 20f));
+            Text saveLabel = MakeText(_detailPage.transform, Loc.T("房间信息", "ROOM INFO"), 14, TextAnchor.MiddleLeft,
+                new Vector2(-405f, 40f), new Vector2(140f, 20f));
             saveLabel.color = UiStyle.Accent;
 
             // 描述可能很长（生存 · 17 小时 26 分钟 · 4 September 2026 · 3:48 PM）→ 要换行！
@@ -1080,14 +1011,6 @@ namespace BelowZeroMultiplayer
             _detailSaveMeta = MakeText(_detailPage.transform, "", 14, TextAnchor.MiddleLeft,
                 new Vector2(-255f, -55f), new Vector2(400f, 20f));
             _detailSaveMeta.color = UiStyle.TextDim;
-
-            _detailIconsRoot = new GameObject("Icons");
-            _detailIconsRoot.transform.SetParent(_detailPage.transform, false);
-            RectTransform irt = _detailIconsRoot.AddComponent<RectTransform>();
-            irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
-            irt.pivot = new Vector2(0.5f, 0.5f);
-            irt.anchoredPosition = new Vector2(-235f, -88f);
-            irt.sizeDelta = new Vector2(440f, 26f);
 
             // ---- 右卡片：玩家 ----
             MakeBox(_detailPage.transform, new Vector2(250f, -25f), new Vector2(440f, 180f),
@@ -1113,42 +1036,7 @@ namespace BelowZeroMultiplayer
         {
             if (_detailRoom == null || Sender == null) return;
             _hint.text = Loc.T("正在加入: ", "Joining: ") + _detailRoom.Name;
-            Sender("ROOM_JOIN", new[] { _detailRoom.Id });
-        }
-
-        private void OnRoomPeekMember(NetMessage msg)
-        {
-            _detailMemberLines.Add((msg.BoolArg(2) ? "★ " : "· ") + msg.Arg(1));
-        }
-
-        private void OnRoomPeekEnd(NetMessage msg)
-        {
-            _detailMembers.text = string.Join("\n", _detailMemberLines.ToArray());
-        }
-
-        private void OnRoomPeekIcon(NetMessage msg)
-        {
-            if (_detailRoom == null || msg.Arg(0) != _detailRoom.Id) return;
-            string b64 = msg.Arg(1);
-            if (string.IsNullOrEmpty(b64) || b64 == "-")
-            {
-                if (_detailShot.texture == null)
-                {
-                    Texture2D def = Plugin.GetNewGameThumbnail();
-                    if (def != null) _detailShot.texture = def;
-                }
-                _detailGlyph.gameObject.SetActive(_detailShot.texture == null);
-                return;
-            }
-            try
-            {
-                byte[] bytes = Convert.FromBase64String(b64);
-                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                tex.LoadImage(bytes);
-                _detailShot.texture = tex;
-                _detailGlyph.gameObject.SetActive(false);
-            }
-            catch { }
+            Sender("WORLD_JOIN", new[] { _detailRoom.Id });
         }
 
         // ================= 造界面 =================

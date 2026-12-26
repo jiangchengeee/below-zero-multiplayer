@@ -37,7 +37,6 @@ var (
 	ErrFull              = errors.New("world is full")
 	ErrDuplicateMember   = errors.New("player is already a world member")
 	ErrNotMember         = errors.New("player is not a world member")
-	ErrBlocked           = errors.New("player is blocked from this world")
 	ErrForbidden         = errors.New("world role does not allow this action")
 	ErrActiveCoordinator = errors.New("active coordinator must be handed off first")
 )
@@ -45,25 +44,35 @@ var (
 type Role string
 
 const (
-	RoleCreator  Role = "creator"
-	RoleAdmin    Role = "admin"
-	RoleMember   Role = "member"
-	RoleReadOnly Role = "readonly"
-	RoleBlocked  Role = "blocked"
+	RoleCreator Role = "creator"
+	RoleMember  Role = "member"
+)
+
+type JoinMode string
+
+const (
+	JoinOpen  JoinMode = "open"
+	JoinApply JoinMode = "apply"
 )
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$`)
 
 // Record is persisted in a world's manifest.json.
 type Record struct {
-	Version            int           `json:"version"`
-	ID                 string        `json:"id"`
-	Name               string        `json:"name"`
-	Creator            identity.ID   `json:"creator"`
-	Members            []identity.ID `json:"members"`
+	Version int           `json:"version"`
+	ID      string        `json:"id"`
+	Name    string        `json:"name"`
+	Creator identity.ID   `json:"creator"`
+	Members []identity.ID `json:"members"`
+	// Admins, ReadOnly and Blocked are accepted only so manifests written by
+	// pre-policy builds remain readable. New code treats every member equally
+	// and never adds these legacy lists.
 	Admins             []identity.ID `json:"admins,omitempty"`
 	ReadOnly           []identity.ID `json:"readonly,omitempty"`
 	Blocked            []identity.ID `json:"blocked,omitempty"`
+	Applications       []identity.ID `json:"applications,omitempty"`
+	JoinMode           JoinMode      `json:"join_mode,omitempty"`
+	Public             bool          `json:"public,omitempty"`
 	MaxPlayers         int           `json:"max_players"`
 	Status             Status        `json:"status"`
 	BaseSaveID         string        `json:"base_save_id,omitempty"`
@@ -84,6 +93,13 @@ type BaseFile struct {
 }
 
 func New(id, name string, creator identity.ID, maxPlayers int, now time.Time) (Record, error) {
+	return NewWithPolicy(id, name, creator, maxPlayers, JoinOpen, false, now)
+}
+
+func NewWithPolicy(
+	id, name string, creator identity.ID, maxPlayers int,
+	joinMode JoinMode, public bool, now time.Time,
+) (Record, error) {
 	if !ValidID(id) {
 		return Record{}, fmt.Errorf("%w: invalid id", ErrInvalidRecord)
 	}
@@ -96,6 +112,12 @@ func New(id, name string, creator identity.ID, maxPlayers int, now time.Time) (R
 	if maxPlayers < MinPlayers || maxPlayers > MaxPlayers {
 		return Record{}, fmt.Errorf("%w: max players must be %d-%d", ErrInvalidRecord, MinPlayers, MaxPlayers)
 	}
+	if joinMode == "" {
+		joinMode = JoinOpen
+	}
+	if joinMode != JoinOpen && joinMode != JoinApply {
+		return Record{}, fmt.Errorf("%w: join mode", ErrInvalidRecord)
+	}
 	now = now.UTC()
 	r := Record{
 		Version:    SchemaVersion,
@@ -103,6 +125,8 @@ func New(id, name string, creator identity.ID, maxPlayers int, now time.Time) (R
 		Name:       name,
 		Creator:    creator,
 		Members:    []identity.ID{creator},
+		JoinMode:   joinMode,
+		Public:     public,
 		MaxPlayers: maxPlayers,
 		Status:     StatusCreating,
 		CreatedAt:  now,
@@ -125,6 +149,9 @@ func (r Record) Validate() error {
 	}
 	if r.MaxPlayers < MinPlayers || r.MaxPlayers > MaxPlayers {
 		return fmt.Errorf("%w: max players", ErrInvalidRecord)
+	}
+	if r.JoinMode != "" && r.JoinMode != JoinOpen && r.JoinMode != JoinApply {
+		return fmt.Errorf("%w: join mode", ErrInvalidRecord)
 	}
 	if len(r.Members) == 0 || len(r.Members) > r.MaxPlayers {
 		return fmt.Errorf("%w: members", ErrInvalidRecord)
@@ -163,6 +190,15 @@ func (r Record) Validate() error {
 			return fmt.Errorf("%w: blocked identities", ErrInvalidRecord)
 		}
 		blocked[blockedID] = true
+	}
+	applications := make(map[identity.ID]bool, len(r.Applications))
+	for _, applicant := range r.Applications {
+		if !applicant.Valid() || applicant == r.Creator ||
+			applications[applicant] || r.IsMember(applicant) ||
+			blocked[applicant] {
+			return fmt.Errorf("%w: applications", ErrInvalidRecord)
+		}
+		applications[applicant] = true
 	}
 	filePaths := make(map[string]bool, len(r.BaseFiles))
 	for _, file := range r.BaseFiles {
@@ -292,12 +328,13 @@ func (r *Record) AddMember(id identity.ID) error {
 			return ErrDuplicateMember
 		}
 	}
-	if containsIdentity(r.Blocked, id) {
-		return ErrBlocked
-	}
 	if len(r.Members) >= r.MaxPlayers {
 		return ErrFull
 	}
+	// Membership now replaces every pre-policy access state.
+	r.Admins = removeIdentity(r.Admins, id)
+	r.ReadOnly = removeIdentity(r.ReadOnly, id)
+	r.Blocked = removeIdentity(r.Blocked, id)
 	r.Members = append(r.Members, id)
 	return r.Validate()
 }
@@ -306,46 +343,62 @@ func (r Record) IsMember(id identity.ID) bool {
 	return containsIdentity(r.Members, id)
 }
 
+func (r Record) EffectiveJoinMode() JoinMode {
+	if r.JoinMode == "" {
+		return JoinOpen
+	}
+	return r.JoinMode
+}
+
+func (r Record) HasApplication(id identity.ID) bool {
+	return containsIdentity(r.Applications, id)
+}
+
+func (r *Record) AddApplication(applicant identity.ID) error {
+	if !applicant.Valid() {
+		return fmt.Errorf("%w: invalid applicant", ErrInvalidRecord)
+	}
+	if r.IsMember(applicant) {
+		return ErrDuplicateMember
+	}
+	r.Blocked = removeIdentity(r.Blocked, applicant)
+	if !containsIdentity(r.Applications, applicant) {
+		r.Applications = append(r.Applications, applicant)
+	}
+	return r.Validate()
+}
+
+func (r *Record) ApproveApplication(target identity.ID, now time.Time) error {
+	if !containsIdentity(r.Applications, target) {
+		return ErrForbidden
+	}
+	saved := append([]identity.ID(nil), r.Applications...)
+	r.Applications = removeIdentity(r.Applications, target)
+	if err := r.AddMember(target); err != nil {
+		r.Applications = saved
+		return err
+	}
+	touch(r, now)
+	return r.Validate()
+}
+
+func (r *Record) RejectApplication(target identity.ID, now time.Time) error {
+	if !containsIdentity(r.Applications, target) {
+		return ErrForbidden
+	}
+	r.Applications = removeIdentity(r.Applications, target)
+	touch(r, now)
+	return r.Validate()
+}
+
 func (r Record) RoleOf(id identity.ID) Role {
 	if id == r.Creator {
 		return RoleCreator
 	}
-	if containsIdentity(r.Admins, id) {
-		return RoleAdmin
-	}
-	if containsIdentity(r.ReadOnly, id) {
-		return RoleReadOnly
-	}
 	if r.IsMember(id) {
 		return RoleMember
 	}
-	if containsIdentity(r.Blocked, id) {
-		return RoleBlocked
-	}
 	return ""
-}
-
-func (r Record) IsReadOnly(id identity.ID) bool {
-	return r.RoleOf(id) == RoleReadOnly
-}
-
-func (r *Record) SetRole(target identity.ID, role Role, now time.Time) error {
-	if target == r.Creator || !r.IsMember(target) {
-		return ErrForbidden
-	}
-	if role != RoleAdmin && role != RoleMember && role != RoleReadOnly {
-		return fmt.Errorf("%w: invalid role %q", ErrInvalidRecord, role)
-	}
-	r.Admins = removeIdentity(r.Admins, target)
-	r.ReadOnly = removeIdentity(r.ReadOnly, target)
-	switch role {
-	case RoleAdmin:
-		r.Admins = append(r.Admins, target)
-	case RoleReadOnly:
-		r.ReadOnly = append(r.ReadOnly, target)
-	}
-	touch(r, now)
-	return r.Validate()
 }
 
 func (r *Record) KickMember(target identity.ID, now time.Time) error {
@@ -358,17 +411,7 @@ func (r *Record) KickMember(target identity.ID, now time.Time) error {
 	r.Members = removeIdentity(r.Members, target)
 	r.Admins = removeIdentity(r.Admins, target)
 	r.ReadOnly = removeIdentity(r.ReadOnly, target)
-	if !containsIdentity(r.Blocked, target) {
-		r.Blocked = append(r.Blocked, target)
-	}
-	touch(r, now)
-	return r.Validate()
-}
-
-func (r *Record) Unblock(target identity.ID, now time.Time) error {
-	if !containsIdentity(r.Blocked, target) {
-		return nil
-	}
+	r.Applications = removeIdentity(r.Applications, target)
 	r.Blocked = removeIdentity(r.Blocked, target)
 	touch(r, now)
 	return r.Validate()

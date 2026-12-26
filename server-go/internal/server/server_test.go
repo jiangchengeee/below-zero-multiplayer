@@ -239,7 +239,10 @@ func TestPersistentWorldManagementLifecycle(t *testing.T) {
 	if _, err := manager.ImportBase(actorID, worldID, bytes.NewReader([]byte("base save"))); err != nil {
 		t.Fatal(err)
 	}
-	srv.handleWorldList(client)
+	srv.handleWorldList(client, proto.Message{
+		Type: proto.TypeWorldList,
+		Args: []string{""},
+	})
 	item := strings.Split(string(<-client.Send), " ")
 	if item[0] != "WORLD_ITEM" || item[1] != worldID || item[3] != "READY" {
 		t.Fatalf("world item = %v", item)

@@ -47,6 +47,14 @@ func New(store *worldstore.Store) *Manager {
 }
 
 func (m *Manager) Create(creator identity.ID, name string, maxPlayers int) (world.Record, error) {
+	return m.CreateWithPolicy(
+		creator, name, maxPlayers, world.JoinOpen, false)
+}
+
+func (m *Manager) CreateWithPolicy(
+	creator identity.ID, name string, maxPlayers int,
+	joinMode world.JoinMode, public bool,
+) (world.Record, error) {
 	if !creator.Valid() {
 		return world.Record{}, ErrInvalidInput
 	}
@@ -73,7 +81,8 @@ func (m *Manager) Create(creator identity.ID, name string, maxPlayers int) (worl
 		if idErr != nil {
 			return world.Record{}, idErr
 		}
-		record, recordErr := world.New(id, name, creator, maxPlayers, m.now())
+		record, recordErr := world.NewWithPolicy(
+			id, name, creator, maxPlayers, joinMode, public, m.now())
 		if recordErr != nil {
 			return world.Record{}, recordErr
 		}
@@ -129,69 +138,7 @@ func (m *Manager) Get(worldID string) (world.Record, error) {
 	return m.store.Get(worldID)
 }
 
-// SetMemberRole lets the creator manage all non-creator members. Admins may
-// only toggle ordinary members between member and readonly; they cannot
-// create peers or modify the creator/other admins.
-func (m *Manager) SetMemberRole(
-	actor, target identity.ID, worldID string, role world.Role,
-) (world.Record, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var updated world.Record
-	_, err := m.store.Update(worldID, func(record *world.Record) error {
-		actorRole := record.RoleOf(actor)
-		if actorRole != world.RoleCreator && actorRole != world.RoleAdmin {
-			return world.ErrForbidden
-		}
-		targetRole := record.RoleOf(target)
-		if targetRole == world.RoleCreator || target == actor {
-			return world.ErrForbidden
-		}
-		if actorRole == world.RoleAdmin {
-			if targetRole == world.RoleAdmin ||
-				(role != world.RoleMember && role != world.RoleReadOnly) {
-				return world.ErrForbidden
-			}
-		}
-		if record.Status == world.StatusActive && target == record.Coordinator &&
-			role == world.RoleReadOnly {
-			return world.ErrActiveCoordinator
-		}
-		if err := record.SetRole(target, role, m.now()); err != nil {
-			return err
-		}
-		updated = *record
-		return nil
-	})
-	return updated, err
-}
-
 func (m *Manager) KickMember(
-	actor, target identity.ID, worldID string,
-) (world.Record, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var updated world.Record
-	_, err := m.store.Update(worldID, func(record *world.Record) error {
-		actorRole := record.RoleOf(actor)
-		targetRole := record.RoleOf(target)
-		if actorRole != world.RoleCreator && actorRole != world.RoleAdmin {
-			return world.ErrForbidden
-		}
-		if targetRole == world.RoleCreator || target == actor ||
-			(actorRole == world.RoleAdmin && targetRole == world.RoleAdmin) {
-			return world.ErrForbidden
-		}
-		if err := record.KickMember(target, m.now()); err != nil {
-			return err
-		}
-		updated = *record
-		return nil
-	})
-	return updated, err
-}
-
-func (m *Manager) UnblockMember(
 	actor, target identity.ID, worldID string,
 ) (world.Record, error) {
 	m.mu.Lock()
@@ -201,7 +148,10 @@ func (m *Manager) UnblockMember(
 		if record.Creator != actor {
 			return ErrNotCreator
 		}
-		if err := record.Unblock(target, m.now()); err != nil {
+		if target == record.Creator || target == actor || !record.IsMember(target) {
+			return world.ErrForbidden
+		}
+		if err := record.KickMember(target, m.now()); err != nil {
 			return err
 		}
 		updated = *record
@@ -234,6 +184,125 @@ func (m *Manager) Join(actor identity.ID, worldID string) (world.Record, error) 
 	return joined, err
 }
 
+// RequestJoin applies the world's access policy. Direct worlds add the
+// identity immediately; application worlds persist a pending request for the
+// creator to approve.
+func (m *Manager) RequestJoin(
+	actor identity.ID, worldID string,
+) (world.Record, bool, error) {
+	if !actor.Valid() {
+		return world.Record{}, false, ErrInvalidInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var joined world.Record
+	pending := false
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if record.Status == world.StatusDeleting || record.Status == world.StatusDeleted {
+			return world.ErrInvalidTransition
+		}
+		if record.IsMember(actor) {
+			joined = *record
+			return nil
+		}
+		if len(record.Members) >= record.MaxPlayers {
+			return world.ErrFull
+		}
+		if record.EffectiveJoinMode() == world.JoinApply {
+			if err := record.AddApplication(actor); err != nil {
+				return err
+			}
+			pending = true
+			joined = *record
+			return nil
+		}
+		if err := record.AddMember(actor); err != nil {
+			return err
+		}
+		joined = *record
+		return nil
+	})
+	return joined, pending, err
+}
+
+func (m *Manager) ApproveApplication(
+	actor, target identity.ID, worldID string,
+) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var updated world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if record.Creator != actor {
+			return ErrNotCreator
+		}
+		if err := record.ApproveApplication(target, m.now()); err != nil {
+			return err
+		}
+		updated = *record
+		return nil
+	})
+	return updated, err
+}
+
+func (m *Manager) RejectApplication(
+	actor, target identity.ID, worldID string,
+) (world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var updated world.Record
+	_, err := m.store.Update(worldID, func(record *world.Record) error {
+		if record.Creator != actor {
+			return ErrNotCreator
+		}
+		if err := record.RejectApplication(target, m.now()); err != nil {
+			return err
+		}
+		updated = *record
+		return nil
+	})
+	return updated, err
+}
+
+func (m *Manager) ListLobby(
+	actor identity.ID, query string,
+) ([]world.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if query != "" {
+		record, err := m.store.Get(query)
+		if err != nil {
+			return []world.Record{}, nil
+		}
+		if record.Status == world.StatusDeleted ||
+			record.Status == world.StatusDeleting {
+			return []world.Record{}, nil
+		}
+		return []world.Record{record}, nil
+	}
+	records, storeErr := m.store.List()
+	result := make([]world.Record, 0)
+	for _, record := range records {
+		if record.Status == world.StatusDeleted ||
+			record.Status == world.StatusDeleting {
+			continue
+		}
+		if record.Public || record.IsMember(actor) {
+			result = append(result, record)
+		}
+	}
+	sortWorlds(result)
+	return result, storeErr
+}
+
+func sortWorlds(records []world.Record) {
+	sort.SliceStable(records, func(i, j int) bool {
+		if records[i].LastPlayedAt.Equal(records[j].LastPlayedAt) {
+			return records[i].CreatedAt.After(records[j].CreatedAt)
+		}
+		return records[i].LastPlayedAt.After(records[j].LastPlayedAt)
+	})
+}
+
 func (m *Manager) ListFor(actor identity.ID) ([]world.Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -244,12 +313,7 @@ func (m *Manager) ListFor(actor identity.ID) ([]world.Record, error) {
 			result = append(result, record)
 		}
 	}
-	sort.SliceStable(result, func(i, j int) bool {
-		if result[i].LastPlayedAt.Equal(result[j].LastPlayedAt) {
-			return result[i].CreatedAt.After(result[j].CreatedAt)
-		}
-		return result[i].LastPlayedAt.After(result[j].LastPlayedAt)
-	})
+	sortWorlds(result)
 	return result, storeErr
 }
 

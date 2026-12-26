@@ -21,7 +21,7 @@ func TestClientSchemaCoversEveryInboundDispatchType(t *testing.T) {
 		TypeWorldClose, TypeWorldDelete, TypeWorldRestore,
 		TypeWorldImportBegin, TypeWorldImportFile, TypeWorldImportReady,
 		TypeWorldDownloadReq, TypeWorldRestoreReq, TypeWorldMembersReq,
-		TypeWorldMemberRole, TypeWorldMemberKick, TypeWorldMemberUnblock,
+		TypeWorldMemberKick, TypeWorldMemberApprove, TypeWorldMemberReject,
 		TypeLeaseAcquire, TypeLeaseRenew, TypeLeaseRelease,
 		TypeSimAcquire, TypeSimRenew, TypeSimRelease,
 		TypeBase, TypeBaseDelta, TypeBaseGone, TypeGhost, TypeGhostGone,
@@ -91,7 +91,11 @@ func TestEveryClientShapeAcceptsBoundaryAndRejectsMalformedFrames(t *testing.T) 
 		}
 		if shape.maxArgs > 0 {
 			t.Run(typ+"/oversized-arg", func(t *testing.T) {
-				args := make([]string, shape.minArgs)
+				size := shape.minArgs
+				if size == 0 {
+					size = 1
+				}
+				args := make([]string, size)
 				for index := range args {
 					args[index] = "1"
 				}

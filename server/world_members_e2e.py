@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fast real-process E2E for World roles, read-only enforcement and kicks."""
+"""Real-process E2E for lobby policy, applications, creator kick and persistence."""
 
 from __future__ import annotations
 
@@ -24,8 +24,9 @@ from world_restart_e2e import (
 
 IDENTITIES = {
     "creator": "anon:00000000000000000000000000000001",
-    "admin": "anon:00000000000000000000000000000002",
-    "reader": "anon:00000000000000000000000000000003",
+    "first": "anon:00000000000000000000000000000002",
+    "second": "anon:00000000000000000000000000000003",
+    "third": "anon:00000000000000000000000000000004",
 }
 
 
@@ -38,33 +39,72 @@ def connect(port: int, name: str, role: str) -> WorldClient:
     )
 
 
-def wait_role(client: WorldClient, world_id: str, target: str,
-              role: str, timeout: float = 5.0) -> None:
+def create_world(
+    creator: WorldClient, name: str, max_players: int, join_mode: str, public: bool,
+) -> str:
+    creator.send(
+        "WORLD_CREATE", name, max_players, join_mode, "1" if public else "0")
+    created = creator.wait_for({"WORLD_CREATED", "WORLD_ERROR"})
+    if created[0] != "WORLD_CREATED":
+        raise RuntimeError(f"create failed: {created}")
+    if created[4] != str(max_players) or created[5] != join_mode \
+            or created[6] != ("1" if public else "0"):
+        raise RuntimeError(f"created policy mismatch: {created}")
+    return created[1]
+
+
+def lobby(client: WorldClient, query: str = "") -> list[list[str]]:
+    client.send("WORLD_LIST", query)
+    items: list[list[str]] = []
+    while True:
+        message = client.wait_for({"WORLD_ITEM", "WORLD_LIST_END", "WORLD_ERROR"})
+        if message[0] == "WORLD_ERROR":
+            raise RuntimeError(f"{client.name}: lobby failed {message[1:]}")
+        if message[0] == "WORLD_LIST_END":
+            return items
+        items.append(message)
+
+
+def members(
+    client: WorldClient, world_id: str,
+) -> tuple[dict[str, tuple[str, bool]], list[str]]:
+    client.send("WORLD_MEMBERS_REQ", world_id)
+    result: dict[str, tuple[str, bool]] = {}
+    applicants: list[str] = []
+    while True:
+        message = client.wait_for({
+            "WORLD_MEMBER", "WORLD_APPLICANT", "WORLD_MEMBERS_END", "WORLD_ERROR",
+        })
+        if message[0] == "WORLD_ERROR":
+            raise RuntimeError(f"{client.name}: members failed {message[1:]}")
+        if message[0] == "WORLD_MEMBERS_END":
+            return result, applicants
+        if message[0] == "WORLD_APPLICANT":
+            applicants.append(message[2])
+        else:
+            result[message[2]] = (message[3], message[4] == "1")
+
+
+def leave_and_wait(client: WorldClient) -> None:
+    client.send("ROOM_LEAVE")
+    client.send("ROOM_INFO")
+    client.wait_for(
+        {"ROOM_INFO_END", "ERROR", "ROOM_DISSOLVED"},
+        predicate=lambda item: item[0] != "ERROR" or item[1] == "room_not_joined",
+    )
+
+
+def wait_update(client: WorldClient, world_id: str, target: str, role: str) -> None:
     message = client.wait_for(
         {"WORLD_MEMBER_UPDATED", "WORLD_ERROR"},
-        timeout=timeout,
         predicate=lambda item: (
             item[0] == "WORLD_ERROR"
             or (item[0] == "WORLD_MEMBER_UPDATED"
-                and item[1] == world_id
-                and item[2] == target)
+                and item[1] == world_id and item[2] == target)
         ),
     )
     if message[0] != "WORLD_MEMBER_UPDATED" or message[3] != role:
-        raise RuntimeError(f"{client.name}: unexpected role update {message}")
-
-
-def member_roles(client: WorldClient, world_id: str) -> dict[str, tuple[str, bool]]:
-    client.send("WORLD_MEMBERS_REQ", world_id)
-    roles: dict[str, tuple[str, bool]] = {}
-    while True:
-        message = client.wait_for(
-            {"WORLD_MEMBER", "WORLD_MEMBERS_END", "WORLD_ERROR"})
-        if message[0] == "WORLD_ERROR":
-            raise RuntimeError(f"{client.name}: list members failed {message[1:]}")
-        if message[0] == "WORLD_MEMBERS_END":
-            return roles
-        roles[message[2]] = (message[3], message[4] == "1")
+        raise RuntimeError(f"{client.name}: expected {role}, got {message}")
 
 
 def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
@@ -72,121 +112,147 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
     root.mkdir()
     server = start_server(binary, root, port, work_dir / "server-1.log")
     clients: list[WorldClient] = []
-    world_id = ""
+    public_id = ""
+    private_id = ""
+    direct_id = ""
     try:
         creator = connect(port, "creator", "creator")
-        admin = connect(port, "admin", "admin")
-        reader = connect(port, "reader", "reader")
-        clients = [creator, admin, reader]
-        creator.send("WORLD_CREATE", "Role E2E", 4)
-        created = creator.wait_for({"WORLD_CREATED", "WORLD_ERROR"})
-        if created[0] == "WORLD_ERROR":
-            raise RuntimeError(f"create failed: {created[1:]}")
-        world_id = created[1]
-        upload_base(creator, world_id, port, b"role-e2e-base")
-        creator.send("WORLD_OPEN", world_id)
-        creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-        for client in (admin, reader):
-            client.send("WORLD_JOIN", world_id)
-            joined = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-            if joined[0] == "WORLD_ERROR":
-                raise RuntimeError(f"{client.name}: join failed {joined[1:]}")
+        first = connect(port, "first", "first")
+        second = connect(port, "second", "second")
+        third = connect(port, "third", "third")
+        clients = [creator, first, second, third]
 
-        initial = member_roles(creator, world_id)
-        expected_initial = {
-            IDENTITIES["creator"]: ("creator", True),
-            IDENTITIES["admin"]: ("member", True),
-            IDENTITIES["reader"]: ("member", True),
-        }
-        if initial != expected_initial:
-            raise RuntimeError(f"initial roles={initial}")
+        public_id = create_world(creator, "Policy Public", 4, "apply", True)
+        private_id = create_world(creator, "Policy Private", 4, "open", False)
+        upload_base(creator, public_id, port, b"policy-e2e-base")
+        creator.send("WORLD_OPEN", public_id)
+        opened = creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if opened[0] != "WORLD_OPENED":
+            raise RuntimeError(f"open failed: {opened}")
 
-        creator.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["admin"], "admin")
-        for client in clients:
-            wait_role(client, world_id, IDENTITIES["admin"], "admin")
+        visible = lobby(second)
+        visible_ids = [item[1] for item in visible]
+        if public_id not in visible_ids or private_id in visible_ids:
+            raise RuntimeError(f"public lobby visibility mismatch: {visible_ids}")
+        exact_private = lobby(second, private_id)
+        if len(exact_private) != 1 or exact_private[0][1] != private_id \
+                or exact_private[0][13] != "":
+            raise RuntimeError(f"private exact search mismatch: {exact_private}")
+        if lobby(second, "world_missing1234"):
+            raise RuntimeError("missing exact UID returned lobby rows")
+        own_ids = [item[1] for item in lobby(creator)]
+        if public_id not in own_ids or private_id not in own_ids:
+            raise RuntimeError(f"creator cannot see own private world: {own_ids}")
+        public_item = next(item for item in visible if item[1] == public_id)
+        if public_item[11:14] != ["apply", "1", ""]:
+            raise RuntimeError(f"public item policy/access mismatch: {public_item}")
 
-        admin.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["reader"], "readonly")
-        for client in clients:
-            wait_role(client, world_id, IDENTITIES["reader"], "readonly")
-
-        reader.send("LEASE_ACQUIRE", "reader-lease", "container:box", "transient", 3000)
-        denied = reader.wait_for({"LEASE_GRANTED", "LEASE_DENIED"})
-        if denied[:4] != ["LEASE_DENIED", "reader-lease", "container:box", "read_only"]:
-            raise RuntimeError(f"readonly acquire was not denied: {denied}")
-        reader.send("CONT_MOVE", "item", "box", "42")
-        denied = reader.wait_for({"CONT_MOVE", "LEASE_DENIED", "WORLD_ERROR"})
-        if denied[:4] != ["LEASE_DENIED", "mutation", "container:box", "read_only"]:
-            raise RuntimeError(f"readonly mutation was not denied: {denied}")
-        reader.send(
-            "SIM_ACQUIRE", "reader-sim", "creature:fish-role",
-            "transient", 3000)
-        denied = reader.wait_for({"SIM_GRANTED", "SIM_DENIED"})
-        if denied != ["SIM_DENIED", "reader-sim", "creature:fish-role", "read_only"]:
-            raise RuntimeError(f"readonly simulation claim was not denied: {denied}")
-        reader.send(
-            "ENTITY_FIELDS", "seatrucktopology", "world", "delta", "bad")
-        denied = reader.wait_for({"ENTITY_FIELDS", "LEASE_DENIED", "WORLD_ERROR"})
-        if denied[:4] != [
-                "LEASE_DENIED", "mutation", "seatrucktopology:world", "read_only"]:
-            raise RuntimeError(f"readonly topology write was not denied: {denied}")
-        reader.send("PLAYER_STATE", "MVoKSVZOCWl0ZW0JNDIK")
-        denied = reader.wait_for({"WORLD_ERROR"})
-        if denied != ["WORLD_ERROR", "player", "read_only"]:
-            raise RuntimeError(f"readonly private state was not denied: {denied}")
-
-        # Admin cannot create peers or touch the creator, but may kick ordinary
-        # and read-only members.
-        admin.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["reader"], "admin")
-        forbidden = admin.wait_for({"WORLD_ERROR"})
-        if forbidden[1:] != ["role", "forbidden"]:
-            raise RuntimeError(f"admin promoted peer: {forbidden}")
-        admin.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["creator"], "readonly")
-        forbidden = admin.wait_for({"WORLD_ERROR"})
-        if forbidden[1:] != ["role", "forbidden"]:
-            raise RuntimeError(f"admin changed creator: {forbidden}")
-
-        admin.send("WORLD_MEMBER_KICK", world_id, IDENTITIES["reader"])
-        for client in (creator, admin, reader):
-            wait_role(client, world_id, IDENTITIES["reader"], "blocked")
-        reader.send("WORLD_JOIN", world_id)
-        blocked = reader.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-        if blocked[1:] != ["join", "blocked"]:
-            raise RuntimeError(f"blocked member rejoined: {blocked}")
-        reader.send(
-            "SIM_ACQUIRE", "blocked-sim", "creature:fish-role",
-            "transient", 3000)
-        denied = reader.wait_for({"SIM_GRANTED", "SIM_DENIED"})
-        if denied != [
-                "SIM_DENIED", "blocked-sim", "creature:fish-role",
-                "not_in_session"]:
-            raise RuntimeError(f"blocked member simulation claim was not denied: {denied}")
-
-        creator.send("WORLD_MEMBER_UNBLOCK", world_id, IDENTITIES["reader"])
-        unblocked = creator.wait_for(
-            {"WORLD_MEMBER_UPDATED"},
-            predicate=lambda item: item[2] == IDENTITIES["reader"],
+        first.send("WORLD_JOIN", public_id)
+        pending = first.wait_for({"WORLD_JOIN_PENDING", "WORLD_OPENED", "WORLD_ERROR"})
+        if pending != ["WORLD_JOIN_PENDING", public_id]:
+            raise RuntimeError(f"application was not pending: {pending}")
+        applicant = creator.wait_for(
+            {"WORLD_APPLICANT"},
+            predicate=lambda item: item[1] == public_id
+            and item[2] == IDENTITIES["first"],
         )
-        if unblocked[3] != "unblocked":
-            raise RuntimeError(f"unblock failed: {unblocked}")
-        reader.send("WORLD_JOIN", world_id)
-        rejoined = reader.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if applicant[2] != IDENTITIES["first"]:
+            raise RuntimeError(f"creator applicant notice mismatch: {applicant}")
+
+        first.send("WORLD_MEMBERS_REQ", public_id)
+        denied_members = first.wait_for({"WORLD_ERROR"})
+        if denied_members != ["WORLD_ERROR", "members", "not_member"]:
+            raise RuntimeError(f"pending applicant listed members: {denied_members}")
+        second.send("WORLD_MEMBER_APPROVE", public_id, IDENTITIES["first"])
+        forbidden = second.wait_for({"WORLD_ERROR"})
+        if forbidden != ["WORLD_ERROR", "approve", "not_creator"]:
+            raise RuntimeError(f"non-creator approved application: {forbidden}")
+
+        creator.send("WORLD_MEMBER_APPROVE", public_id, IDENTITIES["first"])
+        decided = creator.wait_for({
+            "WORLD_APPLICANT_DECIDED", "WORLD_ERROR",
+        })
+        if decided != [
+                "WORLD_APPLICANT_DECIDED", public_id, IDENTITIES["first"], "accepted"]:
+            raise RuntimeError(f"approval acknowledgement mismatch: {decided}")
+        accepted = first.wait_for({"WORLD_JOIN_ACCEPTED", "WORLD_ERROR"})
+        if accepted != ["WORLD_JOIN_ACCEPTED", public_id]:
+            raise RuntimeError(f"applicant acceptance mismatch: {accepted}")
+        wait_update(creator, public_id, IDENTITIES["first"], "member")
+        first.send("WORLD_JOIN", public_id)
+        opened = first.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if opened[0] != "WORLD_OPENED":
+            raise RuntimeError(f"approved applicant could not join: {opened}")
+
+        second.send("WORLD_JOIN", public_id)
+        if second.wait_for({"WORLD_JOIN_PENDING", "WORLD_ERROR"})[0] != "WORLD_JOIN_PENDING":
+            raise RuntimeError("second application was not pending")
+        creator.wait_for(
+            {"WORLD_APPLICANT"},
+            predicate=lambda item: item[2] == IDENTITIES["second"],
+        )
+        creator.send("WORLD_MEMBER_REJECT", public_id, IDENTITIES["second"])
+        rejected_ack = creator.wait_for({"WORLD_APPLICANT_DECIDED", "WORLD_ERROR"})
+        if rejected_ack != [
+                "WORLD_APPLICANT_DECIDED", public_id, IDENTITIES["second"], "rejected"]:
+            raise RuntimeError(f"rejection ack mismatch: {rejected_ack}")
+        rejected = second.wait_for({"WORLD_JOIN_REJECTED", "WORLD_ERROR"})
+        if rejected != ["WORLD_JOIN_REJECTED", public_id]:
+            raise RuntimeError(f"applicant rejection mismatch: {rejected}")
+
+        third.send("WORLD_JOIN", public_id)
+        if third.wait_for({"WORLD_JOIN_PENDING", "WORLD_ERROR"})[0] != "WORLD_JOIN_PENDING":
+            raise RuntimeError("third application was not pending")
+        creator.wait_for(
+            {"WORLD_APPLICANT"},
+            predicate=lambda item: item[2] == IDENTITIES["third"],
+        )
+        listed_members, pending_applicants = members(creator, public_id)
+        if listed_members != {
+            IDENTITIES["creator"]: ("creator", True),
+            IDENTITIES["first"]: ("member", True),
+        } or pending_applicants != [IDENTITIES["third"]]:
+            raise RuntimeError(
+                f"member/application list mismatch: {listed_members} {pending_applicants}")
+
+        leave_and_wait(first)
+        leave_and_wait(creator)
+
+        direct_id = create_world(creator, "Direct Full", 2, "open", True)
+        upload_base(creator, direct_id, port, b"direct-full-base")
+        creator.send("WORLD_OPEN", direct_id)
+        if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
+            raise RuntimeError("direct world open failed")
+        second.send("WORLD_JOIN", direct_id)
+        if second.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
+            raise RuntimeError("direct join did not become a member immediately")
+        third.send("WORLD_JOIN", direct_id)
+        full = third.wait_for({"WORLD_ERROR"})
+        if full != ["WORLD_ERROR", "join", "session_full"]:
+            raise RuntimeError(f"full direct join mismatch: {full}")
+
+        creator.pending.clear()
+        second.pending.clear()
+        creator.send("WORLD_MEMBER_KICK", direct_id, IDENTITIES["second"])
+        kicked_creator = creator.wait_for({
+            "ROOM_LEFT", "WORLD_MEMBER_UPDATED", "WORLD_ERROR",
+        })
+        if kicked_creator[0] == "ROOM_LEFT":
+            kicked_creator = creator.wait_for({"WORLD_MEMBER_UPDATED", "WORLD_ERROR"})
+        if kicked_creator != [
+                "WORLD_MEMBER_UPDATED", direct_id, IDENTITIES["second"], "kicked"]:
+            raise RuntimeError(f"kick update mismatch: {kicked_creator}")
+        kicked_member = second.wait_for({"WORLD_MEMBER_UPDATED", "WORLD_ERROR"})
+        if kicked_member != [
+                "WORLD_MEMBER_UPDATED", direct_id, IDENTITIES["second"], "kicked"]:
+            raise RuntimeError(f"kicked client notice mismatch: {kicked_member}")
+        second.send("WORLD_JOIN", direct_id)
+        rejoined = second.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
         if rejoined[0] != "WORLD_OPENED":
-            raise RuntimeError(f"unblocked member could not rejoin: {rejoined}")
-        # Unblock restores access as a normal member; apply read-only again
-        # before restart to verify the role itself is durable.
-        creator.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["reader"], "readonly")
-        for client in clients:
-            wait_role(client, world_id, IDENTITIES["reader"], "readonly")
-
-        creator.send("WORLD_MEMBER_ROLE", world_id, IDENTITIES["creator"], "readonly")
-        forbidden = creator.wait_for({"WORLD_ERROR"})
-        if forbidden[1:] != ["role", "forbidden"]:
-            raise RuntimeError(f"creator changed own role: {forbidden}")
-
-        creator.send("WORLD_CLOSE", world_id)
-        closed = creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
-        if closed[0] != "WORLD_CLOSED":
-            raise RuntimeError(f"close failed: {closed}")
+            raise RuntimeError(f"kicked member could not cleanly rejoin: {rejoined}")
+        creator.send("WORLD_CLOSE", direct_id)
+        if creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})[0] != "WORLD_CLOSED":
+            raise RuntimeError("direct world close failed")
     finally:
         for client in clients:
             client.close()
@@ -195,51 +261,58 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
     server = start_server(binary, root, port, work_dir / "server-2.log")
     reopened: list[WorldClient] = []
     try:
-        creator = connect(port, "creator", "creator")
-        admin = connect(port, "admin", "admin")
-        reader = connect(port, "reader", "reader")
-        reopened = [creator, admin, reader]
-        reader.send("WORLD_OPEN", world_id)
-        denied_open = reader.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-        if denied_open[1:] != ["open", "read_only_cannot_coordinate"]:
-            raise RuntimeError(f"readonly opened empty world: {denied_open}")
+        creator = connect(port, "creator-2", "creator")
+        first = connect(port, "first-2", "first")
+        second = connect(port, "second-2", "second")
+        third = connect(port, "third-2", "third")
+        reopened = [creator, first, second, third]
 
-        creator.send("WORLD_OPEN", world_id)
-        creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-        for client in (admin, reader):
-            client.send("WORLD_JOIN", world_id)
-            joined = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-            if joined[0] != "WORLD_OPENED":
-                raise RuntimeError(f"reopen join failed: {joined}")
-        persisted = member_roles(creator, world_id)
-        expected = {
-            IDENTITIES["creator"]: ("creator", True),
-            IDENTITIES["admin"]: ("admin", True),
-            IDENTITIES["reader"]: ("readonly", True),
-        }
-        if persisted != expected:
-            raise RuntimeError(f"roles after restart={persisted}")
+        restarted_lobby = lobby(second)
+        restarted_ids = [item[1] for item in restarted_lobby]
+        if public_id not in restarted_ids or private_id in restarted_ids:
+            raise RuntimeError(f"persisted public/private lobby mismatch: {restarted_ids}")
+        private_exact = lobby(second, private_id)
+        if len(private_exact) != 1 or private_exact[0][1] != private_id:
+            raise RuntimeError(f"persisted exact search mismatch: {private_exact}")
 
-        admin.acquire_lease("container:role-box")
-        admin.send("CONT_MOVE", "role-item", "role-box", "42")
-        echo = admin.wait_for(
-            {"CONT_MOVE", "LEASE_DENIED", "WORLD_ERROR"},
-            predicate=lambda item: item[0] != "CONT_MOVE"
-            or item[1] == str(admin.player_id),
-        )
-        if echo[0] != "CONT_MOVE":
-            raise RuntimeError(f"admin mutation failed: {echo}")
-        admin.release_lease("container:role-box")
-        creator.send("WORLD_CLOSE", world_id)
-        creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
-        manifest = json.loads((root / world_id / "manifest.json").read_text())
-        if manifest.get("status") != "OFFLINE":
-            raise RuntimeError(f"world did not checkpoint offline: {manifest}")
+        persisted_members, persisted_applications = members(creator, public_id)
+        if persisted_members != {
+            IDENTITIES["creator"]: ("creator", False),
+            IDENTITIES["first"]: ("member", False),
+        } or persisted_applications != [IDENTITIES["third"]]:
+            raise RuntimeError(
+                f"restart membership/application mismatch: "
+                f"{persisted_members} {persisted_applications}")
+
+        creator.send("WORLD_OPEN", public_id)
+        if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
+            raise RuntimeError("persisted apply world reopen failed")
+        creator.send("WORLD_MEMBER_APPROVE", public_id, IDENTITIES["third"])
+        accepted = creator.wait_for({"WORLD_APPLICANT_DECIDED", "WORLD_ERROR"})
+        if accepted[0] != "WORLD_APPLICANT_DECIDED" or accepted[3] != "accepted":
+            raise RuntimeError(f"persisted application approval failed: {accepted}")
+        third.send("WORLD_JOIN", public_id)
+        if third.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
+            raise RuntimeError("persisted approved member could not join")
+        creator.send("WORLD_CLOSE", public_id)
+        if creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})[0] != "WORLD_CLOSED":
+            raise RuntimeError("persisted apply world close failed")
+
+        manifest = json.loads((root / public_id / "manifest.json").read_text())
+        if manifest.get("join_mode") != "apply" or manifest.get("public") is not True:
+            raise RuntimeError(f"manifest policy not persisted: {manifest}")
         return {
             "ok": True,
-            "world_id": world_id,
-            "roles_after_restart": persisted,
-            "admin_mutation_revision": manifest["checkpoint_revision"],
+            "world_id": public_id,
+            "private_world_id": private_id,
+            "direct_world_id": direct_id,
+            "public_lobby_visible": True,
+            "private_lobby_hidden": True,
+            "exact_uid_search": True,
+            "apply_pending_approve_reject": True,
+            "direct_join_and_full": True,
+            "creator_kick_and_rejoin": True,
+            "policy_and_applications_persisted": True,
         }
     finally:
         for client in reopened:
@@ -251,7 +324,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keep", action="store_true")
     parser.add_argument(
-        "--record-dir", default=str(Path(__file__).resolve().parent.parent / "docs" / "acceptance"))
+        "--record-dir",
+        default=str(Path(__file__).resolve().parent.parent / "docs" / "acceptance"),
+    )
     args = parser.parse_args()
     work_dir = Path(tempfile.mkdtemp(prefix="bzm-members-e2e-"))
     binary = work_dir / "bzm-server"
@@ -266,7 +341,7 @@ def main() -> int:
         path = Path(args.record_dir)
         path.mkdir(parents=True, exist_ok=True)
         stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        report_path = path / f"p1-members-{stamp}.json"
+        report_path = path / f"1.0-room-policy-{stamp}.json"
         report_path.write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",

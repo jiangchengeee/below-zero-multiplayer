@@ -35,8 +35,7 @@ func (s *Server) handoffRuntimeWorld(r *room.Room, departing *hub.Client) bool {
 			continue
 		}
 		to, identityOK := persistentIdentity(successor)
-		if !identityOK || to == from || !record.IsMember(to) ||
-			record.IsReadOnly(to) {
+		if !identityOK || to == from || !record.IsMember(to) {
 			continue
 		}
 
