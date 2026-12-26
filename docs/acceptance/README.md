@@ -51,6 +51,8 @@
 | 独立实体并发与共享 lease 串行 | [1.0-entity-concurrency-20261226T022706Z.json](1.0-entity-concurrency-20261226T022706Z.json) |
 | 旧 epoch 迟到消息隔离 | [1.0-stale-epoch-messages-20261226T022834Z.json](1.0-stale-epoch-messages-20261226T022834Z.json) |
 | 重同步风暴上界 | [1.0-resync-storm-bound-20261226T024000Z.json](1.0-resync-storm-bound-20261226T024000Z.json) |
+| TCP 丢行/重复/乱序/延迟故障与最终一致性 | [1.0-tcp-fault-proxy-20261226T034835Z.json](1.0-tcp-fault-proxy-20261226T034835Z.json) |
+| KCP 可靠重传与裸 UDP 丢包故障 | [1.0-kcp-fault-proxy-20261226T034835Z.json](1.0-kcp-fault-proxy-20261226T034835Z.json) |
 | 服务端 SIGKILL 后的机器与拓扑恢复 | [1.0-server-sigkill-recovery-20261226T030045Z.json](1.0-server-sigkill-recovery-20261226T030045Z.json) |
 | 4/4 容量与 P2 成员重入 | [1.0-room-capacity-p2-20261226T023026Z.json](1.0-room-capacity-p2-20261226T023026Z.json) |
 | P2 激活集合恢复与实时隔离 | [1.0-p2-active-set-20261226T023433Z.json](1.0-p2-active-set-20261226T023433Z.json) |
@@ -77,3 +79,13 @@
 - host 在释放 simulation owner 前捕获并发布 `target_kind=none / target_uid="" / target_locked=0 / aggression=0`。
 - guest 接管 creature owner 后保持空目标和零攻击性；不存在新 owner 锁死旧目标。
 - Go 与 Unity 重启后，reopen 从持久 World 恢复相同的四个安全字段；临时插件和存档已恢复。
+
+## FLT-01 / FLT-02 TCP 与 KCP 故障
+
+成功记录：
+[1.0-tcp-fault-proxy-20261226T034835Z.json](1.0-tcp-fault-proxy-20261226T034835Z.json)、
+[1.0-kcp-fault-proxy-20261226T034835Z.json](1.0-kcp-fault-proxy-20261226T034835Z.json)
+
+- TCP 行代理实际注入 1 次重复写、1 次下行丢弃和 3 次延迟乱序；重复写只增加 1 个 revision，丢弃的机器 delta 通过 materialized 重同步恢复。迟到机器的旧 lease、旧拓扑 lease 和旧 creature simulation 写入全部返回 `lease_denied:not_owned`，最终机器 `222`、拓扑 generation `2`、creature aggression `0.1`，owner 保持 guest/host/guest。
+- KCP 测试在真实 UDP 代理上丢弃 15 个 KCP 包和 15 个裸 UDP 包、重复 26 个、延迟 19 个；观察到 10 次 KCP 数据段重传，机器、拓扑与 Creature 最终状态和 owner 全部一致。
+- 同一 socket 的 80 个不可靠位置样本只送达 65 个唯一包并出现 12 个重复，验证裸 UDP 不会伪装成可靠状态；`go test -race` 通过。

@@ -93,6 +93,12 @@ python3 tools/run_container_e2e.py \
   --scenario persistent-attack --timeout 900 --settle 10 --after-action 12
 python3 tools/run_container_e2e.py \
   --scenario persistent-attack-missing --timeout 900
+cd server
+python3 world_fault_e2e.py
+python3 world_load_e2e.py --duration 1200 --faults
+cd ../server-go
+go test -race ./internal/server \
+  -run TestKCPFaultCoverageForP2State -count=1 -v
 ```
 
 `persistent-attack` 只有两端结果都满足以下条件才算通过：

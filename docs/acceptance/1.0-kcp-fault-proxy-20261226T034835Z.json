@@ -1,0 +1,43 @@
+{
+  "recorded_at": "2026-12-26T03:48:35Z",
+  "scenario": "TestKCPFaultCoverageForP2State",
+  "ok": true,
+  "race_test_passed": true,
+  "udp_packets": {
+    "total": 355,
+    "client_to_server": 170,
+    "server_to_client": 185,
+    "kcp_dropped": 15,
+    "raw_udp_dropped": 15,
+    "duplicated": 26,
+    "delayed": 19,
+    "observed_kcp_retransmissions": 10
+  },
+  "unreliable_channel": {
+    "sent": 80,
+    "unique_delivered": 65,
+    "duplicate_delivered": 12
+  },
+  "reliable_state": {
+    "machine": {
+      "water_time": "222",
+      "salt_time": "1"
+    },
+    "topology": {
+      "generation": "3",
+      "snapshot": "MgpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdlCUEJLQltYWluOkEK"
+    },
+    "creature": {
+      "health": "0.7",
+      "aggression": "0.1",
+      "action": "idle"
+    }
+  },
+  "final_owners": {
+    "machine": "guest",
+    "topology": "host",
+    "creature": "guest"
+  },
+  "reliable_retry_bounded": true,
+  "source": "server-go/internal/server/kcp_fault_e2e_test.go"
+}

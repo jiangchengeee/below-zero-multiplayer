@@ -1,0 +1,33 @@
+{
+  "recorded_at": "2026-12-26T03:48:35Z",
+  "scenario": "world_fault_e2e",
+  "ok": true,
+  "errors": [],
+  "world_id": "world_9bd4c717c5a6b274",
+  "final_revision": 6,
+  "injected_faults": {
+    "host_duplicate": 1,
+    "host_delay": 2,
+    "guest_drop": 1,
+    "guest_delay": 1
+  },
+  "checks": {
+    "duplicate_entity_write_revision": 1,
+    "dropped_live_delta_recovered_by_resync": true,
+    "delayed_old_machine_write": "lease_denied:not_owned",
+    "delayed_old_topology_write": "lease_denied:not_owned",
+    "delayed_old_creature_write": "lease_denied:not_owned",
+    "final_machine_water_time": "222",
+    "final_topology_generation": "2",
+    "final_creature_aggression": "0.1",
+    "final_owners": {
+      "machine": "guest",
+      "topology": "host",
+      "creature": "guest"
+    }
+  },
+  "source": [
+    "server/fault_proxy.py",
+    "server/world_fault_e2e.py"
+  ]
+}

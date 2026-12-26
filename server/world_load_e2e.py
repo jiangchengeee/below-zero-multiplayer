@@ -15,6 +15,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from fault_proxy import LineFaultProxy
 from world_restart_e2e import (
     SERVER_DIR,
     WorldClient,
@@ -112,22 +113,40 @@ def process_sample(pid: int) -> tuple[float, float]:
 def run(
     binary: Path, work: Path, port: int, duration: float,
     worlds: int = 4, clients_per_world: int = 4,
+    faults: bool = False,
 ) -> dict:
     root = work / "worlds"
     root.mkdir()
     server = start_server(binary, root, port, work / "server.log")
     clients: list[WorldClient] = []
+    proxies: list[LineFaultProxy] = []
+    client_proxies: dict[int, LineFaultProxy] = {}
+    proxy_seeds: list[tuple[LineFaultProxy, int]] = []
     reader_stop = threading.Event()
     readers: list[threading.Thread] = []
     sent = 0
     traffic = TrafficCounter()
     try:
+        def make_client(name: str, identity: str, seed: int) -> WorldClient:
+            client_port = port
+            if faults:
+                proxy = LineFaultProxy(
+                    "127.0.0.1", port, name + "-fault").start()
+                proxies.append(proxy)
+                proxy_seeds.append((proxy, seed))
+                client_port = proxy.port
+            client = WorldClient(
+                "127.0.0.1", client_port, name, identity)
+            if faults:
+                client_proxies[id(client)] = proxies[-1]
+            return client
+
         world_ids: list[str] = []
         connection_index = 0
         for world_index in range(worlds):
             identity = f"anon:{connection_index + 1:032x}"
-            creator = WorldClient(
-                "127.0.0.1", port, f"w{world_index}-c0", identity)
+            creator = make_client(
+                f"w{world_index}-c0", identity, connection_index)
             clients.append(creator)
             connection_index += 1
             creator.send("WORLD_CREATE", f"Load World {world_index}", 4)
@@ -141,9 +160,9 @@ def run(
             join(creator, world_id, True)
             for client_index in range(1, clients_per_world):
                 identity = f"anon:{connection_index + 1:032x}"
-                member = WorldClient(
-                    "127.0.0.1", port,
-                    f"w{world_index}-c{client_index}", identity)
+                member = make_client(
+                    f"w{world_index}-c{client_index}",
+                    identity, connection_index)
                 clients.append(member)
                 connection_index += 1
                 join(member, world_id, False)
@@ -212,10 +231,35 @@ def run(
             client.send(
                 "ENTITY_FIELDS", "creature", f"load-{index}",
                 "health", "0.8", "maxhealth", "100", "dead", "0",
-                "aggression", "0.25", "action", "SwimRandom",
+                "aggression", "0.25", "action", "idle",
                 "home_x", "0", "home_y", "-5", "home_z", "0",
             )
             owned.append((client, machine, f"basemachine:{machine_uid}"))
+
+        if faults:
+            # Enable faults only after setup so initial ownership still
+            # establishes deterministically. Seeds make fault counts
+            # reproducible without changing the soak workload.
+            for proxy, seed in proxy_seeds:
+                proxy.add_rule(
+                    "c2s", "ENTITY_FIELDS basemachine", "duplicate",
+                    triggers=24, probability=0.0015, seed=seed * 10 + 1)
+                proxy.add_rule(
+                    "c2s", "ENTITY_FIELDS creature", "delay",
+                    triggers=12, probability=0.002, delay_seconds=0.03,
+                    seed=seed * 10 + 2)
+                proxy.add_rule(
+                    "c2s", "ENTITY_FIELDS seatrucktopology", "drop",
+                    triggers=4, probability=0.08, seed=seed * 10 + 3)
+                proxy.add_rule(
+                    "c2s", "POS ", "drop",
+                    triggers=40, probability=0.002, seed=seed * 10 + 4)
+                proxy.add_rule(
+                    "s2c", "ENTITY_FIELDS ", "drop",
+                    triggers=20, probability=0.001, seed=seed * 10 + 5)
+                proxy.add_rule(
+                    "s2c", "ENTITY_FIELDS ", "duplicate",
+                    triggers=10, probability=0.0007, seed=seed * 10 + 6)
 
         for client in clients:
             reader = threading.Thread(
@@ -330,6 +374,231 @@ def run(
             tick += 1
             time.sleep(0.1)
 
+        final_state: dict[str, dict] = {}
+        if faults:
+            reader_stop.set()
+            for reader in readers:
+                reader.join(timeout=1.0)
+
+            machine_final: dict[int, str] = {}
+            creature_final: dict[int, str] = {}
+            topology_final: dict[str, str] = {}
+            topology_before: dict[str, tuple[str, str]] = {}
+
+            for world_index, world_id in enumerate(world_ids):
+                creator = clients[world_index * clients_per_world]
+                creator.send("WORLD_RESTORE_REQ", world_id)
+                before_final = collect_restore(creator, world_id)
+                snapshot = before_final.durable_entities.get(
+                    "seatrucktopology|world", {}).get("snapshot")
+                generation = before_final.durable_entities.get(
+                    "seatrucktopology|world", {}).get("generation", "0")
+                topology_before[world_id] = (generation, snapshot)
+                # Each delta is valid only from its documented predecessor.
+                topology_final[world_id] = (
+                    TOPOLOGY_RECHAIN
+                    if snapshot == TOPOLOGY_SPLIT
+                    else TOPOLOGY_SPLIT
+                )
+
+            def renew_for_final() -> None:
+                nonlocal sent
+                for index, (client, machine, _) in enumerate(owned):
+                    client.lease_sequence += 1
+                    client.simulation_sequence += 1
+                    client.send(
+                        "LEASE_RENEW",
+                        f"{client.name}-final-lr-{client.lease_sequence}",
+                        machine, "10000",
+                    )
+                    client.send(
+                        "SIM_RENEW",
+                        f"{client.name}-final-sr-{client.simulation_sequence}",
+                        machine, "12000",
+                    )
+                    client.send(
+                        "LEASE_RENEW",
+                        f"{client.name}-final-lrc-{client.lease_sequence}",
+                        f"creature:load-{index}", "10000",
+                    )
+                    client.send(
+                        "SIM_RENEW",
+                        f"{client.name}-final-src-{client.simulation_sequence}",
+                        f"creature:load-{index}", "12000",
+                    )
+                    sent += 4
+                for world_index, creator in enumerate(topology_owners):
+                    creator.lease_sequence += 1
+                    creator.send(
+                        "LEASE_RENEW",
+                        f"{creator.name}-final-lrt-{creator.lease_sequence}",
+                        "seatrucktopology:world", "10000",
+                    )
+                    sent += 1
+
+            renew_for_final()
+            for index, (client, machine, _) in enumerate(owned):
+                world_index = index // clients_per_world
+                machine_uid = machine.removeprefix("basemachine:")
+                water = str(700 + index)
+                health = f"{0.60 + (index % 20) * 0.01:.2f}"
+                machine_final[index] = water
+                creature_final[index] = health
+                client_proxy = client_proxies[id(client)]
+                machine_line = (
+                    "ENTITY_FIELDS basemachine " + machine_uid
+                    + " water_time " + water)
+                creature_line = (
+                    "ENTITY_FIELDS creature load-" + str(index)
+                    + " health " + health)
+                client_proxy.add_rule(
+                    "c2s", machine_line, "pass", prepend=True)
+                client_proxy.add_rule(
+                    "c2s", creature_line, "pass", prepend=True)
+                client.send(
+                    "ENTITY_FIELDS", "basemachine", machine_uid,
+                    "water_time", water,
+                )
+                client.send(
+                    "ENTITY_FIELDS", "creature", f"load-{index}",
+                    "health", health,
+                )
+                sent += 2
+
+            for world_index, creator in enumerate(topology_owners):
+                creator_proxy = client_proxies[id(creator)]
+                final_delta = topology_final[world_ids[world_index]]
+                topology_line = (
+                    "ENTITY_FIELDS seatrucktopology world delta "
+                    + final_delta)
+                creator_proxy.add_rule(
+                    "c2s", topology_line, "pass", prepend=True)
+                creator.send(
+                    "ENTITY_FIELDS", "seatrucktopology", "world",
+                    "delta", final_delta,
+                )
+                client, item, source, destination = containers[world_index]
+                client.send("CONT_MOVE", item, destination, 42)
+                sent += 2
+
+            # Cross the two-second dirty window, renew once more, then send a
+            # new sample that flushes the exact final machine/creature pair.
+            time.sleep(2.2)
+            renew_for_final()
+            for index, (client, machine, _) in enumerate(owned):
+                machine_uid = machine.removeprefix("basemachine:")
+                water = str(800 + index)
+                health = f"{0.90 - (index % 20) * 0.01:.2f}"
+                machine_final[index] = water
+                creature_final[index] = health
+                client_proxy = client_proxies[id(client)]
+                machine_line = (
+                    "ENTITY_FIELDS basemachine " + machine_uid
+                    + " water_time " + water)
+                creature_line = (
+                    "ENTITY_FIELDS creature load-" + str(index)
+                    + " health " + health)
+                client_proxy.add_rule(
+                    "c2s", machine_line, "pass", prepend=True)
+                client_proxy.add_rule(
+                    "c2s", creature_line, "pass", prepend=True)
+                client.send(
+                    "ENTITY_FIELDS", "basemachine", machine_uid,
+                    "water_time", water,
+                )
+                client.send(
+                    "ENTITY_FIELDS", "creature", f"load-{index}",
+                    "health", health,
+                )
+                sent += 2
+            time.sleep(0.5)
+
+            for world_index, world_id in enumerate(world_ids):
+                creator = clients[world_index * clients_per_world]
+                creator.send("WORLD_RESTORE_REQ", world_id)
+                restored = collect_restore(creator, world_id)
+                world_result = {
+                    "revision": restored.revision,
+                    "machines": {},
+                    "creatures": {},
+                    "topology": {},
+                    "container_ok": False,
+                    "owners_ok": True,
+                }
+                for offset in range(clients_per_world):
+                    index = world_index * clients_per_world + offset
+                    client, machine, _ = owned[index]
+                    durable_machine = (
+                        "basemachine|" + machine.removeprefix("basemachine:"))
+                    machine_fields = restored.durable_entities.get(
+                        durable_machine, {})
+                    expected_machine = machine_final[index]
+                    if machine_fields.get("water_time") != expected_machine:
+                        raise RuntimeError(
+                            f"{client.name} final machine mismatch: "
+                            f"{machine_fields.get('water_time')} != "
+                            f"{expected_machine}")
+                    creature_fields = restored.durable_entities.get(
+                        f"creature|load-{index}", {})
+                    expected_creature = creature_final[index]
+                    if creature_fields.get("health") != expected_creature:
+                        raise RuntimeError(
+                            f"{client.name} final creature mismatch: "
+                            f"{creature_fields.get('health')} != "
+                            f"{expected_creature}")
+                    world_result["machines"][durable_machine] = (
+                        machine_fields.get("water_time"))
+                    world_result["creatures"][f"creature|load-{index}"] = (
+                        creature_fields.get("health"))
+
+                topology_fields = restored.durable_entities.get(
+                    "seatrucktopology|world", {})
+                before_generation, before_snapshot = topology_before[world_id]
+                final_snapshot = topology_fields.get("snapshot")
+                final_generation = topology_fields.get("generation")
+                if (
+                    final_snapshot not in {
+                        TOPOLOGY_CHAIN, TOPOLOGY_SPLIT, TOPOLOGY_RECHAIN}
+                    or final_snapshot == before_snapshot
+                    or final_generation != str(int(before_generation) + 1)
+                ):
+                    raise RuntimeError(
+                        f"final topology mismatch: before={before_generation}/"
+                        f"{before_snapshot} final={topology_fields}")
+                world_result["topology"] = {
+                    "generation_before": before_generation,
+                    "generation": final_generation,
+                    "snapshot_changed_once": True,
+                }
+
+                _, item, source, destination = containers[world_index]
+                source_items = restored.container_items(source)
+                destination_items = restored.container_items(destination)
+                if (
+                    any(entry[0] == item for entry in source_items)
+                    or not any(entry[0] == item for entry in destination_items)
+                ):
+                    raise RuntimeError(
+                        f"final container mismatch in {world_id}")
+                world_result["container_ok"] = True
+
+                # A different member must not steal live owners after all
+                # successful final state has been restored.
+                for offset in range(clients_per_world):
+                    index = world_index * clients_per_world + offset
+                    owner = owned[index][0]
+                    contender = clients[
+                        world_index * clients_per_world
+                        + ((offset + 1) % clients_per_world)]
+                    contender.acquire_simulation(
+                        owned[index][1],
+                        expect_granted=False,
+                    )
+                other = clients[world_index * clients_per_world + 1]
+                other.acquire_lease(
+                    "seatrucktopology:world", expect_granted=False)
+                final_state[world_id] = world_result
+
         elapsed = time.monotonic() - started
         rss_peak = max(rss_samples)
         cpu_peak = max(cpu_samples)
@@ -338,7 +607,7 @@ def run(
             "machine_entity", "creature_entity", "simulation_lease",
             "seatruck_topology", "container",
         }
-        return {
+        result = {
             "ok": (
                 rss_peak <= 64.0 and cpu_peak <= 30.0
                 and required_traffic.issubset(traffic_report)
@@ -364,18 +633,42 @@ def run(
             "recorded_at": dt.datetime.now(
                 dt.timezone.utc).isoformat(),
         }
+        if faults:
+            result["fault_injection"] = {
+                "clients_with_proxy": len(proxies),
+                "rules": [
+                    "drop/duplicate/delay across machine, creature, topology and POS",
+                    "deterministic final pass rules followed by restore verification",
+                ],
+                "fault_counts": sum(
+                    proxy.stats()["fired"] for proxy in proxies),
+                "proxy_stats": [
+                    {
+                        "name": proxy.name,
+                        **proxy.stats(),
+                    }
+                    for proxy in proxies
+                ],
+            }
+            result["final_consistency"] = final_state
+        return result
     finally:
         reader_stop.set()
         for reader in readers:
             reader.join(timeout=1.0)
         for client in clients:
             client.close()
+        for proxy in proxies:
+            proxy.close()
         stop_server(server)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--duration", type=float, default=20.0)
+    parser.add_argument(
+        "--faults", action="store_true",
+        help="inject deterministic-seed TCP line faults and verify final state")
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     work = Path(tempfile.mkdtemp(prefix="bzm-load-"))
@@ -384,7 +677,8 @@ def main() -> int:
         subprocess.run(
             ["go", "build", "-o", str(binary), "./cmd/bzm-server"],
             cwd=SERVER_DIR, check=True)
-        report = run(binary, work, choose_port(), args.duration)
+        report = run(
+            binary, work, choose_port(), args.duration, faults=args.faults)
         print(json.dumps(report, indent=2))
         return 0 if report["ok"] else 1
     finally:
