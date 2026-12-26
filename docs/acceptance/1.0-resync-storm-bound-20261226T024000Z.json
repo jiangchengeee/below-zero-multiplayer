@@ -1,0 +1,13 @@
+{
+  "recorded_at": "2026-12-26T02:40:00Z",
+  "scenario": "persistent-resync-storm",
+  "ok": true,
+  "errors": [],
+  "guest_result": "requested=1;sent=1;completed=1;suppressed=199",
+  "checks": [
+    "100 simultaneous conflict requests coalesced into one pending restore",
+    "100 more requests during the post-restore cooldown were suppressed",
+    "exactly one restore request was sent and one restore completed",
+    "Go and Unity restart plus reopen still completed successfully"
+  ]
+}

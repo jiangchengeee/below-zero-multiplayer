@@ -38,6 +38,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-seatruck", "persistent-seatruck-fault", "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
     "persistent-machine-runtime",
+    "persistent-resync-storm",
     "persistent-attack",
 })
 
@@ -54,6 +55,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-machines",
             "persistent-machine-conflict", "persistent-machine-takeover",
             "persistent-machine-runtime",
+            "persistent-resync-storm",
             "persistent-attack",
         ],
         default="snapshot",
@@ -90,6 +92,8 @@ def parse_args() -> argparse.Namespace:
     elif args.scenario == "persistent-machine-takeover":
         args.after_action = max(args.after_action, 12.0)
     elif args.scenario == "persistent-machine-runtime":
+        args.after_action = max(args.after_action, 2.0)
+    elif args.scenario == "persistent-resync-storm":
         args.after_action = max(args.after_action, 2.0)
     return args
 
@@ -215,6 +219,9 @@ def launch_game(
         action = "machineruntimecycle" if role == "host" else (
             "machineruntimefollow" if role == "guest" else "none")
         action_actor = role
+    elif args.scenario == "persistent-resync-storm":
+        action = "resyncstorm" if role == "guest" else "none"
+        action_actor = "guest"
     elif args.scenario == "persistent-attack":
         action = "attack"
         action_actor = "both"
@@ -965,6 +972,32 @@ def compare_machine_runtime_acceptance(
     return errors
 
 
+def compare_resync_storm_acceptance(
+    guest: dict[str, Any] | None,
+) -> list[str]:
+    if guest is None:
+        return ["重同步风暴验收缺少 guest 报告"]
+    values: dict[str, int] = {}
+    for part in str(guest.get("action_result", "")).split(";"):
+        if "=" not in part:
+            continue
+        key, raw = part.split("=", 1)
+        try:
+            values[key] = int(raw)
+        except ValueError:
+            return [f"重同步计数格式无效: {part!r}"]
+    errors: list[str] = []
+    if values.get("requested") != 1:
+        errors.append(f"重同步请求未被合并: {values}")
+    if values.get("sent") != 1:
+        errors.append(f"重同步发送次数不是 1: {values}")
+    if values.get("completed") != 1:
+        errors.append(f"重同步完成次数不是 1: {values}")
+    if values.get("suppressed", 0) < 199:
+        errors.append(f"重同步抑制次数不足: {values}")
+    return errors
+
+
 def parse_damage_probe(raw: Any) -> tuple[float, float]:
     parts = str(raw or "").split("|")
     if len(parts) != 2:
@@ -1337,6 +1370,9 @@ def main() -> int:
                     if args.scenario == "persistent-machine-runtime":
                         errors.extend(compare_machine_runtime_acceptance(
                             host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-resync-storm":
+                        errors.extend(compare_resync_storm_acceptance(
+                            guest_report))
             if args.anonymous_identities:
                 for report_name, report in (
                     ("host", host_report),

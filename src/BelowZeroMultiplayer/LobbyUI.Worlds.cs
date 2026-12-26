@@ -55,6 +55,14 @@ namespace BelowZeroMultiplayer
         private string _adoptCurrentGameWorldID;
         private string _pendingWorldRestoreID;
         private ulong _worldRestoreRevision;
+        private bool _worldResyncInFlight;
+        private float _lastWorldResyncAt = -10f;
+#if BZM_E2E
+        private int _worldResyncRequestedForTest;
+        private int _worldResyncSentForTest;
+        private int _worldResyncCompletedForTest;
+        private int _worldResyncSuppressedForTest;
+#endif
         private string _newGameCandidateSlot;
         private float _newGameCandidateSince;
         private float _newGameScanAt;
@@ -440,6 +448,10 @@ namespace BelowZeroMultiplayer
                     {
                         _worldRestoreRevision = ParseULong(msg.Arg(1));
                         _hint.text = Loc.T("世界变化已同步", "World changes synchronized");
+                        _worldResyncInFlight = false;
+#if BZM_E2E
+                        _worldResyncCompletedForTest++;
+#endif
                         Plugin.MarkWorldRestoreComplete(msg.Arg(0));
                         Plugin.Log.LogInfo("BZM: 世界 delta 恢复完成 revision="
                             + _worldRestoreRevision);
@@ -601,10 +613,31 @@ namespace BelowZeroMultiplayer
             _worldReadySlot = null;
             _pendingWorldRestoreID = null;
             _worldRestoreRevision = 0;
+            _worldResyncInFlight = false;
             Plugin.ResetWorldAnnounce();
         }
 
 #if BZM_E2E
+        internal int WorldResyncRequestedForTest
+        {
+            get { return _worldResyncRequestedForTest; }
+        }
+
+        internal int WorldResyncSentForTest
+        {
+            get { return _worldResyncSentForTest; }
+        }
+
+        internal int WorldResyncCompletedForTest
+        {
+            get { return _worldResyncCompletedForTest; }
+        }
+
+        internal int WorldResyncSuppressedForTest
+        {
+            get { return _worldResyncSuppressedForTest; }
+        }
+
         public bool JoinWorldForTest(string worldID)
         {
             if (Sender == null || string.IsNullOrEmpty(worldID)) return false;
@@ -616,6 +649,18 @@ namespace BelowZeroMultiplayer
         public void RequestWorldResync()
         {
             if (!IsInWorldSession || Sender == null) return;
+            if (_worldResyncInFlight
+                || !string.IsNullOrEmpty(_pendingWorldRestoreID)
+                || Time.unscaledTime - _lastWorldResyncAt < 2f)
+            {
+#if BZM_E2E
+                _worldResyncSuppressedForTest++;
+#endif
+                return;
+            }
+#if BZM_E2E
+            _worldResyncRequestedForTest++;
+#endif
             Plugin.ResetWorldAnnounce();
             _pendingWorldRestoreID = _worldSessionId;
             _worldRestoreRevision = 0;
@@ -815,6 +860,11 @@ namespace BelowZeroMultiplayer
             {
                 string restoreID = _pendingWorldRestoreID;
                 _pendingWorldRestoreID = null;
+                _worldResyncInFlight = true;
+                _lastWorldResyncAt = Time.unscaledTime;
+#if BZM_E2E
+                _worldResyncSentForTest++;
+#endif
                 Plugin.ReportWorldSpatialMetadataForRestore();
                 Sender("WORLD_RESTORE_REQ", new[] { restoreID });
             }

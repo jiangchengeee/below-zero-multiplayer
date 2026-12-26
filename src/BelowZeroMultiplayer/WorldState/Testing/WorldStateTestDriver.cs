@@ -85,6 +85,12 @@ namespace BelowZeroMultiplayer.WorldState
         private double _machineRuntimeStageAt;
         private string _machineRuntimeBefore = "";
         private string _machineRuntimeAfter = "";
+        private int _resyncStormStage;
+        private double _resyncCompletedAt;
+        private int _resyncRequestedBase;
+        private int _resyncSentBase;
+        private int _resyncCompletedBase;
+        private int _resyncSuppressedBase;
 
         private sealed class SpatialTarget
         {
@@ -967,6 +973,43 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "resyncstorm")
+            {
+                double now = Plugin.Clock.Elapsed.TotalSeconds;
+                if (_resyncStormStage == 0)
+                {
+                    _resyncRequestedBase = _ui.WorldResyncRequestedForTest;
+                    _resyncSentBase = _ui.WorldResyncSentForTest;
+                    _resyncCompletedBase = _ui.WorldResyncCompletedForTest;
+                    _resyncSuppressedBase = _ui.WorldResyncSuppressedForTest;
+                    for (int i = 0; i < 100; i++)
+                        _ui.RequestWorldResync();
+                    _resyncStormStage = 1;
+                    return;
+                }
+                if (_resyncStormStage == 1)
+                {
+                    if (_ui.WorldResyncCompletedForTest
+                        <= _resyncCompletedBase) return;
+                    _resyncCompletedAt = now;
+                    for (int i = 0; i < 100; i++)
+                        _ui.RequestWorldResync();
+                    _resyncStormStage = 2;
+                    return;
+                }
+                if (now - _resyncCompletedAt < 2.1) return;
+                _actionResult = "requested="
+                    + (_ui.WorldResyncRequestedForTest
+                        - _resyncRequestedBase) + ";sent="
+                    + (_ui.WorldResyncSentForTest - _resyncSentBase)
+                    + ";completed="
+                    + (_ui.WorldResyncCompletedForTest
+                        - _resyncCompletedBase) + ";suppressed="
+                    + (_ui.WorldResyncSuppressedForTest
+                        - _resyncSuppressedBase);
+                Advance(Phase.AfterAction);
+                return;
+            }
             if (_action == "runtime")
             {
                 string time = _runtime.DebugAdvanceTime(30);
@@ -1083,6 +1126,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-machine-conflict"
                     || _scenario == "persistent-machine-takeover"
                     || _scenario == "persistent-machine-runtime"
+                    || _scenario == "persistent-resync-storm"
                     || _scenario == "persistent-attack";
             }
         }
