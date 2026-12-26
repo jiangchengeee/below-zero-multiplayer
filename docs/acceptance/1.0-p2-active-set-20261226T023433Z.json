@@ -1,0 +1,20 @@
+{
+  "recorded_at": "2026-12-26T02:34:33.418630+00:00",
+  "ok": true,
+  "world_id": "world_0f29a27cc5ffe1f3",
+  "reopen_active_set": {
+    "machine_a_restored": true,
+    "inactive_machine_b_withheld": true,
+    "activation_caught_up_to": 222
+  },
+  "live_delivery": {
+    "inactive_member_received_machine_b": false,
+    "activation_caught_up_to": 333
+  },
+  "checks": [
+    "world close and reopen restored an active P2 machine while withholding an inactive machine",
+    "explicit activation of the withheld machine delivered its current materialized value",
+    "a remote client with the machine outside its active set received no live update",
+    "activating that machine immediately delivered the latest materialized value without waiting for another mutation"
+  ]
+}

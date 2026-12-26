@@ -47,6 +47,7 @@
 | 独立实体并发与共享 lease 串行 | [1.0-entity-concurrency-20261226T022706Z.json](1.0-entity-concurrency-20261226T022706Z.json) |
 | 旧 epoch 迟到消息隔离 | [1.0-stale-epoch-messages-20261226T022834Z.json](1.0-stale-epoch-messages-20261226T022834Z.json) |
 | 4/4 容量与 P2 成员重入 | [1.0-room-capacity-p2-20261226T023026Z.json](1.0-room-capacity-p2-20261226T023026Z.json) |
+| P2 激活集合恢复与实时隔离 | [1.0-p2-active-set-20261226T023433Z.json](1.0-p2-active-set-20261226T023433Z.json) |
 
 真实双 Unity 已记录：guest 7 只 / host 40 只 creature owner、无同 UID 双 owner、重启接管 48 只；SeaTruck 六节拆为 1+5 后接回单一主舱组，三端 generation=3 且快照一致；guest 启动 Pipe 后 host 与重启实例均恢复同一配方和进度；私人状态与基地跨重启一致。真实 Go/TCP 另验证同一 identity 换新 playerId 后恢复 member、私人状态和 B2/拓扑/机器，旧 owner 不复活。原始大体积探针数据不再长期保存。
 
