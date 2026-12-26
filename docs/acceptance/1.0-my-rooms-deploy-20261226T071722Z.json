@@ -34,7 +34,7 @@
     "my_rooms_preview_1280x720": true
   },
   "artifacts": {
-    "client_plugin_sha256": "1fd97461a2c6a6df12f83987b951950f49d2107811ad669eab9da412f7b38a72",
+    "client_plugin_sha256": "ffc6b904b4f8c25d6573b93856580445c16b038322083e013e9bfbd6e3eebb17",
     "client_plugin_bytes": 559616,
     "server_linux_sha256": "1293e8ffeaa3c584d7423b6779902d31849ad93239bd629a6b77d17fe84f898f"
   },

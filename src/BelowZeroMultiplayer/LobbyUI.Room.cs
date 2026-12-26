@@ -178,11 +178,11 @@ namespace BelowZeroMultiplayer
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            Image infoCard = MakeBox(_roomPage.transform, new Vector2(-245f, -15f),
-                new Vector2(470f, 450f), RoomCardBg);
+            Image infoCard = MakeBox(_roomPage.transform, new Vector2(-245f, -7f),
+                new Vector2(470f, 466f), RoomCardBg);
             AddOutline(infoCard.transform);
-            Image chatCard = MakeBox(_roomPage.transform, new Vector2(245f, -15f),
-                new Vector2(450f, 450f), RoomCardBg);
+            Image chatCard = MakeBox(_roomPage.transform, new Vector2(245f, -7f),
+                new Vector2(450f, 466f), RoomCardBg);
             AddOutline(chatCard.transform);
 
             MakeBox(_roomPage.transform, new Vector2(-458f, 202f),
@@ -215,10 +215,10 @@ namespace BelowZeroMultiplayer
             ml.spacing = 3f;
             _roomMemberRoot = memberRoot.transform;
 
-            MakeLine(_roomPage.transform, new Vector2(-245f, -31f),
+            MakeLine(_roomPage.transform, new Vector2(-245f, -38f),
                 new Vector2(430f, 1f), UiStyle.Border);
             _pendingLabel = MakeText(_roomPage.transform, "", 16, TextAnchor.MiddleLeft,
-                new Vector2(-220f, -53f), new Vector2(430f, 26f));
+                new Vector2(-220f, -59f), new Vector2(430f, 26f));
             _pendingLabel.color = UiStyle.Warn;
 
             GameObject pendingRoot = new GameObject("PendingList");
@@ -226,7 +226,7 @@ namespace BelowZeroMultiplayer
             RectTransform prt = pendingRoot.AddComponent<RectTransform>();
             prt.anchorMin = prt.anchorMax = new Vector2(0.5f, 0.5f);
             prt.pivot = new Vector2(0.5f, 0.5f);
-            prt.anchoredPosition = new Vector2(-245f, -120f);
+            prt.anchoredPosition = new Vector2(-245f, -133f);
             prt.sizeDelta = new Vector2(430f, 110f);
             _pendingRoot = pendingRoot.transform;
 
