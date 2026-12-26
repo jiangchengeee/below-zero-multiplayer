@@ -60,6 +60,18 @@ def main() -> int:
             raise RuntimeError("valid handshake failed")
 
         cases: list[dict[str, Any]] = []
+        connection.send("ROOM_LIST")
+        response = read_until(connection, {"ERROR"})
+        cases.append({"name": "room-list-missing-search", "response": response})
+        if response != ["ERROR", "protocol_invalid"]:
+            raise RuntimeError(f"room list no-arg response: {response}")
+
+        connection.send("ROOM_LIST", "")
+        response = read_until(connection, {"ROOM_LIST_END"})
+        cases.append({"name": "room-list-empty-search", "response": response})
+        if response != ["ROOM_LIST_END"]:
+            raise RuntimeError(f"room list empty-search response: {response}")
+
         connection.send("POS", "1", "2")
         response = read_until(connection, {"ERROR"})
         cases.append({"name": "too-few-args", "response": response})

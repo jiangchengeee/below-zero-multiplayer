@@ -53,6 +53,7 @@
 | 高激活集合真实双 Unity 容量 | [1.0-active-set-capacity-20261225T194044Z.json](1.0-active-set-capacity-20261225T194044Z.json) |
 | 独立实体并发与共享 lease 串行 | [1.0-entity-concurrency-20261226T022706Z.json](1.0-entity-concurrency-20261226T022706Z.json) |
 | 四端同场机器/SeaTruck/Creature 并发 | [1.0-four-player-integration-20261226T044408Z.json](1.0-four-player-integration-20261226T044408Z.json) |
+| 普通主菜单大厅与 960/1280 视觉复核（部分） | [1.0-normal-ui-review-20261226T045610Z.json](1.0-normal-ui-review-20261226T045610Z.json) |
 | 旧 epoch 迟到消息隔离 | [1.0-stale-epoch-messages-20261226T022834Z.json](1.0-stale-epoch-messages-20261226T022834Z.json) |
 | 重同步风暴上界 | [1.0-resync-storm-bound-20261226T024000Z.json](1.0-resync-storm-bound-20261226T024000Z.json) |
 | TCP 丢行/重复/乱序/延迟故障与最终一致性 | [1.0-tcp-fault-proxy-20261226T034835Z.json](1.0-tcp-fault-proxy-20261226T034835Z.json) |
@@ -120,3 +121,12 @@
 - 两个真实 Unity（playerId 1/2）与两个真实 TCP 协议成员（playerId 3/4）同时进入 4/4 World；guest 启动 120 秒制造机 Pipe(515) 后，两名协议成员在 x=+500 / x=-500 远区分别执行 machine、Creature 和 SeaTruck 拓扑写回。
 - 最终远区 filtration `water_time=119`，Creature `health=0.700 / aggression=0.48`，SeaTruck topology generation 3；两协议成员均用 materialized restore 命中最终值。
 - 两端 Unity 报告成功，共享 owner 观察一致，没有任何实体同时被两个 Unity 本地拥有；Go 与 Unity 重启后的 reopen 通过。
+
+## 普通玩家 UI 复核（尚未关闭 UX）
+
+当前记录：
+[1.0-normal-ui-review-20261226T045610Z.json](1.0-normal-ui-review-20261226T045610Z.json)
+
+- 正式 `1.0.0` 客户端经真实 KCP 连接公网服务器，在主菜单按 `Ctrl+R`。首次复核发现 `ROOM_LIST` 缺搜索参数导致连接被 schema 拒绝；修复后空搜索返回 `ROOM_LIST_END`，大厅显示“已连接”和“没有找到房间”。
+- 同一流程发现 `WorldMembersPage` 默认可见并与大厅控件重叠；纳入 `ShowPage` 后，[1280×720](screenshots/ux-lobby-1280x720.png) 与 [960×600](screenshots/ux-lobby-960x600.png) 实机截图中大厅按钮和提示均无重叠。
+- 当前自动化能发送游戏快捷键并截图，但 Unity 不接收 CUA 合成鼠标点击，因此建房、导入、加入、退出/重进与错误提示点击流程尚未完成；UX-01～03 继续保留为发布阻断。

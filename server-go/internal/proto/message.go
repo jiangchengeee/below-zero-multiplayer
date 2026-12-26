@@ -189,7 +189,7 @@ const (
 	// 房间
 	TypeRoomCreate     = "ROOM_CREATE"      // C→S: <id> <房间名> <人数上限> <加入方式> <是否公开> <存档名>
 	TypeRoomCreated    = "ROOM_CREATED"     // S→C: <id>
-	TypeRoomList       = "ROOM_LIST"        // C→S: （无参数）
+	TypeRoomList       = "ROOM_LIST"        // C→S: <搜索词，可为空>
 	TypeRoomItem       = "ROOM_ITEM"        // S→C: <id> <房间名> <人数> <上限> <加入方式> <是否公开> <存档名>
 	TypeRoomListEnd    = "ROOM_LIST_END"    // S→C: （无参数）
 	TypeRoomPeek       = "ROOM_PEEK"        // C→S: <roomId>（详情页要成员名字）

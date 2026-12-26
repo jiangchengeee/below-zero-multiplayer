@@ -24,7 +24,7 @@
 ## 测试与发布
 
 13. **生产与测试编译期隔离**。生产固定 `BzmE2E=false`，不得携带 `BZM_E2E_*`、测试 driver、ForTest 操作或测试文件日志；Unity 测试统一构建 `bin/E2E` 并临时安装、结束后恢复。
-14. **真实 E2E 必须验证据**：等待双方 ready barrier；检查 Harmony 挂载日志、协议错误、结果 JSON 和清理状态。慢加载/超时只能记失败，不能推断门控成功。
+14. **真实 E2E 必须验证据**：等待双方 ready barrier；检查 Harmony 挂载日志、协议错误、结果 JSON 和清理状态。慢加载/超时只能记失败，不能推断门控成功。发布前必须至少走一次正式客户端主菜单 `Ctrl+R` 路径，不能只测持久 World E2E。
 15. **同机多开使用进程隔离槽和独立 identity/profile**；测试清理只碰可确定属于已退出测试进程的 `bzm_p<pid>_*`，不能动正常存档或活进程目录。
 16. **部署先备份后替换**：备份 binary、unit 和 world-root；停止 systemd → 替换 → 启动 → 核对 active、hash、TCP/KCP 监听和日志中的 `-world-root`。
 17. **`INWORLD` 是 live durable 投递边界**。未 `INWORLD` 的成员不接收持续字段增量；进入世界时从服务器当前 materialized 状态补发，客户端进入 gameplay 后按帧限量应用。presence 与 simulation ownership 属于元数据，仍需在加载期同步，不能一起延后。

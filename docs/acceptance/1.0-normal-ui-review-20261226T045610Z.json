@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-26T04:56:10Z",
+  "scope": "production plugin, normal main menu, public server over KCP",
+  "status": "partial-pass-with-manual-click-blocker",
+  "client": {
+    "version": "1.0.0",
+    "game": "1.22.53872",
+    "transport": "kcp",
+    "server": "8.148.11.139:7888",
+    "identity": "anon:c6a000941bb206eb3f8ec8d578f5c14e"
+  },
+  "defects_found_and_fixed": [
+    {
+      "id": "normal-main-menu-room-list-disconnect",
+      "before": "Ctrl+R sent ROOM_LIST with zero arguments; server schema requires one search argument and rejected the connection as protocol_invalid.",
+      "after": "client always sends one possibly-empty search field; production schema regression accepts empty search and rejects missing search.",
+      "regression": "server/protocol_schema_e2e.py"
+    },
+    {
+      "id": "world-members-page-visible-on-lobby",
+      "before": "WorldMembersPage was not deactivated by ShowPage, so member-page controls overlapped the normal lobby.",
+      "after": "WorldMembersPage participates in page exclusivity and has its own title.",
+      "visual_check": [
+        "lobby is clean at 1280x720",
+        "lobby controls remain readable and non-overlapping at 960x600"
+      ]
+    }
+  ],
+  "screenshots": [
+    "docs/acceptance/screenshots/ux-lobby-1280x720.png",
+    "docs/acceptance/screenshots/ux-lobby-960x600.png"
+  ],
+  "manual_flow": {
+    "main_menu_readable": true,
+    "ctrl_r_opens_lobby": true,
+    "lobby_status_connected": true,
+    "mouse_click_through_cua": "not delivered by Unity",
+    "create_join_leave_manual_flow": "not completed"
+  },
+  "remaining_ux_tasks": [
+    "UX-01 normal create/import/join/exit/rejoin click flow",
+    "UX-02 create/join/member/error pages at both resolutions",
+    "UX-03 visible check for version mismatch, full room, readonly, kick, resync and failure copy"
+  ]
+}

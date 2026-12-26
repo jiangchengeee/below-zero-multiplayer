@@ -476,6 +476,8 @@ namespace BelowZeroMultiplayer
             }
             if (_worldHubPage != null) _worldHubPage.SetActive(page == _worldHubPage);
             if (_worldCreatePage != null) _worldCreatePage.SetActive(page == _worldCreatePage);
+            if (_worldMembersPage != null)
+                _worldMembersPage.SetActive(page == _worldMembersPage);
 
             if (page == _detailPage)
             {
@@ -500,6 +502,10 @@ namespace BelowZeroMultiplayer
             else if (page == _worldCreatePage)
             {
                 _title.text = Loc.T("创建联机世界", "Create online world");
+            }
+            else if (page == _worldMembersPage)
+            {
+                _title.text = Loc.T("世界成员", "World members");
             }
             else
             {
@@ -728,14 +734,10 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
-            if (string.IsNullOrEmpty(search))
-            {
-                Sender("ROOM_LIST", new string[0]);
-            }
-            else
-            {
-                Sender("ROOM_LIST", new[] { search.Trim() });
-            }
+            // ROOM_LIST always carries a search field, which may be empty.
+            // Sending zero arguments is a schema violation and disconnects
+            // the normal main-menu lobby before the player can create a room.
+            Sender("ROOM_LIST", new[] { (search ?? "").Trim() });
         }
 
         private void DoCreateRoom()

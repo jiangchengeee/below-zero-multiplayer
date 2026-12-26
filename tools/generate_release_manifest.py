@@ -126,6 +126,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="bzm-manifest-") as temp_name:
         temp = Path(temp_name)
         if not args.skip_build:
+            # Never let incremental bin/obj from an E2E or older source state
+            # leak into the production artifact hash.
+            run([
+                "dotnet", "clean",
+                "src/BelowZeroMultiplayer/BelowZeroMultiplayer.csproj",
+                "-c", "Release",
+                "--nologo",
+            ])
             run([
                 "dotnet", "build",
                 "src/BelowZeroMultiplayer/BelowZeroMultiplayer.csproj",
