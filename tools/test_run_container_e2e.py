@@ -1,5 +1,6 @@
 import base64
 import unittest
+from unittest import mock
 
 import run_container_e2e
 
@@ -12,6 +13,22 @@ def report(role, containers):
         "role": role,
         "containers": containers,
     }
+
+
+class PlatformTests(unittest.TestCase):
+    def test_windows_stop_process_terminates_and_closes_log(self):
+        process = mock.MagicMock()
+        process.poll.return_value = None
+        process.wait.return_value = 0
+        log_file = mock.MagicMock()
+        process._bzm_log_file = log_file
+
+        with mock.patch.object(run_container_e2e, "IS_WINDOWS", True):
+            run_container_e2e.stop_process(process)
+
+        process.terminate.assert_called_once_with()
+        process.wait.assert_called_once_with(timeout=8)
+        log_file.close.assert_called_once_with()
 
 
 class ReportComparisonTests(unittest.TestCase):

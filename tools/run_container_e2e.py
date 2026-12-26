@@ -36,6 +36,32 @@ from world_restart_e2e import WorldClient, collect_restore  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN_BUILT = PLUGIN_E2E_DLL
 SERVER_DIR = REPO / "server-go"
+IS_WINDOWS = os.name == "nt"
+SERVER_BINARY_NAME = "bzm-server.exe" if IS_WINDOWS else "bzm-server"
+
+
+def default_game_dir() -> Path:
+    if IS_WINDOWS:
+        program_files = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+        return program_files / "Steam" / "steamapps" / "common" / "Subnautica Below Zero"
+    return Path.home() / "Library" / "Application Support" / "Steam" / "steamapps" / "common" / "SubnauticaZero"
+
+
+def saved_games_dir(game_dir: Path) -> Path:
+    if IS_WINDOWS:
+        return (
+            Path.home() / "AppData" / "LocalLow" / "Unknown Worlds"
+            / "Subnautica Below Zero" / "SavedGames"
+        )
+    return game_dir / "SubnauticaZero.app" / "SNAppData" / "SavedGames"
+
+
+def popen_kwargs() -> dict[str, Any]:
+    if IS_WINDOWS:
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
 PERSISTENT_SCENARIOS = frozenset({
     "persistent-world", "persistent-newgame", "persistent-handoff",
     "persistent-conflict", "persistent-playerstate", "persistent-ai",
@@ -97,7 +123,7 @@ def parse_args() -> argparse.Namespace:
         help="使用已部署服务器而不是启动本地服务器，例如 8.148.11.139")
     parser.add_argument(
         "--game-dir",
-        default=str(Path.home() / "Library/Application Support/Steam/steamapps/common/SubnauticaZero"),
+        default=str(default_game_dir()),
     )
     args = parser.parse_args()
     # Internal launch flag only; the public two-client orchestrator always
@@ -165,6 +191,14 @@ def run_checked(command: list[str], cwd: Path) -> None:
 
 def plugin_processes_running() -> bool:
     try:
+        if IS_WINDOWS:
+            result = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq SubnauticaZero.exe", "/NH"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return "SubnauticaZero.exe" in result.stdout
         result = subprocess.run(
             ["pgrep", "-f", "Subnautica Below Zero"],
             capture_output=True,
@@ -208,9 +242,24 @@ def launch_game(
     server_host: str,
     port: int,
 ) -> subprocess.Popen[bytes]:
-    run_script = game_dir / "run_bepinex.sh"
-    if not run_script.exists():
-        raise RuntimeError(f"找不到 {run_script}")
+    if IS_WINDOWS:
+        launcher = game_dir / "SubnauticaZero.exe"
+        command = [
+            str(launcher),
+            "-screen-width", "960",
+            "-screen-height", "600",
+            "-screen-fullscreen", "0",
+        ]
+    else:
+        launcher = game_dir / "run_bepinex.sh"
+        command = [
+            str(launcher),
+            "-screen-width", "960",
+            "-screen-height", "600",
+            "-screen-fullscreen", "0",
+        ]
+    if not launcher.exists():
+        raise RuntimeError(f"找不到游戏启动器 {launcher}")
 
     env = os.environ.copy()
     persistent = args.scenario in PERSISTENT_SCENARIOS
@@ -317,17 +366,12 @@ def launch_game(
     stdout_path = run_dir / f"game-{role}.log"
     stdout_file = stdout_path.open("wb")
     process = subprocess.Popen(
-        [
-            str(run_script),
-            "-screen-width", "960",
-            "-screen-height", "600",
-            "-screen-fullscreen", "0",
-        ],
+        command,
         cwd=game_dir,
         env=env,
         stdout=stdout_file,
         stderr=subprocess.STDOUT,
-        start_new_session=True,
+        **popen_kwargs(),
     )
     process._bzm_log_file = stdout_file  # type: ignore[attr-defined]
     print(f"启动 {role}: pid={process.pid} log={stdout_path}", flush=True)
@@ -338,6 +382,20 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
     if process is None:
         return
     if process.poll() is None:
+        if IS_WINDOWS:
+            try:
+                process.terminate()
+                process.wait(timeout=8)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    process.kill()
+                    process.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            log_file = getattr(process, "_bzm_log_file", None)
+            if log_file is not None:
+                log_file.close()
+            return
         try:
             os.killpg(process.pid, signal.SIGTERM)
         except OSError:
@@ -368,6 +426,16 @@ def kill_process(process: subprocess.Popen[bytes] | None) -> None:
     if process is None:
         return
     if process.poll() is None:
+        if IS_WINDOWS:
+            try:
+                process.kill()
+                process.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            log_file = getattr(process, "_bzm_log_file", None)
+            if log_file is not None:
+                log_file.close()
+            return
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except OSError:
@@ -403,7 +471,7 @@ def preserve_bepinex_log(game_dir: Path, run_dir: Path, role: str) -> None:
 
 def cleanup_stale_process_saves(game_dir: Path) -> int:
     """Remove only bzm_p<pid>_* directories whose test PID no longer exists."""
-    saved = game_dir / "SubnauticaZero.app" / "SNAppData" / "SavedGames"
+    saved = saved_games_dir(game_dir)
     removed = 0
     if not saved.is_dir():
         return 0
@@ -2083,7 +2151,7 @@ def main() -> int:
     port = args.port or (7888 if args.external_host else 0)
     port = choose_port(port)
     run_dir = Path(tempfile.mkdtemp(prefix="bzm-e2e-"))
-    server_binary = run_dir / "bzm-server"
+    server_binary = run_dir / SERVER_BINARY_NAME
     server_process: subprocess.Popen[bytes] | None = None
     host_process: subprocess.Popen[bytes] | None = None
     guest_process: subprocess.Popen[bytes] | None = None
@@ -2103,9 +2171,10 @@ def main() -> int:
                 run_checked(["go", "build", "-o", str(server_binary), "./cmd/bzm-server"], SERVER_DIR)
             build_plugin(e2e=True)
         elif not args.external_host:
-            built_server = SERVER_DIR / "bzm-server"
+            built_server = SERVER_DIR / SERVER_BINARY_NAME
             if not built_server.exists():
-                raise RuntimeError("--skip-build 需要先构建 server-go/bzm-server")
+                raise RuntimeError(
+                    f"--skip-build 需要先构建 server-go/{SERVER_BINARY_NAME}")
             shutil.copy2(built_server, server_binary)
         if not PLUGIN_BUILT.exists():
             raise RuntimeError(f"找不到插件构建产物 {PLUGIN_BUILT}")
@@ -2126,7 +2195,7 @@ def main() -> int:
                 cwd=run_dir,
                 stdout=server_log,
                 stderr=subprocess.STDOUT,
-                start_new_session=True,
+                **popen_kwargs(),
             )
             server_process._bzm_log_file = server_log  # type: ignore[attr-defined]
             wait_port(server_host, port)
@@ -2255,7 +2324,7 @@ def main() -> int:
                 cwd=run_dir,
                 stdout=restart_log,
                 stderr=subprocess.STDOUT,
-                start_new_session=True,
+                **popen_kwargs(),
             )
             server_process._bzm_log_file = restart_log  # type: ignore[attr-defined]
             wait_port(server_host, port)
