@@ -227,16 +227,13 @@ namespace BelowZeroMultiplayer
             group.Raycaster = GetComponent<GraphicRaycaster>();   // 用我们 Canvas 的 raycaster
             _inputGroup = group;
 
-            MakeBox(_panel.transform, new Vector2(-467f, 269f),
-                new Vector2(5f, 32f), UiStyle.Accent);
-
             // 标题（左上）
-            _title = MakeText(_panel.transform, Loc.T("大厅", "Lobby"), 32, TextAnchor.MiddleLeft,
-                new Vector2(-190f, 269f), new Vector2(540f, 44f));
+            _title = MakeText(_panel.transform, Loc.T("大厅", "Lobby"), 30, TextAnchor.MiddleLeft,
+                new Vector2(-200f, 268f), new Vector2(560f, 44f));
             _title.color = UiStyle.Accent;
 
             // 状态（标题栏右边）
-            _status = MakeText(_panel.transform, "", 15, TextAnchor.MiddleRight,
+            _status = MakeText(_panel.transform, "", 16, TextAnchor.MiddleRight,
                 new Vector2(280f, 268f), new Vector2(300f, 30f));
             _status.color = UiStyle.TextDim;
 
@@ -245,10 +242,10 @@ namespace BelowZeroMultiplayer
                 () => SetOpen(false));
 
             // 标题栏下的分隔线
-            MakeLine(_panel.transform, new Vector2(0f, 236f), new Vector2(944f, 1.5f), UiStyle.Border);
+            MakeLine(_panel.transform, new Vector2(0f, 236f), new Vector2(960f, 1.5f), UiStyle.Border);
 
             // 底部提示
-            _hint = MakeText(_panel.transform, "", 16, TextAnchor.MiddleCenter,
+            _hint = MakeText(_panel.transform, "", 18, TextAnchor.MiddleCenter,
                 new Vector2(0f, -292f), new Vector2(940f, 30f));
             _hint.color = UiStyle.Warn;
 
@@ -322,17 +319,17 @@ namespace BelowZeroMultiplayer
             rt.offsetMax = Vector2.zero;
 
             _searchInput = MakeInput(_lobbyPage.transform, Loc.T("输入完整房间 ID 搜索…", "Search exact room ID…"),
-                new Vector2(-280f, 210f), new Vector2(380f, 44f));
+                new Vector2(-225f, 210f), new Vector2(510f, 44f));
 
-            MakeButton(_lobbyPage.transform, Loc.T("搜索", "Search"), new Vector2(-35f, 210f), new Vector2(95f, 44f),
+            MakeButton(_lobbyPage.transform, Loc.T("搜索", "Search"), new Vector2(15f, 210f), new Vector2(95f, 44f),
                 () => RequestRoomList(_searchInput.text));
 
-            MakeButton(_lobbyPage.transform, Loc.T("刷新", "Refresh"), new Vector2(70f, 210f), new Vector2(95f, 44f),
+            MakeButton(_lobbyPage.transform, Loc.T("刷新", "Refresh"), new Vector2(120f, 210f), new Vector2(95f, 44f),
                 () => RequestRoomList(null));
 
-            MakeButton(_lobbyPage.transform, Loc.T("创建房间", "Create room"), new Vector2(180f, 210f), new Vector2(110f, 44f),
+            MakeButton(_lobbyPage.transform, Loc.T("创建房间", "Create room"), new Vector2(245f, 210f), new Vector2(130f, 44f),
                 () => ShowPage(_createPage), BtnKind.Primary);
-            MakeButton(_lobbyPage.transform, Loc.T("我的房间", "My rooms"), new Vector2(305f, 210f), new Vector2(120f, 44f),
+            MakeButton(_lobbyPage.transform, Loc.T("我的房间", "My rooms"), new Vector2(385f, 210f), new Vector2(130f, 44f),
                 () => OpenMyRooms());
 
             // 房间列表容器
@@ -930,22 +927,20 @@ namespace BelowZeroMultiplayer
             LayoutElement layout = button.gameObject.AddComponent<LayoutElement>();
             layout.preferredHeight = 48f;
             layout.minHeight = 48f;
-            MakeBox(button.transform, new Vector2(-420f, 0f),
-                new Vector2(3f, 28f), UiStyle.Accent);
 
             Text name = MakeText(button.transform, TruncateRoomName(room.Name), 20,
-                TextAnchor.MiddleLeft, new Vector2(-165f, 0f), new Vector2(490f, 44f));
+                TextAnchor.MiddleLeft, new Vector2(-170f, 0f), new Vector2(500f, 44f));
             name.color = UiStyle.Text;
             name.horizontalOverflow = HorizontalWrapMode.Wrap;
             name.verticalOverflow = VerticalWrapMode.Truncate;
 
             Text count = MakeText(button.transform, room.Count + "/" + room.Max, 17,
-                TextAnchor.MiddleCenter, new Vector2(122f, 0f), new Vector2(72f, 30f));
+                TextAnchor.MiddleCenter, new Vector2(105f, 0f), new Vector2(70f, 30f));
             count.color = UiStyle.TextDim;
 
             Text joinMode = MakeText(button.transform,
                 room.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"),
-                16, TextAnchor.MiddleCenter, new Vector2(216f, 0f), new Vector2(104f, 30f));
+                16, TextAnchor.MiddleCenter, new Vector2(200f, 0f), new Vector2(100f, 30f));
             joinMode.color = UiStyle.TextDim;
             joinMode.resizeTextForBestFit = true;
             joinMode.resizeTextMinSize = 11;
@@ -955,7 +950,7 @@ namespace BelowZeroMultiplayer
             Text state = MakeText(button.transform,
                 pending ? Loc.T("等待批准", "Pending")
                     : room.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"),
-                16, TextAnchor.MiddleCenter, new Vector2(342f, 0f), new Vector2(136f, 30f));
+                16, TextAnchor.MiddleCenter, new Vector2(320f, 0f), new Vector2(140f, 30f));
             state.color = pending ? UiStyle.Warn : UiStyle.TextDim;
         }
 
@@ -1189,7 +1184,7 @@ namespace BelowZeroMultiplayer
 
             // ---- 上半：缩略图方框 + 房间名 / 副标题 / 标签 ----
             MakeBox(_detailPage.transform, new Vector2(-340f, 135f), new Vector2(150f, 112f),
-                UiStyle.FieldBg);
+                new Color(0.05f, 0.2f, 0.24f, 0.95f));
 
             // 存档截图（官方存档卡片一样的缩略图；新游戏 → 官方宣传图）
             GameObject shotGo = new GameObject("Shot");
@@ -1222,7 +1217,7 @@ namespace BelowZeroMultiplayer
 
             // ---- 左卡片：存档 ----
             MakeBox(_detailPage.transform, new Vector2(-240f, -25f), new Vector2(470f, 180f),
-                UiStyle.Surface);
+                new Color(0.055f, 0.165f, 0.196f, 0.9f));
             MakeBox(_detailPage.transform, new Vector2(-460f, 48f), new Vector2(4f, 20f),
                 UiStyle.Accent);
             Text saveLabel = MakeText(_detailPage.transform, Loc.T("存档", "SAVE"), 15, TextAnchor.MiddleLeft,
@@ -1252,7 +1247,7 @@ namespace BelowZeroMultiplayer
 
             // ---- 右卡片：玩家 ----
             MakeBox(_detailPage.transform, new Vector2(250f, -25f), new Vector2(440f, 180f),
-                UiStyle.Surface);
+                new Color(0.055f, 0.165f, 0.196f, 0.9f));
             MakeBox(_detailPage.transform, new Vector2(40f, 48f), new Vector2(4f, 20f),
                 UiStyle.Accent);
             _detailPlayersLabel = MakeText(_detailPage.transform, "", 16, TextAnchor.MiddleLeft,
@@ -1348,17 +1343,15 @@ namespace BelowZeroMultiplayer
             {
                 b.onClick.AddListener(() => onClick());
             }
-            if (kind == BtnKind.Normal)
-                AddOutline(go.transform);
 
-            Text t = MakeText(go.transform, label, 18, align, Vector2.zero, size);
+            Text t = MakeText(go.transform, label, 20, align, Vector2.zero, size);
             t.color = kind == BtnKind.Primary ? UiStyle.OnAccent : UiStyle.Text;
 
             // 有的语言比中文/英文长很多（比如荷兰语 Search = Zoekopdracht）→
             // 文字超出按钮边框。开 Best Fit：放不下就自动把字号缩小（最小 10）。
             t.resizeTextForBestFit = true;
-            t.resizeTextMinSize = 11;
-            t.resizeTextMaxSize = 18;
+            t.resizeTextMinSize = 10;
+            t.resizeTextMaxSize = 20;
 
             RectTransform trt = t.GetComponent<RectTransform>();
             trt.anchorMin = Vector2.zero;
@@ -1404,16 +1397,16 @@ namespace BelowZeroMultiplayer
 
             AddOutline(go.transform);
 
-            Text ph = MakeText(go.transform, placeholder, 16, TextAnchor.MiddleLeft, Vector2.zero, size);
+            Text ph = MakeText(go.transform, placeholder, 18, TextAnchor.MiddleLeft, Vector2.zero, size);
             ph.color = UiStyle.TextDim;
             ph.resizeTextForBestFit = true;
             ph.resizeTextMinSize = 10;
-            ph.resizeTextMaxSize = 16;
-            Stretch(ph.GetComponent<RectTransform>(), 14f);
+            ph.resizeTextMaxSize = 18;
+            Stretch(ph.GetComponent<RectTransform>(), 12f);
 
-            Text txt = MakeText(go.transform, "", 17, TextAnchor.MiddleLeft, Vector2.zero, size);
+            Text txt = MakeText(go.transform, "", 18, TextAnchor.MiddleLeft, Vector2.zero, size);
             txt.color = Color.white;
-            Stretch(txt.GetComponent<RectTransform>(), 14f);
+            Stretch(txt.GetComponent<RectTransform>(), 12f);
 
             InputField f = go.AddComponent<InputField>();
             f.textComponent = txt;

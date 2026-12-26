@@ -43,6 +43,9 @@ namespace BelowZeroMultiplayer
 
         private const int MaxChatLines = 100;
         private const int ChatShownLines = 12;
+        private static readonly Color RoomCardBg = new Color(0.035f, 0.085f, 0.12f, 0.94f);
+        private static readonly Color RoomRowBg = new Color(0.055f, 0.13f, 0.18f, 0.82f);
+        private static readonly Color RoomAccent = new Color(0.29f, 0.84f, 0.81f, 1f);
 
         private GameObject _roomPage;
         private Text _roomInfoText;
@@ -175,14 +178,26 @@ namespace BelowZeroMultiplayer
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            _roomInfoText = MakeText(_roomPage.transform, "", 22, TextAnchor.MiddleLeft,
-                new Vector2(-250f, 202f), new Vector2(470f, 36f));
-            _roomIdText = MakeText(_roomPage.transform, "", 24, TextAnchor.MiddleLeft,
-                new Vector2(-250f, 163f), new Vector2(470f, 34f));
-            _roomIdText.color = UiStyle.Accent;
+            Image infoCard = MakeBox(_roomPage.transform, new Vector2(-245f, -15f),
+                new Vector2(470f, 450f), RoomCardBg);
+            AddOutline(infoCard.transform);
+            Image chatCard = MakeBox(_roomPage.transform, new Vector2(245f, -15f),
+                new Vector2(450f, 450f), RoomCardBg);
+            AddOutline(chatCard.transform);
+
+            MakeBox(_roomPage.transform, new Vector2(-458f, 202f),
+                new Vector2(5f, 30f), RoomAccent);
+            _roomInfoText = MakeText(_roomPage.transform, "", 24, TextAnchor.MiddleLeft,
+                new Vector2(-220f, 202f), new Vector2(430f, 36f));
+            _roomInfoText.color = UiStyle.Text;
+            _roomIdText = MakeText(_roomPage.transform, "", 17, TextAnchor.MiddleLeft,
+                new Vector2(-220f, 162f), new Vector2(430f, 28f));
+            _roomIdText.color = RoomAccent;
+            MakeLine(_roomPage.transform, new Vector2(-245f, 136f),
+                new Vector2(430f, 1f), UiStyle.Border);
 
             _membersLabel = MakeText(_roomPage.transform, "", 16, TextAnchor.MiddleLeft,
-                new Vector2(-250f, 128f), new Vector2(470f, 24f));
+                new Vector2(-220f, 112f), new Vector2(430f, 24f));
             _membersLabel.color = UiStyle.TextDim;
 
             GameObject memberRoot = new GameObject("MemberList");
@@ -190,18 +205,20 @@ namespace BelowZeroMultiplayer
             RectTransform mrt = memberRoot.AddComponent<RectTransform>();
             mrt.anchorMin = mrt.anchorMax = new Vector2(0.5f, 0.5f);
             mrt.pivot = new Vector2(0.5f, 0.5f);
-            mrt.anchoredPosition = new Vector2(-250f, 72f);
-            mrt.sizeDelta = new Vector2(470f, 108f);
+            mrt.anchoredPosition = new Vector2(-245f, 51f);
+            mrt.sizeDelta = new Vector2(430f, 124f);
             VerticalLayoutGroup ml = memberRoot.AddComponent<VerticalLayoutGroup>();
             ml.childControlWidth = true;
             ml.childControlHeight = true;
             ml.childForceExpandHeight = false;
             ml.childForceExpandWidth = true;
-            ml.spacing = 2f;
+            ml.spacing = 3f;
             _roomMemberRoot = memberRoot.transform;
 
-            _pendingLabel = MakeText(_roomPage.transform, "", 18, TextAnchor.MiddleLeft,
-                new Vector2(-250f, -6f), new Vector2(470f, 26f));
+            MakeLine(_roomPage.transform, new Vector2(-245f, -12f),
+                new Vector2(430f, 1f), UiStyle.Border);
+            _pendingLabel = MakeText(_roomPage.transform, "", 16, TextAnchor.MiddleLeft,
+                new Vector2(-220f, -34f), new Vector2(430f, 26f));
             _pendingLabel.color = UiStyle.Warn;
 
             GameObject pendingRoot = new GameObject("PendingList");
@@ -209,8 +226,8 @@ namespace BelowZeroMultiplayer
             RectTransform prt = pendingRoot.AddComponent<RectTransform>();
             prt.anchorMin = prt.anchorMax = new Vector2(0.5f, 0.5f);
             prt.pivot = new Vector2(0.5f, 0.5f);
-            prt.anchoredPosition = new Vector2(-250f, -72f);
-            prt.sizeDelta = new Vector2(470f, 104f);
+            prt.anchoredPosition = new Vector2(-245f, -105f);
+            prt.sizeDelta = new Vector2(430f, 110f);
             _pendingRoot = pendingRoot.transform;
 
             MakeButton(_roomPage.transform, Loc.T("离开房间", "Leave room"),
@@ -225,17 +242,22 @@ namespace BelowZeroMultiplayer
             _vitalsToggleText = vb.GetComponentInChildren<Text>(true);
             RefreshVitalsToggle();
 
-            Text chatTitle = MakeText(_roomPage.transform, Loc.T("聊天", "Chat"), 22,
-                TextAnchor.MiddleLeft, new Vector2(250f, 200f), new Vector2(400f, 40f));
-            chatTitle.color = UiStyle.Accent;
-            _chatText = MakeText(_roomPage.transform, "", 18, TextAnchor.LowerLeft,
-                new Vector2(250f, 100f), new Vector2(420f, 170f));
+            MakeBox(_roomPage.transform, new Vector2(36f, 202f),
+                new Vector2(5f, 30f), RoomAccent);
+            Text chatTitle = MakeText(_roomPage.transform, Loc.T("聊天", "Chat"), 24,
+                TextAnchor.MiddleLeft, new Vector2(245f, 202f), new Vector2(406f, 36f));
+            chatTitle.color = UiStyle.Text;
+            MakeLine(_roomPage.transform, new Vector2(245f, 174f),
+                new Vector2(406f, 1f), UiStyle.Border);
+            _chatText = MakeText(_roomPage.transform, "", 18, TextAnchor.UpperLeft,
+                new Vector2(245f, 15f), new Vector2(406f, 235f));
             _chatText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _chatText.verticalOverflow = VerticalWrapMode.Truncate;
+            _chatText.lineSpacing = 1.15f;
             _chatInput = MakeInput(_roomPage.transform, Loc.T("说点什么…", "Say something…"),
-                new Vector2(200f, -20f), new Vector2(300f, 44f));
+                new Vector2(190f, -180f), new Vector2(280f, 42f));
             MakeButton(_roomPage.transform, Loc.T("发送", "Send"),
-                new Vector2(420f, -20f), new Vector2(90f, 44f), SendChat, BtnKind.Primary);
+                new Vector2(365f, -180f), new Vector2(90f, 42f), SendChat, BtnKind.Primary);
         }
 
         private void BuildToast()
@@ -623,7 +645,7 @@ namespace BelowZeroMultiplayer
                 name, _roomCount, _roomMax);
             if (_roomIdText != null)
                 _roomIdText.text = Loc.T("房间 ID：", "Room ID: ") + _roomId;
-            _title.text = Loc.T("房间 · ", "Room · ") + _roomId;
+            _title.text = Loc.T("房间", "Room");
 
             if (IsInWorldSession
 #if BZM_E2E
@@ -679,12 +701,21 @@ namespace BelowZeroMultiplayer
                     : row.Identity == self && !string.IsNullOrEmpty(selfName)
                         ? selfName
                         : FriendlyIdentity(row.Identity);
-                label += row.Online ? "" : Loc.T("（离线）", " (offline)");
+                string marker = row.Role == "creator"
+                    ? "<color=#4AD6CE>★</color>" : "<color=#83AAAD>●</color>";
+                string presence = row.Online
+                    ? "<color=#64D79D>在线</color>" : "<color=#83AAAD>离线</color>";
+                label = marker + "   " + label + "   " + presence;
                 if (row.Role == "creator") label += Loc.T("  [房主]", "  [Host]");
                 if (row.Identity == self) label += Loc.T("  (我)", "  (you)");
 
                 GameObject line = new GameObject("MemberRow");
                 line.transform.SetParent(_roomMemberRoot, false);
+                Image rowBg = line.AddComponent<Image>();
+                rowBg.sprite = UiStyle.Rounded;
+                rowBg.type = Image.Type.Sliced;
+                rowBg.color = RoomRowBg;
+                rowBg.raycastTarget = false;
                 HorizontalLayoutGroup h = line.AddComponent<HorizontalLayoutGroup>();
                 h.childControlWidth = true;
                 h.childControlHeight = true;
@@ -692,24 +723,25 @@ namespace BelowZeroMultiplayer
                 h.childForceExpandHeight = true;
                 h.spacing = 6f;
                 LayoutElement le = line.AddComponent<LayoutElement>();
-                le.preferredHeight = 25f;
-                le.minHeight = 25f;
+                le.preferredHeight = 28f;
+                le.minHeight = 28f;
 
-                Text text = MakeText(line.transform, label, 17, TextAnchor.MiddleLeft,
-                    Vector2.zero, new Vector2(370f, 25f));
+                Text text = MakeText(line.transform, label, 16, TextAnchor.MiddleLeft,
+                    Vector2.zero, new Vector2(340f, 28f));
                 LayoutElement tl = text.gameObject.AddComponent<LayoutElement>();
-                tl.preferredWidth = 370f;
-                tl.preferredHeight = 25f;
+                tl.preferredWidth = 340f;
+                tl.preferredHeight = 28f;
+                text.supportRichText = true;
 
                 if (canManage && row.Role != "creator" && row.Identity != self)
                 {
                     string identity = row.Identity;
                     Button kick = MakeButton(line.transform, Loc.T("踢出", "Remove"),
-                        Vector2.zero, new Vector2(78f, 24f), () => KickWorldMember(identity),
+                        Vector2.zero, new Vector2(78f, 26f), () => KickWorldMember(identity),
                         BtnKind.Danger);
                     LayoutElement kl = kick.gameObject.AddComponent<LayoutElement>();
                     kl.preferredWidth = 78f;
-                    kl.preferredHeight = 24f;
+                    kl.preferredHeight = 26f;
                 }
             }
         }
@@ -777,16 +809,21 @@ namespace BelowZeroMultiplayer
                 rowRect.anchorMin = rowRect.anchorMax = new Vector2(0f, 1f);
                 rowRect.pivot = new Vector2(0f, 1f);
                 rowRect.anchoredPosition = new Vector2(0f, -index * 36f);
-                rowRect.sizeDelta = new Vector2(470f, 32f);
+                rowRect.sizeDelta = new Vector2(430f, 32f);
+                Image rowBg = row.AddComponent<Image>();
+                rowBg.sprite = UiStyle.Rounded;
+                rowBg.type = Image.Type.Sliced;
+                rowBg.color = RoomRowBg;
+                rowBg.raycastTarget = false;
 
                 Text t = MakeText(row.transform, name, 17, TextAnchor.MiddleLeft,
-                    new Vector2(-90f, 0f), new Vector2(290f, 32f));
+                    new Vector2(-80f, 0f), new Vector2(270f, 32f));
 
                 Button ok = MakeButton(row.transform, Loc.T("批准", "Approve"),
                     new Vector2(95f, 0f), new Vector2(78f, 30f), () => Approve(key), BtnKind.Primary);
 
                 Button no = MakeButton(row.transform, Loc.T("拒绝", "Reject"),
-                    new Vector2(179f, 0f), new Vector2(78f, 30f), () => Reject(key));
+                    new Vector2(177f, 0f), new Vector2(78f, 30f), () => Reject(key));
                 index++;
             }
         }
