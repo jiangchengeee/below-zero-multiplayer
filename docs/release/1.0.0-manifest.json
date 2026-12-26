@@ -3,27 +3,27 @@
   "release": "1.0.0",
   "protocol_version": 1,
   "license": "GPL-3.0-only",
-  "generated_at": "2026-12-26T07:01:36+00:00",
+  "generated_at": "2026-12-26T07:05:49+00:00",
   "artifacts": {
     "client_plugin": {
       "file": "BelowZeroMultiplayer.dll",
       "bytes": 548864,
-      "sha256": "7f740024ff21b1448c3e6da049b7e662a5601b012188adaed94cdec2581b36b3"
+      "sha256": "2fdba66d3be5cab9c7ff0874ba93d3e46f6229ced2357f8fde79d6d9a1c16152"
     },
     "server_macos_amd64": {
       "file": "bzm-server-darwin-amd64",
       "bytes": 7094272,
-      "sha256": "85a2ecdd13b56e5ec3bd2e7e6733a8b9480236b69167196633745c116c783317"
+      "sha256": "d195e0b7176660a6d7e88efb0a7d5b30c6c676c870da724ee3b9d1e7df2388aa"
     },
     "server_linux_amd64": {
       "file": "bzm-server-linux-amd64",
       "bytes": 7041184,
-      "sha256": "ac9ec72600e3641e5a5484c4e44a3ff312238533f0f885bedeb29b7d69ef9435"
+      "sha256": "8552183646fe0e46eeb78cb3efaee377ab7ebe2408a86f04daae2c14007c5952"
     },
     "server_windows_amd64": {
       "file": "bzm-server-windows-amd64.exe",
-      "bytes": 7213568,
-      "sha256": "52ee05d0494d77668a4be7e31f437f9fe83418e93cae82fc8b151e568f63c4d1"
+      "bytes": 7215616,
+      "sha256": "68ea0e75354cdc31efe55f85bcc6c836b44357bb6b146774c6377abe19c596a0"
     }
   },
   "distribution_files": {
@@ -57,9 +57,9 @@
     }
   },
   "source_tree": {
-    "digest_sha256": "343f49c942eb4e1f4a0ae3ac008de0a8651ab9cec2cd9b869da6b6943703eb32",
+    "digest_sha256": "9010ee8dc4e6af70b6fcae13036e0221eb586a8a75fa3c15b9123c61675c30a6",
     "file_count": 287,
-    "uncompressed_bytes": 3980426,
+    "uncompressed_bytes": 3982783,
     "excluded": [
       "build caches and binaries",
       "outputs/",

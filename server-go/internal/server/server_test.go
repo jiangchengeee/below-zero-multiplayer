@@ -225,6 +225,7 @@ func TestPersistentWorldManagementLifecycle(t *testing.T) {
 		PersistentID: string(actorID),
 		Send:         make(chan []byte, 16),
 	}
+	srv.clients[1] = client
 
 	srv.handleWorldCreate(client, proto.Message{
 		Type: proto.TypeWorldCreate,

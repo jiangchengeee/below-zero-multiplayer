@@ -114,3 +114,42 @@ func TestWorldCreateListApplicationAndApprovalHandlers(t *testing.T) {
 		t.Fatalf("approved join response = %v", final)
 	}
 }
+
+func TestLobbyFiltersOfflineWorldsButExactSearchStillFindsThem(t *testing.T) {
+	srv, manager := newPolicyServer(t)
+	creatorID, _ := identity.SteamID64("76561199684221131")
+	viewerID, _ := identity.SteamID64("76561199684221132")
+	viewer := &hub.Client{
+		PlayerID: 1, Name: "viewer", PersistentID: string(viewerID),
+		Send: make(chan []byte, 8),
+	}
+	srv.clients[1] = viewer
+	record, err := manager.CreateWithPolicy(
+		creatorID, "Offline public", 4, world.JoinOpen, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv.handleWorldList(viewer, proto.Message{Args: []string{""}})
+	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
+
+	srv.handleWorldList(viewer, proto.Message{Args: []string{record.ID}})
+	item := strings.Split(string(<-viewer.Send), " ")
+	if item[0] != proto.TypeWorldItem || item[1] != record.ID {
+		t.Fatalf("exact search for offline world = %v", item)
+	}
+	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
+
+	creator := &hub.Client{
+		PlayerID: 2, Name: "creator", PersistentID: string(creatorID),
+		Send: make(chan []byte, 8),
+	}
+	srv.clients[2] = creator
+	srv.handleWorldList(viewer, proto.Message{Args: []string{""}})
+	item = strings.Split(string(<-viewer.Send), " ")
+	if item[0] != proto.TypeWorldItem || item[1] != record.ID ||
+		item[2] != "Offline%20public" || item[20] != "creator" {
+		t.Fatalf("online world lobby item = %v", item)
+	}
+	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
+}

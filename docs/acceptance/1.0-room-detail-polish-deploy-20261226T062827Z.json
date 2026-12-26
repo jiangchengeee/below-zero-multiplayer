@@ -43,13 +43,13 @@
     "public_world_smoke": true
   },
   "artifacts": {
-    "client_plugin_sha256": "7f740024ff21b1448c3e6da049b7e662a5601b012188adaed94cdec2581b36b3",
+    "client_plugin_sha256": "2fdba66d3be5cab9c7ff0874ba93d3e46f6229ced2357f8fde79d6d9a1c16152",
     "client_plugin_bytes": 548864,
-    "server_linux_sha256": "ac9ec72600e3641e5a5484c4e44a3ff312238533f0f885bedeb29b7d69ef9435"
+    "server_linux_sha256": "8552183646fe0e46eeb78cb3efaee377ab7ebe2408a86f04daae2c14007c5952"
   },
   "deployment": {
     "host": "8.148.11.139",
-    "backup": "/opt/bzm/backups/release-lobby-backfill2-20261226T070059Z",
+    "backup": "/opt/bzm/backups/release-online-20261226T070511Z",
     "backup_checksums": "all OK",
     "service_active": true,
     "tcp_7888": true,
@@ -61,5 +61,6 @@
   "client_parser_fix": "WORLD_ITEM tail indices aligned to the actual wire arguments; save summary, icons, screenshot flag, file count and host name now reach the detail card.",
   "player_card_polish": "Header accent bar and divider, 16px title, 17px member rows with 1.45 line spacing, accent-colored host star fixed first, and a larger filled-circle member marker.",
   "lobby_card_polish": "Room cards show no UID and no ownership label; name gets the main width, wraps to 2 lines and truncates with an ellipsis after 36 characters; count, join mode and visibility align in fixed columns.",
-  "legacy_save_backfill": "Old rooms without summary metadata are parsed once from their uploaded base save to recover mode, play time, date, icons and screenshot."
+  "legacy_save_backfill": "Old rooms without summary metadata are parsed once from their uploaded base save to recover mode, play time, date, icons and screenshot.",
+  "presence": "Room details append 在线/离线 to every member; empty lobby queries list only worlds with at least one connected member, while exact UID search still finds offline worlds."
 }

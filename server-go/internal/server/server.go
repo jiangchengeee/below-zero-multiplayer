@@ -1201,6 +1201,9 @@ func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 	records, err := s.worlds.ListLobby(actor, query)
 	for _, record := range records {
 		record = s.ensureLegacySaveMeta(record)
+		if query == "" && !s.worldHasOnlineMember(record) {
+			continue
+		}
 		creator := 0
 		if record.Creator == actor {
 			creator = 1

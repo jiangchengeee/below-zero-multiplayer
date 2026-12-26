@@ -170,7 +170,31 @@ func (s *Server) broadcastWorldMemberUpdate(
 }
 
 func (s *Server) worldIdentityOnline(worldID string, target identity.ID) bool {
-	return len(s.worldIdentityClients(worldID, target)) != 0
+	return s.identityConnected(target)
+}
+
+func (s *Server) worldHasOnlineMember(record world.Record) bool {
+	for _, member := range record.Members {
+		if s.identityConnected(member) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) identityConnected(target identity.ID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, client := range s.clients {
+		if client == nil {
+			continue
+		}
+		id, err := identity.Parse(client.PersistentID)
+		if err == nil && id == target {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) worldIdentityDisplayName(

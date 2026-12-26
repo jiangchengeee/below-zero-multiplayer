@@ -279,8 +279,8 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
         persisted_members, persisted_applications = members(creator, public_id)
         if persisted_members != {
-            IDENTITIES["creator"]: ("creator", False),
-            IDENTITIES["first"]: ("member", False),
+            IDENTITIES["creator"]: ("creator", True),
+            IDENTITIES["first"]: ("member", True),
         } or persisted_applications != [IDENTITIES["third"]]:
             raise RuntimeError(
                 f"restart membership/application mismatch: "

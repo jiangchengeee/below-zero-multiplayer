@@ -785,9 +785,13 @@ namespace BelowZeroMultiplayer
             string label = !string.IsNullOrEmpty(displayName)
                 ? displayName
                 : FriendlyIdentity(identity);
-            return role == "creator"
+            string marker = role == "creator"
                 ? "<color=#4AD6CE>★</color>   " + label
                 : "<color=#83AAAD>●</color>   " + label;
+            string status = online
+                ? "   <color=#64D79D>在线</color>"
+                : "   <color=#83AAAD>离线</color>";
+            return marker + status;
         }
 
         private void RefreshChat()
