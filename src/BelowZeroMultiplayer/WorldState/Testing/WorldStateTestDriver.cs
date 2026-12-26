@@ -809,6 +809,20 @@ namespace BelowZeroMultiplayer.WorldState
                     return;
                 }
             }
+            if (_action == "seatruckfault")
+            {
+                _plugin.InjectSeaTruckApplyFailureForTest();
+                _actionResult = _plugin.DetachSeaTruckTailForTest();
+                if (string.IsNullOrEmpty(_actionResult))
+                {
+                    Fail("没有找到可注入拓扑失败的海蛟号车厢链");
+                    return;
+                }
+                Plugin.Log.LogInfo("BZM-E2E 已注入海蛟号应用失败: "
+                    + _actionResult);
+                Advance(Phase.AfterAction);
+                return;
+            }
             if (_action == "machinecraft")
             {
                 bool coordinated = _scenario == "persistent-machine-conflict"
@@ -1064,6 +1078,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-playerstate"
                     || _scenario == "persistent-ai"
                     || _scenario == "persistent-seatruck"
+                    || _scenario == "persistent-seatruck-fault"
                     || _scenario == "persistent-machines"
                     || _scenario == "persistent-machine-conflict"
                     || _scenario == "persistent-machine-takeover"
@@ -1151,6 +1166,8 @@ namespace BelowZeroMultiplayer.WorldState
                 .Append(_plugin.SeaTruckTopologyGenerationForTest).Append(",\n");
             json.Append("  \"seatruck_topology_groups\": ")
                 .Append(_plugin.SeaTruckTopologyGroupCountForTest).Append(",\n");
+            json.Append("  \"seatruck_rollback_successes\": ")
+                .Append(_plugin.SeaTruckRollbackSuccessCountForTest).Append(",\n");
             json.Append("  \"seatruck_topology\": ")
                 .Append(Quote(_plugin.CaptureSeaTruckTopologyForTest())).Append(",\n");
             json.Append("  \"lease_denials\": ").Append(_plugin.LeaseDenialCountForTest).Append(",\n");

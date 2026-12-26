@@ -56,6 +56,16 @@ namespace BelowZeroMultiplayer.WorldState
             string error;
             return SeaTruckTopology.EncodeSnapshot(_authoritative, out error);
         }
+
+        internal int RollbackSuccessCountForTest
+        {
+            get { return _world.RollbackSuccessCount; }
+        }
+
+        internal void InjectApplyFailureForTest()
+        {
+            _world.FailNextApplyForTest = true;
+        }
 #endif
 
         public void ResetSession()

@@ -293,6 +293,21 @@ namespace BelowZeroMultiplayer
                 : "";
         }
 
+        internal int SeaTruckRollbackSuccessCountForTest
+        {
+            get
+            {
+                return _seaTruckTopology != null
+                    ? _seaTruckTopology.RollbackSuccessCountForTest : 0;
+            }
+        }
+
+        internal void InjectSeaTruckApplyFailureForTest()
+        {
+            if (_seaTruckTopology != null)
+                _seaTruckTopology.InjectApplyFailureForTest();
+        }
+
         internal ulong SeaTruckTopologyGenerationForTest
         {
             get

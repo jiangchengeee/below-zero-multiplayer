@@ -14,6 +14,10 @@ namespace BelowZeroMultiplayer.WorldState
     internal sealed class UnitySeaTruckTopology
     {
         public bool IsApplying { get; private set; }
+#if BZM_E2E
+        public bool FailNextApplyForTest { get; set; }
+        public int RollbackSuccessCount { get; private set; }
+#endif
 
         public bool Capture(
             out SeaTruckTopologyState state, out bool hasAny, out string error)
@@ -122,7 +126,12 @@ namespace BelowZeroMultiplayer.WorldState
                         if (affectedBefore.Contains(pair.Value.Group))
                             rollback.Nodes[pair.Key] = pair.Value.Clone();
                     if (rollback.Nodes.Count > 0)
+                    {
                         ApplyGroupsInternal(rollback, local);
+#if BZM_E2E
+                        RollbackSuccessCount++;
+#endif
+                    }
                 }
                 catch (Exception rollbackError)
                 {
@@ -168,6 +177,14 @@ namespace BelowZeroMultiplayer.WorldState
                 DisconnectPair(segment.frontConnection);
                 DisconnectPair(segment.rearConnection);
             }
+#if BZM_E2E
+            if (FailNextApplyForTest)
+            {
+                FailNextApplyForTest = false;
+                error = "BZM E2E injected topology apply failure";
+                return;
+            }
+#endif
             foreach (SeaTruckTopologyNode node in desired.Nodes.Values)
             {
                 if (node.Front == "-") continue;

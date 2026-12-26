@@ -1,0 +1,25 @@
+{
+  "recorded_at": "2026-12-26T02:24:49Z",
+  "scenario": "persistent-seatruck-fault",
+  "ok": true,
+  "errors": [],
+  "injected_failure": {
+    "guest_rollback_successes": 1,
+    "failed_apply_followed_by_resync": true
+  },
+  "authoritative_topology": {
+    "host_generation": 2,
+    "guest_generation": 2,
+    "reopen_generation": 2,
+    "host_groups": 2,
+    "guest_groups": 2,
+    "reopen_groups": 2,
+    "snapshots_equal": true
+  },
+  "checks": [
+    "guest detached the real SeaTruck chain and proposed the topology delta",
+    "the next authoritative Unity apply failed after local disconnection",
+    "rollback reconnected the previous local chain successfully",
+    "resync converged all clients and restart recovery to server generation 2 with two groups"
+  ]
+}

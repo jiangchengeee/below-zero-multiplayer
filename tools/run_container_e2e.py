@@ -35,7 +35,7 @@ SERVER_DIR = REPO / "server-go"
 PERSISTENT_SCENARIOS = frozenset({
     "persistent-world", "persistent-newgame", "persistent-handoff",
     "persistent-conflict", "persistent-playerstate", "persistent-ai",
-    "persistent-seatruck", "persistent-machines",
+    "persistent-seatruck", "persistent-seatruck-fault", "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
     "persistent-machine-runtime",
     "persistent-attack",
@@ -50,7 +50,8 @@ def parse_args() -> argparse.Namespace:
             "snapshot", "move", "battery", "runtime",
             "persistent-world", "persistent-newgame", "persistent-handoff",
             "persistent-conflict", "persistent-playerstate", "persistent-ai",
-            "persistent-seatruck", "persistent-machines",
+            "persistent-seatruck", "persistent-seatruck-fault",
+            "persistent-machines",
             "persistent-machine-conflict", "persistent-machine-takeover",
             "persistent-machine-runtime",
             "persistent-attack",
@@ -191,6 +192,9 @@ def launch_game(
         action_actor = "guest"
     elif args.scenario == "persistent-seatruck":
         action = "seatruckcycle" if role == "guest" else "none"
+        action_actor = "guest"
+    elif args.scenario == "persistent-seatruck-fault":
+        action = "seatruckfault" if role == "guest" else "none"
         action_actor = "guest"
     elif args.scenario == "persistent-machines":
         if args.single_client:
@@ -650,6 +654,40 @@ def compare_seatruck_acceptance(
                 errors.append("SeaTruck 重新拼接后仍残留独立模块组")
             if len(groups) != 1:
                 errors.append(f"SeaTruck 重新拼接后分组未合并: {groups}")
+    return errors
+
+
+def compare_seatruck_fault_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["SeaTruck 故障验收缺少 host/guest/reopen 报告"]
+    snapshots = {
+        "host": str(host.get("seatruck_topology", "")),
+        "guest": str(guest.get("seatruck_topology", "")),
+        "reopen": str(reopen.get("seatruck_topology", "")),
+    }
+    if not snapshots["guest"] or len(set(snapshots.values())) != 1:
+        errors.append(f"故障后权威拓扑未收敛: {snapshots}")
+    generations = {
+        int(report.get("seatruck_topology_generation", 0))
+        for report in (host, guest, reopen)
+    }
+    if generations != {2}:
+        errors.append(f"故障后 generation={generations}, 期望 2")
+    groups = {
+        int(report.get("seatruck_topology_groups", 0))
+        for report in (host, guest, reopen)
+    }
+    if groups != {2}:
+        errors.append(f"故障后分组={groups}, 期望 2")
+    if int(guest.get("seatruck_rollback_successes", 0)) < 1:
+        errors.append("guest 未观察到拓扑应用失败后的本地回滚")
+    if not guest.get("action_result"):
+        errors.append("guest 未触发真实 SeaTruck 拓扑动作")
     return errors
 
 
@@ -1282,6 +1320,9 @@ def main() -> int:
                                 errors.append(f"{role} BepInEx 日志包含 Patching exception")
                     if args.scenario == "persistent-seatruck":
                         errors.extend(compare_seatruck_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-seatruck-fault":
+                        errors.extend(compare_seatruck_fault_acceptance(
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-machines":
                         errors.extend(compare_machine_acceptance(
