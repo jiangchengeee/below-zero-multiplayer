@@ -69,6 +69,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--settle", type=float, default=6.0, help="双方进世界后的静置秒数")
     parser.add_argument("--after-action", type=float, default=4.0)
     parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument(
+        "--kill-server", action="store_true",
+        help="持久场景在重启前用 SIGKILL 终止 Go 服务端，验证崩溃恢复")
     parser.add_argument("--keep-plugin", action="store_true")
     parser.add_argument("--allow-running", action="store_true")
     parser.add_argument(
@@ -310,6 +313,26 @@ def stop_process(process: subprocess.Popen[bytes] | None) -> None:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 pass
+    log_file = getattr(process, "_bzm_log_file", None)
+    if log_file is not None:
+        log_file.close()
+
+
+def kill_process(process: subprocess.Popen[bytes] | None) -> None:
+    if process is None:
+        return
+    if process.poll() is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
     log_file = getattr(process, "_bzm_log_file", None)
     if log_file is not None:
         log_file.close()
@@ -1312,7 +1335,10 @@ def main() -> int:
             if host_process is not None:
                 stop_process(host_process)
                 host_process = None
-            stop_process(server_process)
+            if args.kill_server:
+                kill_process(server_process)
+            else:
+                stop_process(server_process)
             server_process = None
             wait_port_closed(server_host, port)
 

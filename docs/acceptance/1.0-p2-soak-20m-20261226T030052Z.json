@@ -1,0 +1,25 @@
+{
+  "recorded_at": "2026-12-26T03:00:52.384534+00:00",
+  "ok": true,
+  "duration_seconds": 1200.032,
+  "worlds": 4,
+  "connections": 16,
+  "messages_sent": 371736,
+  "messages_per_second": 309.8,
+  "rss_mib": {"average": 16.11, "peak": 17.52, "budget": 64.0},
+  "cpu_percent": {"average": 4.25, "peak": 16.1, "budget": 30.0},
+  "samples": 2272,
+  "server_to_client_per_connection": {
+    "machine_entity": {"messages_per_second": 37.864, "payload_bytes_per_second": 3049.0},
+    "creature_entity": {"messages_per_second": 18.933, "payload_bytes_per_second": 848.4},
+    "simulation_lease": {"messages_per_second": 8.141, "payload_bytes_per_second": 746.8},
+    "player_position": {"messages_per_second": 5.68, "payload_bytes_per_second": 82.0},
+    "seatruck_topology": {"messages_per_second": 0.473, "payload_bytes_per_second": 58.5},
+    "container": {"messages_per_second": 0.473, "payload_bytes_per_second": 19.1}
+  },
+  "status": "partial-prf02",
+  "remaining_for_prf02": [
+    "combine with TCP/KCP fault injection evidence",
+    "verify final container, machine, topology and owner consistency after injected faults"
+  ]
+}

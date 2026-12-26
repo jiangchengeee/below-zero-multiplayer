@@ -85,8 +85,10 @@ P2 与当前门控：
 ```bash
 python3 tools/run_container_e2e.py --scenario persistent-ai --timeout 1200
 python3 tools/run_container_e2e.py --scenario persistent-seatruck --timeout 1200
+python3 tools/run_container_e2e.py --scenario persistent-seatruck --timeout 1200 --kill-server
 python3 tools/run_machine_bot_e2e.py --timeout 600
 python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200
+python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200 --kill-server
 python3 tools/run_container_e2e.py \
   --scenario persistent-attack --timeout 900 --settle 10 --after-action 12
 ```

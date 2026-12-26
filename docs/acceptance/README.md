@@ -45,10 +45,12 @@
 | Journal/checkpoint 故障注入 | [1.0-storage-fault-injection-20261225T192843Z.json](1.0-storage-fault-injection-20261225T192843Z.json) |
 | 机器连续值 dirty batch 上界 | [1.0-machine-dirty-batch-20261225T193328Z.json](1.0-machine-dirty-batch-20261225T193328Z.json) |
 | 16 连接 P2 流量与 RSS/CPU 预算 | [1.0-go-load-traffic-20261225T193627Z.json](1.0-go-load-traffic-20261225T193627Z.json) |
+| 20 分钟 4×4 P2 soak（故障注入仍待补齐） | [1.0-p2-soak-20m-20261226T030052Z.json](1.0-p2-soak-20m-20261226T030052Z.json) |
 | 高激活集合真实双 Unity 容量 | [1.0-active-set-capacity-20261225T194044Z.json](1.0-active-set-capacity-20261225T194044Z.json) |
 | 独立实体并发与共享 lease 串行 | [1.0-entity-concurrency-20261226T022706Z.json](1.0-entity-concurrency-20261226T022706Z.json) |
 | 旧 epoch 迟到消息隔离 | [1.0-stale-epoch-messages-20261226T022834Z.json](1.0-stale-epoch-messages-20261226T022834Z.json) |
 | 重同步风暴上界 | [1.0-resync-storm-bound-20261226T024000Z.json](1.0-resync-storm-bound-20261226T024000Z.json) |
+| 服务端 SIGKILL 后的机器与拓扑恢复 | [1.0-server-sigkill-recovery-20261226T030045Z.json](1.0-server-sigkill-recovery-20261226T030045Z.json) |
 | 4/4 容量与 P2 成员重入 | [1.0-room-capacity-p2-20261226T023026Z.json](1.0-room-capacity-p2-20261226T023026Z.json) |
 | P2 激活集合恢复与实时隔离 | [1.0-p2-active-set-20261226T023433Z.json](1.0-p2-active-set-20261226T023433Z.json) |
 

@@ -1,0 +1,22 @@
+{
+  "recorded_at": "2026-12-26T03:00:45Z",
+  "ok": true,
+  "fault": "SIGKILL real Go server after clients persisted state, then restart and reopen Unity",
+  "flt04_machine": {
+    "recipe": 515,
+    "duration": 120.101563,
+    "in_progress_before_kill": 1,
+    "host_progress_before_kill": 0.0654660538,
+    "guest_progress_before_kill": 0.06701485,
+    "reopen_progress": 0.216283768,
+    "state_reset": false
+  },
+  "flt05_topology": {
+    "generation_before_kill": 3,
+    "host_groups_after_restart": 1,
+    "guest_groups_after_restart": 1,
+    "reopen_generation": 3,
+    "reopen_groups": 1,
+    "snapshot_equal": true
+  }
+}
