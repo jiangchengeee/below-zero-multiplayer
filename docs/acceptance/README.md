@@ -36,6 +36,7 @@
 | 制造机双 Unity 交叉应用与重启 | [1.0-machines-dual-unity-20261225T184500Z.json](1.0-machines-dual-unity-20261225T184500Z.json) |
 | 制造机同机独占竞争 | [1.0-machine-conflict-20261225T192151Z.json](1.0-machine-conflict-20261225T192151Z.json) |
 | 制造机 owner 断线接管 | [1.0-machine-takeover-20261225T192558Z.json](1.0-machine-takeover-20261225T192558Z.json) |
+| 过滤机/反应堆生产 owner 门控与切换 | [1.0-machine-owner-runtime-20261226T022005Z.json](1.0-machine-owner-runtime-20261226T022005Z.json) |
 | 同 identity 的 P2 重连与强断清理 | [1.0-identity-reconnect-20261225T192719Z.json](1.0-identity-reconnect-20261225T192719Z.json) |
 | 服务器时间驱动的权限 TTL | [1.0-server-clock-ttl-20261225T192748Z.json](1.0-server-clock-ttl-20261225T192748Z.json) |
 | Journal/checkpoint 故障注入 | [1.0-storage-fault-injection-20261225T192843Z.json](1.0-storage-fault-injection-20261225T192843Z.json) |

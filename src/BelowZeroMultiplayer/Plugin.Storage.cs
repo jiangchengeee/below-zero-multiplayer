@@ -482,6 +482,75 @@ namespace BelowZeroMultiplayer
                     .BaseMachineActivity.BlockedLocalUpdateCountForTest;
             }
         }
+
+        internal int BlockedFiltrationUpdatesForTest
+        {
+            get
+            {
+                return BelowZeroMultiplayer.WorldState.Patches
+                    .BaseMachineActivity.BlockedFiltrationUpdateCountForTest;
+            }
+        }
+
+        internal int BlockedBioReactorUpdatesForTest
+        {
+            get
+            {
+                return BelowZeroMultiplayer.WorldState.Patches
+                    .BaseMachineActivity.BlockedBioReactorUpdateCountForTest;
+            }
+        }
+
+        internal int BlockedNuclearReactorUpdatesForTest
+        {
+            get
+            {
+                return BelowZeroMultiplayer.WorldState.Patches
+                    .BaseMachineActivity.BlockedNuclearReactorUpdateCountForTest;
+            }
+        }
+
+        internal void ClaimAllMachineSimulationsForTest()
+        {
+            if (_simulationOwnership != null)
+                _simulationOwnership.ClaimAllLoadedMachinesForTest();
+        }
+
+        internal void ReleaseAndYieldMachineSimulationsForTest(double seconds)
+        {
+            if (_simulationOwnership != null)
+                _simulationOwnership.ReleaseAndYieldMachineOwnersForTest(seconds);
+        }
+
+        internal string CaptureMachineRuntimeForTest()
+        {
+            List<DurableEntityObservation> observations =
+                CaptureDurableEntitiesForTest();
+            List<string> samples = new List<string>();
+            for (int i = 0; i < observations.Count; i++)
+            {
+                DurableEntityObservation observation = observations[i];
+                if (observation == null || observation.Kind != "basemachine")
+                    continue;
+                string kind = Field(observation, "kind");
+                string values = kind == "filtration"
+                    ? "w=" + Field(observation, "water_time")
+                        + ",s=" + Field(observation, "salt_time")
+                    : "consume=" + Field(observation, "consume");
+                samples.Add(observation.Uid + "|" + kind + "|" + values);
+            }
+            samples.Sort(StringComparer.Ordinal);
+            return string.Join(";", samples.ToArray());
+        }
+
+        private static string Field(
+            DurableEntityObservation observation, string name)
+        {
+            string value;
+            return observation.Fields != null
+                && observation.Fields.TryGetValue(name, out value)
+                ? value : "";
+        }
 #endif
 
         internal void RequestMaterializedWorldResync()

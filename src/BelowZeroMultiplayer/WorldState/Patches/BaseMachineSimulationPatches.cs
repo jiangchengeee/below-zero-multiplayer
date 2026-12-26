@@ -9,6 +9,9 @@ namespace BelowZeroMultiplayer.WorldState.Patches
             new HashSet<CrafterLogic>();
 #if BZM_E2E
         private static int _blockedLocalUpdates;
+        private static int _blockedFiltrationUpdates;
+        private static int _blockedBioReactorUpdates;
+        private static int _blockedNuclearReactorUpdates;
 #endif
 
         public static void MarkLocal(CrafterLogic logic)
@@ -31,6 +34,9 @@ namespace BelowZeroMultiplayer.WorldState.Patches
             LocalCrafters.Clear();
 #if BZM_E2E
             _blockedLocalUpdates = 0;
+            _blockedFiltrationUpdates = 0;
+            _blockedBioReactorUpdates = 0;
+            _blockedNuclearReactorUpdates = 0;
 #endif
         }
 
@@ -43,6 +49,36 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         internal static int BlockedLocalUpdateCountForTest
         {
             get { return _blockedLocalUpdates; }
+        }
+
+        internal static void NoteBlockedFiltrationUpdate()
+        {
+            _blockedFiltrationUpdates++;
+        }
+
+        internal static void NoteBlockedBioReactorUpdate()
+        {
+            _blockedBioReactorUpdates++;
+        }
+
+        internal static void NoteBlockedNuclearReactorUpdate()
+        {
+            _blockedNuclearReactorUpdates++;
+        }
+
+        internal static int BlockedFiltrationUpdateCountForTest
+        {
+            get { return _blockedFiltrationUpdates; }
+        }
+
+        internal static int BlockedBioReactorUpdateCountForTest
+        {
+            get { return _blockedBioReactorUpdates; }
+        }
+
+        internal static int BlockedNuclearReactorUpdateCountForTest
+        {
+            get { return _blockedNuclearReactorUpdates; }
         }
 #endif
     }
@@ -95,8 +131,12 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         private static bool Prefix(FiltrationMachine __instance)
         {
             string uid = UnityBaseMachineWorld.FiltrationUid(__instance);
-            return string.IsNullOrEmpty(uid)
-                || Plugin.CanRunNativeMachineAI("basemachine:" + uid);
+            if (string.IsNullOrEmpty(uid)) return true;
+            bool allowed = Plugin.CanRunNativeMachineAI("basemachine:" + uid);
+#if BZM_E2E
+            if (!allowed) BaseMachineActivity.NoteBlockedFiltrationUpdate();
+#endif
+            return allowed;
         }
     }
 
@@ -107,8 +147,12 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         private static bool Prefix(BaseBioReactor __instance)
         {
             string uid = UnityBaseMachineWorld.ReactorUid(__instance);
-            return string.IsNullOrEmpty(uid)
-                || Plugin.CanRunNativeMachineAI("basemachine:" + uid);
+            if (string.IsNullOrEmpty(uid)) return true;
+            bool allowed = Plugin.CanRunNativeMachineAI("basemachine:" + uid);
+#if BZM_E2E
+            if (!allowed) BaseMachineActivity.NoteBlockedBioReactorUpdate();
+#endif
+            return allowed;
         }
     }
 
@@ -119,8 +163,12 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         private static bool Prefix(BaseNuclearReactor __instance)
         {
             string uid = UnityBaseMachineWorld.ReactorUid(__instance);
-            return string.IsNullOrEmpty(uid)
-                || Plugin.CanRunNativeMachineAI("basemachine:" + uid);
+            if (string.IsNullOrEmpty(uid)) return true;
+            bool allowed = Plugin.CanRunNativeMachineAI("basemachine:" + uid);
+#if BZM_E2E
+            if (!allowed) BaseMachineActivity.NoteBlockedNuclearReactorUpdate();
+#endif
+            return allowed;
         }
     }
 }

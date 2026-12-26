@@ -81,6 +81,10 @@ namespace BelowZeroMultiplayer.WorldState
         private float _machinePlanDuration;
         private int _machineActionStage;
         private int _machineCraftStage;
+        private int _machineRuntimeStage;
+        private double _machineRuntimeStageAt;
+        private string _machineRuntimeBefore = "";
+        private string _machineRuntimeAfter = "";
 
         private sealed class SpatialTarget
         {
@@ -906,6 +910,49 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "machineruntimecycle")
+            {
+                double now = Plugin.Clock.Elapsed.TotalSeconds;
+                if (_machineRuntimeStage == 0)
+                {
+                    _plugin.ClaimAllMachineSimulationsForTest();
+                    _machineRuntimeStage = 1;
+                    _machineRuntimeStageAt = now;
+                    return;
+                }
+                if (_machineRuntimeStage == 1)
+                {
+                    if (now - _machineRuntimeStageAt < 1.5) return;
+                    _machineRuntimeBefore =
+                        _plugin.CaptureMachineRuntimeForTest();
+                    _plugin.ReleaseAndYieldMachineSimulationsForTest(15.0);
+                    _machineRuntimeStage = 2;
+                    _machineRuntimeStageAt = now;
+                    return;
+                }
+                if (now - _machineRuntimeStageAt < 6.0) return;
+                _machineRuntimeAfter =
+                    _plugin.CaptureMachineRuntimeForTest();
+                _actionResult = "owner-switch;before="
+                    + _machineRuntimeBefore + ";after="
+                    + _machineRuntimeAfter;
+                Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "machineruntimefollow")
+            {
+                double now = Plugin.Clock.Elapsed.TotalSeconds;
+                if (_machineRuntimeStage == 0)
+                {
+                    _machineRuntimeStage = 1;
+                    _machineRuntimeStageAt = now;
+                    return;
+                }
+                if (now - _machineRuntimeStageAt < 9.5) return;
+                _actionResult = "followed";
+                Advance(Phase.AfterAction);
+                return;
+            }
             if (_action == "runtime")
             {
                 string time = _runtime.DebugAdvanceTime(30);
@@ -1020,6 +1067,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-machines"
                     || _scenario == "persistent-machine-conflict"
                     || _scenario == "persistent-machine-takeover"
+                    || _scenario == "persistent-machine-runtime"
                     || _scenario == "persistent-attack";
             }
         }
@@ -1049,6 +1097,16 @@ namespace BelowZeroMultiplayer.WorldState
             json.Append("  \"action_result\": ").Append(Quote(_actionResult)).Append(",\n");
             json.Append("  \"machine_blocked_updates\": ")
                 .Append(_plugin.BlockedMachineUpdatesForTest).Append(",\n");
+            json.Append("  \"filtration_blocked_updates\": ")
+                .Append(_plugin.BlockedFiltrationUpdatesForTest).Append(",\n");
+            json.Append("  \"bio_reactor_blocked_updates\": ")
+                .Append(_plugin.BlockedBioReactorUpdatesForTest).Append(",\n");
+            json.Append("  \"nuclear_reactor_blocked_updates\": ")
+                .Append(_plugin.BlockedNuclearReactorUpdatesForTest).Append(",\n");
+            json.Append("  \"machine_runtime_before\": ")
+                .Append(Quote(_machineRuntimeBefore)).Append(",\n");
+            json.Append("  \"machine_runtime_after\": ")
+                .Append(Quote(_machineRuntimeAfter)).Append(",\n");
             json.Append("  \"container_mutation_messages\": ")
                 .Append(_containers.ReceivedMutationCountForTest).Append(",\n");
             json.Append("  \"spatial_isolation_messages\": ")

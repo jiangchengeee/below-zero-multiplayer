@@ -228,6 +228,46 @@ namespace BelowZeroMultiplayer.WorldState
             });
             return result;
         }
+
+        internal void ClaimAllLoadedMachinesForTest()
+        {
+            HashSet<string> machines;
+            if (!_loaded.TryGetValue("basemachine", out machines)) return;
+            List<string> entities = new List<string>(machines);
+            entities.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < entities.Count; i++)
+                ClaimExclusive(entities[i]);
+        }
+
+        internal void ReleaseAndYieldMachineOwnersForTest(double seconds)
+        {
+            List<string> owned = new List<string>();
+            foreach (KeyValuePair<string, Owner> pair in _owners)
+                if (pair.Key.StartsWith(
+                        "basemachine:", StringComparison.Ordinal)
+                    && pair.Value != null
+                    && pair.Value.PlayerId == _plugin.NetworkPlayerId)
+                    owned.Add(pair.Key);
+            double until = Time.unscaledTime + Math.Max(1.0, seconds);
+            for (int i = 0; i < owned.Count; i++)
+            {
+                _yieldedUntil[owned[i]] = until;
+                ReleaseIfOwned(owned[i]);
+            }
+        }
+
+        internal int LocalMachineOwnerCountForTest()
+        {
+            int count = 0;
+            foreach (KeyValuePair<string, Owner> pair in _owners)
+                if (pair.Key.StartsWith(
+                        "basemachine:", StringComparison.Ordinal)
+                    && pair.Value != null
+                    && pair.Value.PlayerId == _plugin.NetworkPlayerId
+                    && IsFresh(pair.Value))
+                    count++;
+            return count;
+        }
 #endif
 
         public void ResetSession()

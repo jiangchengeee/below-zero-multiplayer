@@ -1,0 +1,41 @@
+{
+  "recorded_at": "2026-12-26T02:20:05Z",
+  "scenario": "persistent-machine-runtime",
+  "ok": true,
+  "errors": [],
+  "machines_loaded": 5,
+  "owner_switch": {
+    "initial_owner": "host",
+    "final_owner": "guest",
+    "final_guest_local_owners": 5,
+    "final_host_local_owners": 0,
+    "reopen_local_owners": 5
+  },
+  "blocked_native_updates": {
+    "host_after_release": {
+      "filtration": 7,
+      "bioreactor": 418,
+      "nuclearreactor": 418
+    },
+    "guest_before_takeover": {
+      "filtration": 12,
+      "bioreactor": 657,
+      "nuclearreactor": 657
+    }
+  },
+  "continuity": {
+    "filtration_before": {"water_time": 468, "salt_time": 47},
+    "filtration_after_owner_switch": {"water_time": 463, "salt_time": 42},
+    "bioreactor_before": {"consume": 165.635361},
+    "bioreactor_after_owner_switch": {"consume": 166.685211},
+    "nuclearreactor_before": {"consume": 16183.126},
+    "nuclearreactor_after_owner_switch": {"consume": 16187.5332}
+  },
+  "checks": [
+    "only one client held simulation ownership per loaded machine",
+    "non-owner filtration, bioreactor and nuclear reactor native updates were blocked",
+    "host released all machine owners and guest acquired all five",
+    "filtered water/salt timers and reactor fuel accumulators continued from the previous values",
+    "Go and Unity restart plus reopen re-established five local machine owners"
+  ]
+}

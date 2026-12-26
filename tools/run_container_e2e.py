@@ -37,6 +37,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-conflict", "persistent-playerstate", "persistent-ai",
     "persistent-seatruck", "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
+    "persistent-machine-runtime",
     "persistent-attack",
 })
 
@@ -51,6 +52,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-conflict", "persistent-playerstate", "persistent-ai",
             "persistent-seatruck", "persistent-machines",
             "persistent-machine-conflict", "persistent-machine-takeover",
+            "persistent-machine-runtime",
             "persistent-attack",
         ],
         default="snapshot",
@@ -86,6 +88,8 @@ def parse_args() -> argparse.Namespace:
         args.after_action = max(args.after_action, 15.0)
     elif args.scenario == "persistent-machine-takeover":
         args.after_action = max(args.after_action, 12.0)
+    elif args.scenario == "persistent-machine-runtime":
+        args.after_action = max(args.after_action, 2.0)
     return args
 
 
@@ -202,6 +206,10 @@ def launch_game(
     elif args.scenario == "persistent-machine-takeover":
         action = "machinecraft" if role == "guest" else (
             "machinetakeover" if role == "host" else "none")
+        action_actor = role
+    elif args.scenario == "persistent-machine-runtime":
+        action = "machineruntimecycle" if role == "host" else (
+            "machineruntimefollow" if role == "guest" else "none")
         action_actor = role
     elif args.scenario == "persistent-attack":
         action = "attack"
@@ -848,6 +856,77 @@ def parse_attack_snapshot(raw: Any) -> dict[str, str]:
     return result
 
 
+def compare_machine_runtime_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["机器运行态验收缺少 host/guest/reopen 报告"]
+    host_machines = machine_entities(host)
+    guest_machines = machine_entities(guest)
+    reopen_machines = machine_entities(reopen)
+    kinds = {
+        fields.get("kind")
+        for fields in host_machines.values()
+    }
+    for required in ("filtration", "bioreactor", "nuclearreactor"):
+        if required not in kinds:
+            errors.append(f"高激活存档缺少 {required}")
+    for uid, host_fields in host_machines.items():
+        fields = guest_machines.get(uid)
+        if fields is None:
+            errors.append(f"guest 缺少机器 {uid}")
+            continue
+        kind = host_fields.get("kind")
+        if fields.get("kind") != kind:
+            errors.append(f"机器 {uid} kind 不一致")
+            continue
+        if kind in {"filtration", "bioreactor", "nuclearreactor"}:
+            owner = "basemachine:" + uid
+            candidates = (
+                machine_owner(host, owner), machine_owner(guest, owner))
+            local = [
+                row for row in candidates
+                if row is not None and row.get("local") is True
+            ]
+            if len(local) != 1:
+                errors.append(f"机器 {uid} 最终本地 owner 数={len(local)}")
+        for key, tolerance in (
+            ("water_time", 3.0), ("salt_time", 3.0), ("consume", 3.0),
+        ):
+            if key not in host_fields or key not in fields:
+                continue
+            try:
+                left = float(host_fields[key])
+                right = float(fields[key])
+            except ValueError:
+                errors.append(f"机器 {uid} {key} 格式无效")
+                continue
+            if abs(left - right) > tolerance:
+                errors.append(
+                    f"机器 {uid} {key} 两端分叉: {left} vs {right}")
+        reopened = reopen_machines.get(uid)
+        if reopened is not None and reopened.get("kind") != kind:
+            errors.append(f"重启后机器 {uid} kind 不一致")
+    for role, report in (("host", host), ("guest", guest)):
+        for field in (
+            "filtration_blocked_updates",
+            "bio_reactor_blocked_updates",
+            "nuclear_reactor_blocked_updates",
+        ):
+            if int(report.get(field, 0)) <= 0:
+                errors.append(f"{role} 没有拦截原生 {field}")
+    before = str(host.get("machine_runtime_before", ""))
+    after = str(host.get("machine_runtime_after", ""))
+    if not before or not after or before == after:
+        errors.append("owner 切换前后没有捕获到机器运行态变化")
+    if "owner-switch" not in str(host.get("action_result", "")):
+        errors.append("host 没有完成 owner 释放与切换")
+    return errors
+
+
 def parse_damage_probe(raw: Any) -> tuple[float, float]:
     parts = str(raw or "").split("|")
     if len(parts) != 2:
@@ -1180,6 +1259,7 @@ def main() -> int:
                                 "persistent-seatruck",
                                 "persistent-machine-conflict",
                                 "persistent-machine-takeover",
+                            "persistent-machine-runtime",
                             }),
                     ))
                     if guest_report.get("world_id") != reopen_report.get("world_id"):
@@ -1213,6 +1293,9 @@ def main() -> int:
                         errors.extend(compare_machine_takeover_acceptance(
                             args.scenario, host_report, guest_report,
                             reopen_report))
+                    if args.scenario == "persistent-machine-runtime":
+                        errors.extend(compare_machine_runtime_acceptance(
+                            host_report, guest_report, reopen_report))
             if args.anonymous_identities:
                 for report_name, report in (
                     ("host", host_report),
