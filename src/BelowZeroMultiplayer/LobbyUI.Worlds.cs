@@ -208,37 +208,15 @@ namespace BelowZeroMultiplayer
             MakeButton(_worldHubPage.transform, Loc.T("加入", "Join"),
                 new Vector2(250f, 121f), new Vector2(130f, 36f), JoinWorldFromInput);
 
-            GameObject scrollGo = NewStretch("WorldScroll", _worldHubPage.transform,
-                new Vector2(50f, 48f), new Vector2(-50f, -142f));
-            ScrollRect scroll = scrollGo.AddComponent<ScrollRect>();
-            scroll.horizontal = false;
-            scroll.vertical = true;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 28f;
-
-            GameObject viewport = NewStretch("Viewport", scrollGo.transform, Vector2.zero, Vector2.zero);
-            viewport.AddComponent<Image>().color = new Color(0, 0, 0, 0.001f);
-            viewport.AddComponent<Mask>().showMaskGraphic = false;
-            scroll.viewport = viewport.GetComponent<RectTransform>();
-
-            GameObject content = new GameObject("Content");
-            content.transform.SetParent(viewport.transform, false);
-            RectTransform crt = content.AddComponent<RectTransform>();
-            crt.anchorMin = new Vector2(0f, 1f);
-            crt.anchorMax = new Vector2(1f, 1f);
-            crt.pivot = new Vector2(0.5f, 1f);
-            crt.anchoredPosition = Vector2.zero;
-            crt.sizeDelta = new Vector2(0f, 0f);
-            VerticalLayoutGroup layout = content.AddComponent<VerticalLayoutGroup>();
+            GameObject listGo = NewStretch("WorldList", _worldHubPage.transform,
+                new Vector2(50f, 48f), new Vector2(-50f, -218f));
+            VerticalLayoutGroup layout = listGo.AddComponent<VerticalLayoutGroup>();
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
-            layout.spacing = 14f;
-            ContentSizeFitter fitter = content.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            scroll.content = crt;
-            _worldListRoot = content.transform;
+            layout.spacing = 8f;
+            _worldListRoot = listGo.transform;
         }
 
         private void BuildWorldCreatePage()
@@ -958,35 +936,15 @@ namespace BelowZeroMultiplayer
                 17, TextAnchor.MiddleLeft, new Vector2(70f, 164f), new Vector2(610f, 26f));
             _worldMembersSummary.color = UiStyle.TextDim;
 
-            GameObject scrollGo = NewStretch("MemberScroll", _worldMembersPage.transform,
-                new Vector2(50f, 54f), new Vector2(-50f, -132f));
-            ScrollRect scroll = scrollGo.AddComponent<ScrollRect>();
-            scroll.horizontal = false;
-            scroll.vertical = true;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 28f;
-            GameObject viewport = NewStretch("Viewport", scrollGo.transform, Vector2.zero, Vector2.zero);
-            viewport.AddComponent<Image>().color = new Color(0, 0, 0, 0.001f);
-            viewport.AddComponent<Mask>().showMaskGraphic = false;
-            scroll.viewport = viewport.GetComponent<RectTransform>();
-            GameObject content = new GameObject("Content");
-            content.transform.SetParent(viewport.transform, false);
-            RectTransform crt = content.AddComponent<RectTransform>();
-            crt.anchorMin = new Vector2(0f, 1f);
-            crt.anchorMax = new Vector2(1f, 1f);
-            crt.pivot = new Vector2(0.5f, 1f);
-            crt.anchoredPosition = Vector2.zero;
-            crt.sizeDelta = Vector2.zero;
-            VerticalLayoutGroup layout = content.AddComponent<VerticalLayoutGroup>();
+            GameObject listGo = NewStretch("MemberList", _worldMembersPage.transform,
+                new Vector2(50f, 54f), new Vector2(-50f, -218f));
+            VerticalLayoutGroup layout = listGo.AddComponent<VerticalLayoutGroup>();
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
             layout.spacing = 12f;
-            ContentSizeFitter fitter = content.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            scroll.content = crt;
-            _worldMembersRoot = content.transform;
+            _worldMembersRoot = listGo.transform;
         }
 
         private void OpenWorldMembers(WorldEntry world)

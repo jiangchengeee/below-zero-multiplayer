@@ -54,6 +54,7 @@
 | 独立实体并发与共享 lease 串行 | [1.0-entity-concurrency-20261226T022706Z.json](1.0-entity-concurrency-20261226T022706Z.json) |
 | 四端同场机器/SeaTruck/Creature 并发 | [1.0-four-player-integration-20261226T044408Z.json](1.0-four-player-integration-20261226T044408Z.json) |
 | 普通主菜单大厅与 960/1280 视觉复核（部分） | [1.0-normal-ui-review-20261226T045610Z.json](1.0-normal-ui-review-20261226T045610Z.json) |
+| 普通玩家创建、进入、退出与同身份重进 | [1.0-manual-player-flow-20261226T052822Z.json](1.0-manual-player-flow-20261226T052822Z.json) |
 | 旧 epoch 迟到消息隔离 | [1.0-stale-epoch-messages-20261226T022834Z.json](1.0-stale-epoch-messages-20261226T022834Z.json) |
 | 重同步风暴上界 | [1.0-resync-storm-bound-20261226T024000Z.json](1.0-resync-storm-bound-20261226T024000Z.json) |
 | TCP 丢行/重复/乱序/延迟故障与最终一致性 | [1.0-tcp-fault-proxy-20261226T034835Z.json](1.0-tcp-fault-proxy-20261226T034835Z.json) |
@@ -130,3 +131,13 @@
 - 正式 `1.0.0` 客户端经真实 KCP 连接公网服务器，在主菜单按 `Ctrl+R`。首次复核发现 `ROOM_LIST` 缺搜索参数导致连接被 schema 拒绝；修复后空搜索返回 `ROOM_LIST_END`，大厅显示“已连接”和“没有找到房间”。
 - 同一流程发现 `WorldMembersPage` 默认可见并与大厅控件重叠；纳入 `ShowPage` 后，[1280×720](screenshots/ux-lobby-1280x720.png) 与 [960×600](screenshots/ux-lobby-960x600.png) 实机截图中大厅按钮和提示均无重叠。
 - 当前自动化能发送游戏快捷键并截图，但 Unity 不接收 CUA 合成鼠标点击，因此建房、导入、加入、退出/重进与错误提示点击流程尚未完成；UX-01～03 继续保留为发布阻断。
+
+## UX-01 普通玩家完整流程
+
+成功记录：
+[1.0-manual-player-flow-20261226T052822Z.json](1.0-manual-player-flow-20261226T052822Z.json)
+
+- 人工鼠标完成主菜单 `Ctrl+R`、世界列表、创建并导入本地存档、打开世界、首次进入。
+- 第二个独立匿名 profile 成功加入；角色能移动，SeaTruck 能驾驶和打开。
+- 退出并完全关闭客户端后，以同一 `manual-guest` profile 重进；服务器分配新 playerId 16，旧连接 playerId 15 已离开，容器、基地、机器、Creature 和载具恢复，移动与 SeaTruck 操作再次正常。
+- 测试存档进入时已处于低饮食状态；这属于存档角色生命状态，不是联机恢复失败。

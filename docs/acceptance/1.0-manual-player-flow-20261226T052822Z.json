@@ -1,0 +1,47 @@
+{
+  "recorded_at": "2026-12-26T05:28:22Z",
+  "task": "UX-01",
+  "ok": true,
+  "platform": "macOS Steam 1.22.53872",
+  "client_version": "1.0.0",
+  "server": "8.148.11.139:7888",
+  "transport": "kcp",
+  "world_id": "world_c80a8d61356800ad",
+  "manual_steps": {
+    "main_menu_ctrl_r": true,
+    "world_list_visible": true,
+    "world_created_and_imported": true,
+    "first_join_and_enter_world": true,
+    "controls_movement_after_join": true,
+    "seatruck_driven_and_opened": true,
+    "client_exited": true,
+    "same_profile_rejoined": true,
+    "controls_and_seatruck_after_rejoin": true
+  },
+  "identity": {
+    "profile": "manual-guest",
+    "display_name": "Explorer-955B",
+    "first_connection_player_id": 15,
+    "rejoin_player_id": 16,
+    "same_profile_file": "bzm-identity-manual-guest.json",
+    "loaded_private_state_restored": true
+  },
+  "server_observations": {
+    "old_connection_cleanup": "Explorer-955B left world_c80a8d61356800ad after timeout/exit",
+    "rejoin_restored": [
+      "container",
+      "energy",
+      "base",
+      "basemachine",
+      "creature",
+      "vehicle"
+    ],
+    "world_remained_active_with_background_coordinator": true
+  },
+  "known_environment_note": "The test save spawned the reentered character hungry and thirsty; this is save-owned vitals, not a connection or restoration failure.",
+  "defects_fixed_to_reach_flow": [
+    "ROOM_LIST zero-argument schema rejection",
+    "WorldMembersPage visible on unrelated pages",
+    "world and member list cards failed to render inside ScrollRect content"
+  ]
+}
