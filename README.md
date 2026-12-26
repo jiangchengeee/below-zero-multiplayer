@@ -2,7 +2,16 @@
 
 《深海迷航：零度之下》持久联机 mod。服务端保存一个由基础存档、materialized Delta、journal 和 checkpoint 组成的 World；玩家用稳定身份加入，客户端按写权限和空间激活集合恢复与同步世界。
 
-当前主体功能已完成到 P2，GAM-01 生物攻击门控也已通过严格真实双 Unity 验收。剩余工作集中在当前版本集成、故障、长跑、跨平台和正式发布收口，见 [当前状态](docs/15-持久世界开工执行计划.md)。
+当前主体功能、故障注入、20 分钟 4×4 长跑、制造/攻击/SeaTruck 真实双 Unity 闭环和生产 Linux RC 已通过。剩余工作集中在四端同场、Windows 实机、公网跨平台 KCP、界面/文档和最终发布收口，见 [当前状态](docs/15-持久世界开工执行计划.md)。
+
+## 玩家快速开始
+
+1. 安装 64 位 BepInEx 5，把生产版 `BelowZeroMultiplayer.dll` 放入游戏的 `BepInEx/plugins/`。
+2. 启动游戏生成配置；在 `BepInEx/config/com.jiangchengeee.bzm.cfg` 的 `[网络]` 中填写 `ServerHost`、`ServerPort` 和 `Transport`。官方测试服默认是 `8.148.11.139:7888`。
+3. 进入主菜单后按 `Ctrl+R`。创建者选本地存档创建持久 World，成员刷新列表后加入。
+4. 保持 BepInEx、游戏和 mod 版本一致。完整身份、备份、只读/踢出和 multi-open 说明见 [玩法与身份手册](docs/玩法与身份手册.md)。
+
+当前支持基线是 Steam macOS `1.22.53872` 与服务端 Linux amd64；Windows 代码与交叉构建保留在 1.0 范围，真实 Windows 设备验收仍待完成。组合细节见 [兼容矩阵](docs/1.0兼容矩阵.md)。
 
 ## 已实现
 
@@ -12,6 +21,13 @@
 - 网络：Go 服务端，TCP/KCP 与裸 UDP；协议版本、入站 schema、帧上限和稳定错误码。
 - 客户端：BepInEx 5 / Harmony / Unity，生产 Release 与 `BzmE2E` 测试构建编译期隔离。
 - 生物模拟：动态 owner 运行原版 AI，其他端只应用 B-lite 位姿和行为状态；攻击入口、动作启动与最终伤害层已通过真实双 Unity 门控验收。
+
+## 已知限制
+
+- Steam/匿名 identity 是稳定标识，不是认证，服务器不防伪。
+- 1.0 不把服务器 World 导出成本地单机存档；完整 AI brain、所有剧情脚本、物理对象和第三方 mod 不做通用同步。
+- 连续 health/power/charge 等最多合并约 2 秒；强杀进程可能丢失声明窗口内的最后尾差。
+- Linux 只验收服务端。Windows 实机验收推迟到可用硬件，不把交叉构建当作实机通过。
 
 ## 目录
 
@@ -48,6 +64,10 @@ python3 tools/audit_release_surface.py
 ## 文档
 
 - [文档导航](docs/README.md)
+- [玩法与身份手册](docs/玩法与身份手册.md)
+- [服务器运维手册](docs/服务器运维手册.md)
+- [1.0 兼容矩阵](docs/1.0兼容矩阵.md)
+- [1.0.0 Release Notes](docs/1.0.0-release-notes.md)
 - [当前状态与下一步](docs/15-持久世界开工执行计划.md)
 - [通信协议与边界](docs/18-通信协议与边界.md)
 - [错误码与恢复提示](docs/19-错误码与恢复提示.md)

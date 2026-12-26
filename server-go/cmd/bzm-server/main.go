@@ -31,6 +31,8 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
 )
 
+var version = "1.0.0"
+
 func acceptLoop(ln transport.Listener, srv *server.Server, what string) {
 	for {
 		conn, err := ln.Accept()
@@ -48,7 +50,12 @@ func main() {
 	verbose := flag.Bool("verbose", false, "打印每一条收到的消息（调试用，10Hz 会刷屏）")
 	worldRoot := flag.String("world-root", os.Getenv("BZM_WORLD_ROOT"),
 		"持久联机世界目录；为空则暂不启用 WORLD_* 管理接口")
+	showVersion := flag.Bool("version", false, "打印版本后退出")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	addr := fmt.Sprintf(":%d", *port)
 	srv := server.New(*verbose)
@@ -80,7 +87,7 @@ func main() {
 		go acceptLoop(ln, srv, "kcp")
 	}
 
-	log.Printf("BZM 服务器已启动（传输方式 %s）", *network)
+	log.Printf("BZM 服务器 %s 已启动（传输方式 %s）", version, *network)
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	received := <-signals

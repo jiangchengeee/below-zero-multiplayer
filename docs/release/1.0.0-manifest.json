@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "release": "1.0.0",
+  "protocol_version": 1,
+  "license": "GPL-3.0-only",
+  "generated_at": "2026-12-26T04:45:18+00:00",
+  "artifacts": {
+    "client_plugin": {
+      "file": "BelowZeroMultiplayer.dll",
+      "bytes": 564736,
+      "sha256": "6257b5f80a5ee87fbebe0a150c1bb1fe4663289a002396c9ef01facb1dc95c2e"
+    },
+    "server_macos_amd64": {
+      "file": "bzm-server-darwin-amd64",
+      "bytes": 6921472,
+      "sha256": "288c0bf6fdc6b58fbaebb0d43a30bbef49f8ab030872fec8db2297a1fb3164f1"
+    },
+    "server_linux_amd64": {
+      "file": "bzm-server-linux-amd64",
+      "bytes": 6865056,
+      "sha256": "6ab0eea82b95f96bd9d8f0d76ace584fd5757395e47fa1a40512f1fbd6b0c4b9"
+    },
+    "server_windows_amd64": {
+      "file": "bzm-server-windows-amd64.exe",
+      "bytes": 7042048,
+      "sha256": "a3c5f9999cb5a2be8c53506f9bee5b33668cac525dc4ec36362850fdce6423ac"
+    }
+  },
+  "distribution_files": {
+    "LICENSE": {
+      "bytes": 32407,
+      "sha256": "40b9d826c6e037bab5359f0f2b1ade3cf2394b80290736bcca32af6986f6dbb1"
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "bytes": 2362,
+      "sha256": "40a57e1b6e1a66df598ba5bf0f06ac988ffb76d4725a8eb428a394b4fe00747f"
+    },
+    "README.md": {
+      "bytes": 4507,
+      "sha256": "b9778312cca70063761c425b579080cd7f2b3c24071fa2975b82e903f004c498"
+    },
+    "deploy/systemd/bzm-server.service": {
+      "bytes": 314,
+      "sha256": "36a0960119ee4e518a0cd93b5b8d413af24ec659ac279bac17db0396871cecac"
+    },
+    "docs/玩法与身份手册.md": {
+      "bytes": 4360,
+      "sha256": "a4a717ee24d6301cb6b5ec2636ec2ed4e673d66fe3b7b6e48e16fea061f13dda"
+    },
+    "docs/1.0兼容矩阵.md": {
+      "bytes": 3434,
+      "sha256": "feead22449ab709302b59aa2a7464db996b7f9c4ea838c4e2d2b9cbe209d7b9b"
+    },
+    "docs/1.0.0-release-notes.md": {
+      "bytes": 2659,
+      "sha256": "22e8fd2084b086ec2647e16187165c55f3575075152861f1a8cd1bc464a7a76b"
+    }
+  },
+  "source_tree": {
+    "digest_sha256": "f92ebf72f2b1b79f24086faf1e64840b57bbbac92fe093c3a77a5575056fe6d7",
+    "file_count": 262,
+    "uncompressed_bytes": 2664596,
+    "excluded": [
+      "build caches and binaries",
+      "outputs/",
+      "githubtoken.md (local secret)",
+      "this manifest"
+    ]
+  },
+  "dependencies": {
+    "client": {
+      "target_framework": ".NET Framework 4.7.2",
+      "loader": "BepInEx 5 x64 (user supplied)",
+      "patching": "Harmony 2.x via BepInEx",
+      "game": "Subnautica: Below Zero (Steam; not redistributed)"
+    },
+    "server": {
+      "language": "go version go1.27.5 darwin/arm64",
+      "go_modules": [
+        {
+          "name": "github.com/emmansun/gmsm",
+          "version": "v0.45.5"
+        },
+        {
+          "name": "github.com/juju/ratelimit",
+          "version": "v1.0.2"
+        },
+        {
+          "name": "github.com/klauspost/cpuid/v2",
+          "version": "v2.4.2"
+        },
+        {
+          "name": "github.com/klauspost/reedsolomon",
+          "version": "v1.14.2"
+        },
+        {
+          "name": "github.com/pion/transport/v5",
+          "version": "v5.1.6"
+        },
+        {
+          "name": "github.com/pkg/errors",
+          "version": "v0.9.1"
+        },
+        {
+          "name": "github.com/puzpuzpuz/xsync/v4",
+          "version": "v4.5.1"
+        },
+        {
+          "name": "github.com/xtaci/kcp-go/v5",
+          "version": "v5.7.12"
+        },
+        {
+          "name": "github.com/xtaci/xlib-go",
+          "version": "v1.0.6"
+        },
+        {
+          "name": "golang.org/x/crypto",
+          "version": "v0.60.0"
+        },
+        {
+          "name": "golang.org/x/net",
+          "version": "v0.63.0"
+        },
+        {
+          "name": "golang.org/x/sys",
+          "version": "v0.50.0"
+        }
+      ]
+    },
+    "tooling": {
+      "dotnet_sdk": "11.0.101",
+      "python": "Python 3.9.6"
+    }
+  },
+  "verification": [
+    "go test -race ./... && go vet ./...",
+    "dotnet build ... -p:TreatWarningsAsErrors=true -p:BzmE2E=false",
+    "dotnet test tests/WorldSync.Core.Tests/WorldSync.Core.Tests.csproj -c Release",
+    "python3 tools/audit_release_surface.py"
+  ],
+  "acceptance_index": "docs/acceptance/README.md",
+  "scope_notes": [
+    "Windows implementation and cross-build remain in 1.0 scope; physical Windows acceptance is deferred until hardware is available.",
+    "See the compatibility matrix for verified and deferred combinations."
+  ]
+}

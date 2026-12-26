@@ -92,6 +92,8 @@ python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200
 python3 tools/run_container_e2e.py \
   --scenario persistent-machine-complete --timeout 900
 python3 tools/run_container_e2e.py \
+  --scenario persistent-four-players --timeout 900
+python3 tools/run_container_e2e.py \
   --scenario persistent-attack --timeout 900 --settle 10 --after-action 12
 python3 tools/run_container_e2e.py \
   --scenario persistent-attack-missing --timeout 900
@@ -139,6 +141,7 @@ journalctl -u bzm-server -n 30 --no-pager
 
 ## 收尾
 
+- 最终发布清单：`python3 tools/generate_release_manifest.py`。
 - 不提交 `bin/`、`obj/`、`__pycache__/`、`.DS_Store` 或临时存档。
 - 不覆盖 `outputs/` 中用户正在编辑的文件。
 - 真实 Unity 测试结束后确认没有残留游戏/Go 进程，并已恢复临时安装的插件。

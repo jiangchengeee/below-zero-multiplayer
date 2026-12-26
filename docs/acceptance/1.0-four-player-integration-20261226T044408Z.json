@@ -1,0 +1,45 @@
+{
+  "recorded_at": "2026-12-26T04:44:08Z",
+  "scenario": "persistent-four-players",
+  "ok": true,
+  "errors": [],
+  "world_id": "world_7022bc458a047ca1",
+  "connections": [
+    {"role": "host-unity", "player_id": 1, "identity": "steam:76561199684220342"},
+    {"role": "guest-unity", "player_id": 2, "identity": "steam:76561199684220343"},
+    {"role": "protocol-member2", "player_id": 3, "identity": "anon:33333333333333333333333333333333"},
+    {"role": "protocol-member3", "player_id": 4, "identity": "anon:44444444444444444444444444444444"}
+  ],
+  "simultaneous_work": {
+    "unity_guest_fabricator": {
+      "uid": "basemachine:fabricator:78e711d4-c71b-415b-8f9b-35e7841982dc:5.7.0",
+      "recipe": 515,
+      "duration": 120,
+      "started_while_other_members_acted": true
+    },
+    "member2_far_machine": {
+      "region": [500, 0, 0],
+      "kind": "filtration",
+      "water_time": "119",
+      "salt_time": "219"
+    },
+    "member3_far_creature": {
+      "region": [-500, 0, 0],
+      "health": "0.700",
+      "aggression": "0.48",
+      "action": "idle"
+    },
+    "member3_seatruck_topology_generation": "3"
+  },
+  "checks": {
+    "unity_host_and_guest_ok": true,
+    "reopen_ok": true,
+    "no_two_unity_local_owners_for_same_entity": true,
+    "shared_owner_observations_agree": true,
+    "two_protocol_members_restored_and_wrote_materialized_state": true
+  },
+  "artifacts": {
+    "e2e_plugin_sha256": "b7c9e0520a3dab8a7b16d068ee015021f94cafdb15409b122ec470583fc33ed4",
+    "server_sha256": "3f3373846b8ee99886818f8468dc93aab2883df1453b2814a038d53166b01381"
+  }
+}

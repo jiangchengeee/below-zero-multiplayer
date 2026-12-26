@@ -1387,6 +1387,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-machine-takeover"
                     || _scenario == "persistent-machine-runtime"
                     || _scenario == "persistent-machine-complete"
+                    || _scenario == "persistent-four-players"
                     || _scenario == "persistent-resync-storm"
                     || _scenario == "persistent-attack"
                     || _scenario == "persistent-attack-missing";

@@ -4223,6 +4223,6 @@ namespace BelowZeroMultiplayer
     {
         public const string GUID = "com.jiangchengeee.bzm";
         public const string Name = "Below Zero Multiplayer";
-        public const string Version = "0.0.1";
+        public const string Version = "1.0.0";
     }
 }

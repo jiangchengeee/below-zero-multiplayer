@@ -18,6 +18,7 @@
 | Linux RC 公网部署、冒烟与回滚 | [1.0-linux-public-rollback-20261226T024228Z.json](1.0-linux-public-rollback-20261226T024228Z.json) |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |
+| 1.0.0 三平台产物与依赖 manifest | [1.0.0-manifest.json](../release/1.0.0-manifest.json) |
 
 生产与 E2E 严格构建均为 0 警告；生产 DLL 禁止测试入口与环境覆盖，E2E 产物独立输出到 `src/BelowZeroMultiplayer/bin/E2E/`。
 
@@ -50,6 +51,7 @@
 | 20 分钟 4×4 P2 故障 soak 与最终一致性 | [1.0-p2-fault-soak-20m-20261226T040652Z.json](1.0-p2-fault-soak-20m-20261226T040652Z.json) |
 | 高激活集合真实双 Unity 容量 | [1.0-active-set-capacity-20261225T194044Z.json](1.0-active-set-capacity-20261225T194044Z.json) |
 | 独立实体并发与共享 lease 串行 | [1.0-entity-concurrency-20261226T022706Z.json](1.0-entity-concurrency-20261226T022706Z.json) |
+| 四端同场机器/SeaTruck/Creature 并发 | [1.0-four-player-integration-20261226T044408Z.json](1.0-four-player-integration-20261226T044408Z.json) |
 | 旧 epoch 迟到消息隔离 | [1.0-stale-epoch-messages-20261226T022834Z.json](1.0-stale-epoch-messages-20261226T022834Z.json) |
 | 重同步风暴上界 | [1.0-resync-storm-bound-20261226T024000Z.json](1.0-resync-storm-bound-20261226T024000Z.json) |
 | TCP 丢行/重复/乱序/延迟故障与最终一致性 | [1.0-tcp-fault-proxy-20261226T034835Z.json](1.0-tcp-fault-proxy-20261226T034835Z.json) |
@@ -108,3 +110,12 @@
 - 4 World × 4 客户端持续 1200 秒，发送 361,388 条消息、300.4 msg/s；2,190 次采样中峰值 RSS 17.61 MiB、CPU 18.4%，均低于 64 MiB / 30% 预算。
 - 16 个代理合计真实注入 403 次丢弃、441 次重复和 155 次延迟；停止长跑后用确定性直通规则写入最终样本。
 - 4 个 World 的 16 台机器、16 只 Creature、SeaTruck 拓扑、容器和 live owner 全部按预期恢复；机器值 `800..815`、creature `0.90..0.75`、拓扑 generation 均为 546，最终 revision 为 2203/2204。
+
+## INT-01 四端同场
+
+成功记录：
+[1.0-four-player-integration-20261226T044408Z.json](1.0-four-player-integration-20261226T044408Z.json)
+
+- 两个真实 Unity（playerId 1/2）与两个真实 TCP 协议成员（playerId 3/4）同时进入 4/4 World；guest 启动 120 秒制造机 Pipe(515) 后，两名协议成员在 x=+500 / x=-500 远区分别执行 machine、Creature 和 SeaTruck 拓扑写回。
+- 最终远区 filtration `water_time=119`，Creature `health=0.700 / aggression=0.48`，SeaTruck topology generation 3；两协议成员均用 materialized restore 命中最终值。
+- 两端 Unity 报告成功，共享 owner 观察一致，没有任何实体同时被两个 Unity 本地拥有；Go 与 Unity 重启后的 reopen 通过。

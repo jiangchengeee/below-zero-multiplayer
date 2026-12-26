@@ -22,11 +22,15 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from plugin_build import PLUGIN_E2E_DLL, build_plugin
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+from world_restart_e2e import WorldClient, collect_restore  # noqa: E402
 
 
 REPO = Path(__file__).resolve().parent.parent
@@ -39,6 +43,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-seatruck-passenger", "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
     "persistent-machine-runtime", "persistent-machine-complete",
+    "persistent-four-players",
     "persistent-resync-storm",
     "persistent-attack",
     "persistent-attack-missing",
@@ -59,6 +64,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-machine-conflict", "persistent-machine-takeover",
             "persistent-machine-runtime",
             "persistent-machine-complete",
+            "persistent-four-players",
             "persistent-resync-storm",
             "persistent-attack",
             "persistent-attack-missing",
@@ -105,6 +111,8 @@ def parse_args() -> argparse.Namespace:
         args.after_action = max(args.after_action, 2.0)
     elif args.scenario == "persistent-machine-complete":
         args.after_action = max(args.after_action, 8.0)
+    elif args.scenario == "persistent-four-players":
+        args.after_action = max(args.after_action, 10.0)
     elif args.scenario == "persistent-resync-storm":
         args.after_action = max(args.after_action, 2.0)
     return args
@@ -241,6 +249,9 @@ def launch_game(
             else "none"
         )
         action_actor = role
+    elif args.scenario == "persistent-four-players":
+        action = "machinecraft" if role == "guest" else "none"
+        action_actor = "guest"
     elif args.scenario == "persistent-resync-storm":
         action = "resyncstorm" if role == "guest" else "none"
         action_actor = "guest"
@@ -1423,6 +1434,357 @@ def compare_machine_complete_acceptance(
     return errors
 
 
+INT01_TOPOLOGY_CHAIN = (
+    "MgpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdlCUEJLQltYWluOkEK"
+)
+INT01_TOPOLOGY_SPLIT = (
+    "MgpTCUEJbWFpbgktCS0JbWFpbjpBClMJQglzdG9yYWdlCS0JLQltb2Q6Qgo"
+)
+INT01_TOPOLOGY_RECHAIN = (
+    "MgpECW1vZDpCClMJQQltYWluCS0JQgltYWluOkEKUwlCCXN0b3JhZ2UJQQktCW1haW46QQo"
+)
+
+
+def wire_field(message: list[str], name: str) -> str:
+    for index in range(4, len(message) - 1, 2):
+        if message[index] == name:
+            return message[index + 1]
+    return ""
+
+
+def enter_four_player_world(
+    client: WorldClient, world_id: str, x: int,
+) -> None:
+    client.send("POS", str(x), "0", "0", "0", "0")
+    client.send("WORLD_JOIN", world_id)
+    opened = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+    if opened[0] == "WORLD_ERROR":
+        raise RuntimeError(f"{client.name}: world join failed {opened[1:]}")
+    client.send("WORLD_RESTORE_REQ", world_id)
+    restored = collect_restore(client, world_id)
+    client.send("INWORLD")
+    # Store the initial restore on the client for the topology bot.
+    client._bzm_restore = restored  # type: ignore[attr-defined]
+
+
+def run_four_player_bots(
+    port: int, world_id: str, run_dir: Path,
+) -> list[dict[str, Any]]:
+    joined = threading.Barrier(3)
+    start = threading.Barrier(3)
+    results: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    threads: list[threading.Thread] = []
+
+    def worker(name: str, identity: str, x: int, action: Any) -> None:
+        client: WorldClient | None = None
+        try:
+            client = WorldClient(
+                "127.0.0.1", port, name, identity)
+            enter_four_player_world(client, world_id, x)
+            joined.wait(timeout=30)
+            start.wait(timeout=80)
+            results[name] = action(client)
+        except Exception as exc:  # noqa: BLE001 - reported in evidence
+            errors.append(f"{name}: {type(exc).__name__}: {exc}")
+            joined.abort()
+            start.abort()
+        finally:
+            if client is not None:
+                client.close()
+
+    def machine_bot(client: WorldClient) -> dict[str, Any]:
+        entity = "basemachine:int01-machine-a"
+        client.acquire_simulation(entity)
+        client.acquire_lease(entity, ttl_ms=30000)
+        for index in range(20):
+            water = 100 + index
+            client.send(
+                "ENTITY_FIELDS", "basemachine", "int01-machine-a",
+                "kind", "filtration", "water_time", str(water),
+                "salt_time", str(200 + index),
+            )
+            client.send(
+                "LEASE_RENEW", f"{client.name}-lr-{index}",
+                entity, "30000",
+            )
+            client.send(
+                "SIM_RENEW", f"{client.name}-sr-{index}",
+                entity, "12000",
+            )
+            time.sleep(0.1)
+        time.sleep(2.2)
+        client.send(
+            "ENTITY_FIELDS", "basemachine", "int01-machine-a",
+            "salt_time", "220",
+        )
+        time.sleep(0.2)
+        client.send("WORLD_RESTORE_REQ", world_id)
+        restored = collect_restore(client, world_id)
+        fields = restored.durable_entities.get(
+            "basemachine|int01-machine-a", {})
+        if fields.get("water_time") != "119":
+            raise RuntimeError(f"machine bot final state {fields}")
+        return {
+            "name": client.name,
+            "identity": client.identity,
+            "player_id": client.player_id,
+            "region": [500, 0, 0],
+            "final_revision": restored.revision,
+            "machine": fields,
+        }
+
+    def topology_creature_bot(client: WorldClient) -> dict[str, Any]:
+        creature = "creature:int01-creature-b"
+        topology = "seatrucktopology:world"
+        client.acquire_simulation(creature)
+        client.acquire_lease(creature, ttl_ms=30000)
+        client.acquire_lease(topology, ttl_ms=30000)
+        client.send(
+            "ENTITY_FIELDS", "creature", "int01-creature-b",
+            "health", "0.8", "maxhealth", "100", "dead", "0",
+            "aggression", "0.5", "action", "idle",
+            "home_x", "-500", "home_y", "-5", "home_z", "0",
+        )
+        topology_fields = (
+            client._bzm_restore.durable_entities.get(  # type: ignore[attr-defined]
+                "seatrucktopology|world", {})
+        )
+        before_generation = int(
+            topology_fields.get("generation", "0"))
+        snapshot = topology_fields.get("snapshot", "")
+        if snapshot == INT01_TOPOLOGY_SPLIT:
+            first, second = INT01_TOPOLOGY_RECHAIN, INT01_TOPOLOGY_SPLIT
+        elif snapshot in {INT01_TOPOLOGY_CHAIN, INT01_TOPOLOGY_RECHAIN}:
+            first, second = INT01_TOPOLOGY_SPLIT, INT01_TOPOLOGY_RECHAIN
+        else:
+            first, second = INT01_TOPOLOGY_CHAIN, INT01_TOPOLOGY_SPLIT
+        client.send(
+            "ENTITY_FIELDS", "seatrucktopology", "world",
+            "delta", first,
+        )
+        client.wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            timeout=8.0,
+            predicate=lambda message: message[0] == "WORLD_ERROR"
+            or (
+                message[2] == "seatrucktopology"
+                and message[3] == "world"
+                and wire_field(message, "generation")
+                == str(before_generation + 1)
+            ),
+        )
+        for index in range(20):
+            health = f"{0.8 - index * 0.005:.3f}"
+            client.send(
+                "ENTITY_FIELDS", "creature", "int01-creature-b",
+                "health", health,
+            )
+            client.send(
+                "LEASE_RENEW", f"{client.name}-lrc-{index}",
+                creature, "30000",
+            )
+            client.send(
+                "LEASE_RENEW", f"{client.name}-lrt-{index}",
+                topology, "30000",
+            )
+            client.send(
+                "SIM_RENEW", f"{client.name}-sr-{index}",
+                creature, "12000",
+            )
+            if index == 10:
+                client.send(
+                    "ENTITY_FIELDS", "seatrucktopology", "world",
+                    "delta", second,
+                )
+                client.wait_for(
+                    {"ENTITY_FIELDS", "WORLD_ERROR"},
+                    timeout=8.0,
+                    predicate=lambda message: message[0] == "WORLD_ERROR"
+                    or (
+                        message[2] == "seatrucktopology"
+                        and message[3] == "world"
+                        and wire_field(message, "generation")
+                        == str(before_generation + 2)
+                    ),
+                )
+            time.sleep(0.1)
+        time.sleep(3.0)
+        client.send(
+            "ENTITY_FIELDS", "creature", "int01-creature-b",
+            "health", "0.700", "aggression", "0.48",
+        )
+        time.sleep(0.5)
+        client.send("WORLD_RESTORE_REQ", world_id)
+        restored = collect_restore(client, world_id)
+        creature_fields = restored.durable_entities.get(
+            "creature|int01-creature-b", {})
+        final_topology = restored.durable_entities.get(
+            "seatrucktopology|world", {})
+        if creature_fields.get("health") != "0.700":
+            raise RuntimeError(f"creature bot final state {creature_fields}")
+        if final_topology.get("generation") != str(before_generation + 2):
+            raise RuntimeError(
+                f"topology bot final state {final_topology}")
+        return {
+            "name": client.name,
+            "identity": client.identity,
+            "player_id": client.player_id,
+            "region": [-500, 0, 0],
+            "final_revision": restored.revision,
+            "creature": creature_fields,
+            "topology": final_topology,
+        }
+
+    definitions = (
+        (
+            "int01-member2",
+            "anon:33333333333333333333333333333333",
+            500, machine_bot,
+        ),
+        (
+            "int01-member3",
+            "anon:44444444444444444444444444444444",
+            -500, topology_creature_bot,
+        ),
+    )
+    for name, identity, x, action in definitions:
+        thread = threading.Thread(
+            target=worker,
+            args=(name, identity, x, action),
+            name=name,
+            daemon=True,
+        )
+        thread.start()
+        threads.append(thread)
+    try:
+        joined.wait(timeout=30)
+        plan_path = run_dir / "machine-plan.txt"
+        deadline = time.monotonic() + 80.0
+        while time.monotonic() < deadline and not plan_path.exists():
+            time.sleep(0.05)
+        if not plan_path.exists():
+            joined.abort()
+            start.abort()
+            raise RuntimeError("Unity guest did not start the fabricator")
+        start.wait(timeout=10)
+    except threading.BrokenBarrierError as exc:
+        joined.abort()
+        start.abort()
+        errors.append(f"bot barrier failed: {exc}")
+    except Exception as exc:  # noqa: BLE001 - reported in evidence
+        joined.abort()
+        start.abort()
+        errors.append(f"bot coordinator: {type(exc).__name__}: {exc}")
+    finally:
+        for thread in threads:
+            thread.join(timeout=30)
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    if len(results) != len(definitions):
+        raise RuntimeError(f"four-player bots incomplete: {results.keys()}")
+    return [results[name] for name, _, _, _ in definitions]
+
+
+def compare_four_player_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+    bots: list[dict[str, Any]] | None,
+) -> list[str]:
+    if host is None or guest is None or reopen is None:
+        return ["四端同场验收缺少 host/guest/reopen 报告"]
+    if bots is None or len(bots) != 2:
+        return ["四端同场验收缺少两个真实协议客户端报告"]
+    errors: list[str] = []
+    if not host.get("ok") or not guest.get("ok") or not reopen.get("ok"):
+        errors.append("四端同场中有 Unity 报告失败")
+    if not str(guest.get("action_result", "")):
+        errors.append("真实 guest 没有启动制造机配方")
+
+    bot_ids = {int(bot.get("player_id", 0)) for bot in bots}
+    unity_ids = {
+        int(report.get("player_id", 0)) for report in (host, guest)}
+    if len(bot_ids) != 2 or 0 in bot_ids or bot_ids & unity_ids:
+        errors.append(
+            f"四端身份不唯一: unity={unity_ids} bots={bot_ids}")
+
+    machine_bot = next(
+        (bot for bot in bots if bot.get("name") == "int01-member2"), None)
+    topology_bot = next(
+        (bot for bot in bots if bot.get("name") == "int01-member3"), None)
+    if machine_bot is None or topology_bot is None:
+        return errors + ["四端协议成员名称不完整"]
+    if machine_bot.get("region") != [500, 0, 0]:
+        errors.append(f"机器成员没有在远区激活: {machine_bot.get('region')}")
+    if topology_bot.get("region") != [-500, 0, 0]:
+        errors.append(
+            f"拓扑/Creature 成员没有在远区激活: "
+            f"{topology_bot.get('region')}")
+    machine_fields = machine_bot.get("machine", {})
+    if (
+        machine_fields.get("kind") != "filtration"
+        or machine_fields.get("water_time") != "119"
+    ):
+        errors.append(f"远区机器最终状态不一致: {machine_fields}")
+    creature_fields = topology_bot.get("creature", {})
+    if (
+        creature_fields.get("health") != "0.700"
+        or creature_fields.get("aggression") != "0.48"
+    ):
+        errors.append(f"远区 Creature 最终状态不一致: {creature_fields}")
+    topology_fields = topology_bot.get("topology", {})
+    try:
+        if int(topology_fields.get("generation", "0")) < 2:
+            errors.append(f"SeaTruck 拓扑没有推进: {topology_fields}")
+    except ValueError:
+        errors.append(f"SeaTruck topology generation 无效: {topology_fields}")
+
+    owners_by_role: dict[str, dict[str, int]] = {}
+    local_counts: dict[str, int] = {}
+    for role, report in (("host", host), ("guest", guest)):
+        owners: dict[str, int] = {}
+        for row in report.get("simulation_ownership", []):
+            entity = str(row.get("entity", ""))
+            player_id = int(row.get("player_id", 0))
+            if not entity or player_id <= 0:
+                continue
+            if entity in owners and owners[entity] != player_id:
+                errors.append(f"{role} 对 {entity} 记录了多个 owner")
+            owners[entity] = player_id
+            if row.get("local") is True:
+                local_counts[entity] = local_counts.get(entity, 0) + 1
+        owners_by_role[role] = owners
+    for entity in sorted(
+        set(owners_by_role["host"]) & set(owners_by_role["guest"])
+    ):
+        if owners_by_role["host"][entity] != owners_by_role["guest"][entity]:
+            errors.append(
+                f"host/guest 对 {entity} 的 owner 不一致: "
+                f"{owners_by_role['host'][entity]} vs "
+                f"{owners_by_role['guest'][entity]}")
+    duplicates = sorted(
+        entity for entity, count in local_counts.items() if count > 1)
+    if duplicates:
+        errors.append(f"同一实体在两个 Unity 同时本地拥有: {duplicates[:5]}")
+
+    expected_owners = {
+        "basemachine:int01-machine-a": int(machine_bot["player_id"]),
+        "creature:int01-creature-b": int(topology_bot["player_id"]),
+        "seatrucktopology:world": int(topology_bot["player_id"]),
+    }
+    for entity, expected in expected_owners.items():
+        for role in ("host", "guest"):
+            actual = owners_by_role[role].get(entity)
+            # Reports can be emitted after the short-lived protocol member
+            # closed; a stale observation must agree, while absence is okay
+            # once the server released that member.
+            if actual is not None and actual != expected:
+                errors.append(
+                    f"{role} 未收敛到 {entity} owner={expected}: {actual}")
+    return errors
+
+
 def tail(path: Path, lines: int = 60) -> str:
     try:
         content = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -1448,6 +1810,7 @@ def main() -> int:
     host_process: subprocess.Popen[bytes] | None = None
     guest_process: subprocess.Popen[bytes] | None = None
     reopen_process: subprocess.Popen[bytes] | None = None
+    four_player_bots: list[dict[str, Any]] | None = None
     plugin_target: Path | None = None
     plugin_backup: Path | None = None
     anonymous_profiles = [
@@ -1519,6 +1882,24 @@ def main() -> int:
 
         guest_process = launch_game(
             game_dir, run_dir, "guest", args, server_host, port)
+        if args.scenario == "persistent-four-players":
+            guest_ready = run_dir / "ready-guest.txt"
+            ready_deadline = time.monotonic() + args.timeout + 60.0
+            while (
+                time.monotonic() < ready_deadline
+                and not guest_ready.exists()
+            ):
+                if guest_process.poll() is not None:
+                    raise RuntimeError("四端场景的 guest 提前退出")
+                time.sleep(0.5)
+            if not guest_ready.exists():
+                raise RuntimeError("等待 guest 进入世界以启动四端同场超时")
+            four_player_bots = run_four_player_bots(
+                port,
+                (run_dir / "world.txt").read_text(
+                    encoding="utf-8").strip(),
+                run_dir,
+            )
         if args.scenario == "persistent-handoff":
             guest_ready = run_dir / "ready-guest.txt"
             ready_deadline = time.monotonic() + args.timeout + 60.0
@@ -1718,6 +2099,10 @@ def main() -> int:
                     if args.scenario == "persistent-machine-complete":
                         errors.extend(compare_machine_complete_acceptance(
                             host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-four-players":
+                        errors.extend(compare_four_player_acceptance(
+                            host_report, guest_report, reopen_report,
+                            four_player_bots))
             if args.anonymous_identities:
                 for report_name, report in (
                     ("host", host_report),
@@ -1762,6 +2147,7 @@ def main() -> int:
             "host": host_report,
             "guest": guest_report,
             "reopen": reopen_report,
+            "four_player_bots": four_player_bots,
         }
         (run_dir / "summary.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
