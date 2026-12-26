@@ -272,6 +272,7 @@ func (s *Store) SetImportMeta(
 	record.SaveSummary = strings.TrimSpace(summary)
 	record.HostName = strings.TrimSpace(hostName)
 	record.SaveIcons = append([]string(nil), icons...)
+	record.SaveMetaChecked = true
 	if len(screenshot) > 0 {
 		if len(screenshot) > 200<<10 {
 			return ErrBaseTooLarge
@@ -286,6 +287,56 @@ func (s *Store) SetImportMeta(
 		return err
 	}
 	return s.writeManifest(s.WorldDir(id), record)
+}
+
+// BackfillImportMeta fills presentation metadata for worlds created by older
+// clients. Existing non-empty metadata is never overwritten.
+func (s *Store) BackfillImportMeta(
+	id, summary, hostName string, icons []string, screenshot []byte,
+) (world.Record, error) {
+	if !world.ValidID(id) {
+		return world.Record{}, ErrInvalidID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, err := s.load(id)
+	if err != nil {
+		return world.Record{}, err
+	}
+	if record.Status == world.StatusDeleting || record.Status == world.StatusDeleted {
+		return world.Record{}, ErrNotFound
+	}
+	changed := !record.SaveMetaChecked
+	record.SaveMetaChecked = true
+	if record.SaveSummary == "" && strings.TrimSpace(summary) != "" {
+		record.SaveSummary = strings.TrimSpace(summary)
+		changed = true
+	}
+	if record.HostName == "" && strings.TrimSpace(hostName) != "" {
+		record.HostName = strings.TrimSpace(hostName)
+		changed = true
+	}
+	if len(record.SaveIcons) == 0 && len(icons) > 0 {
+		record.SaveIcons = append([]string(nil), icons...)
+		changed = true
+	}
+	if !record.HasScreenshot && len(screenshot) > 0 && len(screenshot) <= 200<<10 {
+		if err := writeAtomicBytes(s.WorldDir(id), iconName, screenshot); err != nil {
+			return world.Record{}, err
+		}
+		record.HasScreenshot = true
+		changed = true
+	}
+	if !changed {
+		return record, nil
+	}
+	if err := record.Validate(); err != nil {
+		return world.Record{}, err
+	}
+	if err := s.writeManifest(s.WorldDir(id), record); err != nil {
+		return world.Record{}, err
+	}
+	return record, nil
 }
 
 func (s *Store) ReadIcon(id string) ([]byte, error) {

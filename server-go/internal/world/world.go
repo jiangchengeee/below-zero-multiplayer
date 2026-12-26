@@ -77,6 +77,7 @@ type Record struct {
 	SaveIcons          []string      `json:"save_icons,omitempty"`
 	HostName           string        `json:"host_name,omitempty"`
 	HasScreenshot      bool          `json:"has_screenshot,omitempty"`
+	SaveMetaChecked    bool          `json:"save_meta_checked,omitempty"`
 	MaxPlayers         int           `json:"max_players"`
 	Status             Status        `json:"status"`
 	BaseSaveID         string        `json:"base_save_id,omitempty"`

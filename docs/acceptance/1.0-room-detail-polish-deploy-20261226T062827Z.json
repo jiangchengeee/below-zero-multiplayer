@@ -43,13 +43,13 @@
     "public_world_smoke": true
   },
   "artifacts": {
-    "client_plugin_sha256": "88020ae3afec2d4a8afc6bec4c8383ee5e19cd30f51acbe4ab6d1b0557732241",
-    "client_plugin_bytes": 548352,
-    "server_linux_sha256": "ec531a526016fb1296034baa553447b0219ef806ba6ff12cb674e4907e837109"
+    "client_plugin_sha256": "7f740024ff21b1448c3e6da049b7e662a5601b012188adaed94cdec2581b36b3",
+    "client_plugin_bytes": 548864,
+    "server_linux_sha256": "ac9ec72600e3641e5a5484c4e44a3ff312238533f0f885bedeb29b7d69ef9435"
   },
   "deployment": {
     "host": "8.148.11.139",
-    "backup": "/opt/bzm/backups/release-member-order-20261226T065148Z",
+    "backup": "/opt/bzm/backups/release-lobby-backfill2-20261226T070059Z",
     "backup_checksums": "all OK",
     "service_active": true,
     "tcp_7888": true,
@@ -59,5 +59,7 @@
     "public_lifecycle_restart_restore": true
   },
   "client_parser_fix": "WORLD_ITEM tail indices aligned to the actual wire arguments; save summary, icons, screenshot flag, file count and host name now reach the detail card.",
-  "player_card_polish": "Header accent bar and divider, 16px title, 17px member rows with 1.45 line spacing, accent-colored host star fixed first, and a larger filled-circle member marker."
+  "player_card_polish": "Header accent bar and divider, 16px title, 17px member rows with 1.45 line spacing, accent-colored host star fixed first, and a larger filled-circle member marker.",
+  "lobby_card_polish": "Room cards show no UID and no ownership label; name gets the main width, wraps to 2 lines and truncates with an ellipsis after 36 characters; count, join mode and visibility align in fixed columns.",
+  "legacy_save_backfill": "Old rooms without summary metadata are parsed once from their uploaded base save to recover mode, play time, date, icons and screenshot."
 }

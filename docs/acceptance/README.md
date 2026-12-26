@@ -17,7 +17,7 @@
 | 公开/私有、精确 UID、直接/申请加入、批准/拒绝/踢出及重启 | [1.0-room-policy-20261226T055300Z.json](1.0-room-policy-20261226T055300Z.json) |
 | 房间策略改版后的真实双 Unity 持久房间 | [1.0-policy-persistent-world-20261226T060639Z.json](1.0-policy-persistent-world-20261226T060639Z.json) |
 | 旧大厅复用与房间策略 UI/协议复核 | [1.0-room-policy-ui-20261226T060900Z.json](1.0-room-policy-ui-20261226T060900Z.json) |
-| 发布面审计 | [1.0-release-surface-20261226T064407Z.json](1.0-release-surface-20261226T064407Z.json) |
+| 发布面审计 | [1.0-release-surface-20261226T070001Z.json](1.0-release-surface-20261226T070001Z.json) |
 | Windows amd64 服务端交叉构建 | [1.0-windows-server-build-20261225T193121Z.json](1.0-windows-server-build-20261225T193121Z.json) |
 | Linux RC 公网部署、冒烟与回滚 | [1.0-linux-public-rollback-20261226T024228Z.json](1.0-linux-public-rollback-20261226T024228Z.json) |
 | Linux 1.0.0 最终部署与公网重启恢复 | [1.0-linux-public-final-20261226T044916Z.json](1.0-linux-public-final-20261226T044916Z.json) |

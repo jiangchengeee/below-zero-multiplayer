@@ -886,19 +886,51 @@ namespace BelowZeroMultiplayer
             foreach (RoomEntry r in _rooms)
             {
                 RoomEntry captured = r;
-                string state = r.Access == "pending"
-                    ? Loc.T("等待批准", "Pending")
-                    : r.Role == "creator" ? Loc.T("我创建的", "Mine")
-                    : r.Role == "member" ? Loc.T("已加入", "Member")
-                    : r.Status;
-                string label = string.Format("{0}   [{1}]   {2}/{3}   {4}   {5}   {6}",
-                    r.Name, r.Id, r.Count, r.Max, state,
-                    r.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"),
-                    r.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"));
-
-                Button b = MakeButton(_roomListRoot, label, Vector2.zero, new Vector2(820f, 46f),
-                    () => OnClickRoom(captured), BtnKind.Normal, TextAnchor.MiddleLeft);
+                BuildRoomCard(captured);
             }
+        }
+
+        private void BuildRoomCard(RoomEntry room)
+        {
+            RoomEntry captured = room;
+            Button button = MakeButton(_roomListRoot, "", Vector2.zero,
+                new Vector2(860f, 48f), () => OnClickRoom(captured));
+            Text placeholder = button.GetComponentInChildren<Text>(true);
+            if (placeholder != null) placeholder.gameObject.SetActive(false);
+            LayoutElement layout = button.gameObject.AddComponent<LayoutElement>();
+            layout.preferredHeight = 48f;
+            layout.minHeight = 48f;
+
+            Text name = MakeText(button.transform, TruncateRoomName(room.Name), 20,
+                TextAnchor.MiddleLeft, new Vector2(-170f, 0f), new Vector2(500f, 44f));
+            name.color = UiStyle.Text;
+            name.horizontalOverflow = HorizontalWrapMode.Wrap;
+            name.verticalOverflow = VerticalWrapMode.Truncate;
+
+            Text count = MakeText(button.transform, room.Count + "/" + room.Max, 17,
+                TextAnchor.MiddleCenter, new Vector2(105f, 0f), new Vector2(70f, 30f));
+            count.color = UiStyle.TextDim;
+
+            Text joinMode = MakeText(button.transform,
+                room.JoinMode == "apply" ? Loc.T("申请加入", "Apply") : Loc.T("直接加入", "Open"),
+                16, TextAnchor.MiddleCenter, new Vector2(200f, 0f), new Vector2(100f, 30f));
+            joinMode.color = UiStyle.TextDim;
+            joinMode.resizeTextForBestFit = true;
+            joinMode.resizeTextMinSize = 11;
+            joinMode.resizeTextMaxSize = 16;
+
+            bool pending = room.Access == "pending";
+            Text state = MakeText(button.transform,
+                pending ? Loc.T("等待批准", "Pending")
+                    : room.Public ? Loc.T("公开", "Public") : Loc.T("不公开", "Private"),
+                16, TextAnchor.MiddleCenter, new Vector2(320f, 0f), new Vector2(140f, 30f));
+            state.color = pending ? UiStyle.Warn : UiStyle.TextDim;
+        }
+
+        private static string TruncateRoomName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length <= 36) return name;
+            return name.Substring(0, 35).TrimEnd() + "…";
         }
 
         private void OnClickRoom(RoomEntry r)
@@ -945,16 +977,12 @@ namespace BelowZeroMultiplayer
             {
                 _detailSaveName.text = r.SaveSummary;
             }
-            else if (r.LastPlayed > 0)
-            {
-                DateTime played = DateTimeOffset.FromUnixTimeSeconds(r.LastPlayed).LocalDateTime;
-                _detailSaveName.text = Loc.T("最近游玩  ", "Last played  ")
-                    + played.ToString("MM-dd HH:mm");
-            }
+            else if (r.BaseFiles > 0)
+                _detailSaveName.text = Loc.T("存档已上传", "Save uploaded");
+            else if (r.Status == "CREATING")
+                _detailSaveName.text = Loc.T("等待上传存档", "Waiting for save upload");
             else
-            {
-                _detailSaveName.text = Loc.T("尚未开始", "Not started");
-            }
+                _detailSaveName.text = Loc.T("没有可用的存档信息", "No save details");
             if (r.BaseFiles > 0)
                 _detailSaveMeta.text = string.Format(
                     Loc.T("已上传  ·  {0:0.0} MB  ·  {1} 个文件", "Uploaded  ·  {0:0.0} MB  ·  {1} files"),
