@@ -34,7 +34,7 @@
     "my_rooms_preview_1280x720": true
   },
   "artifacts": {
-    "client_plugin_sha256": "d7fb6c6a69b60b48622b0ad0614808de20027e982a915eb74534742d22371c65",
+    "client_plugin_sha256": "ce1fed8fc62f6a07bf56a377ccbd968fa8c3d625cf7f74da8dfefed9a43ff8fb",
     "client_plugin_bytes": 559616,
     "server_linux_sha256": "1293e8ffeaa3c584d7423b6779902d31849ad93239bd629a6b77d17fe84f898f"
   },
@@ -44,5 +44,6 @@
     "backup_checksums": "all OK",
     "service_active": true,
     "installed_hash_matches": true
-  }
+  },
+  "visual_theme": "Unified deep-navy translucent panel, warm-gold accent and primary actions, restrained borders, clearer header hierarchy and aligned lobby controls; previewed at 1280x720 for lobby and My Rooms."
 }

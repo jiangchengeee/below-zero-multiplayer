@@ -9,27 +9,27 @@ namespace BelowZeroMultiplayer
     /// <summary>
     /// 界面风格：一套颜色 + 两张运行时生成的圆角图（填充用的、描边用的）。
     ///
-    /// 配色照着游戏自己的界面走 —— 深青底 + 亮青强调，看着不突兀。
+    /// 配色采用深海蓝半透明底 + 暖金强调，保持游戏内嵌感又更精致。
     /// 圆角图是代码画的（Texture2D → Sprite），这样不用额外带图片资源。
     /// </summary>
     public static class UiStyle
     {
         // ---- 颜色 ----
-        public static readonly Color PanelBg = new Color(0.043f, 0.094f, 0.114f, 0.94f);   // 面板底
-        public static readonly Color FieldBg = new Color(0.024f, 0.055f, 0.069f, 0.96f);   // 输入框底
-        public static readonly Color Border = new Color(0.259f, 0.749f, 0.729f, 0.45f);    // 描边
-        public static readonly Color Accent = new Color(0.290f, 0.839f, 0.808f, 1f);       // 亮青
-        public static readonly Color Text = new Color(0.882f, 0.965f, 0.957f, 1f);         // 正文
-        public static readonly Color TextDim = new Color(0.514f, 0.667f, 0.678f, 1f);      // 次要文字
-        public static readonly Color Warn = new Color(1f, 0.84f, 0.44f, 1f);               // 提示（琥珀）
-        public static readonly Color OnAccent = new Color(0.027f, 0.106f, 0.118f, 1f);     // 亮青底上的字
+        public static readonly Color PanelBg = new Color(0.025f, 0.043f, 0.072f, 0.96f);
+        public static readonly Color FieldBg = new Color(0.035f, 0.060f, 0.095f, 0.98f);
+        public static readonly Color Border = new Color(0.85f, 0.72f, 0.45f, 0.38f);
+        public static readonly Color Accent = new Color(0.94f, 0.78f, 0.48f, 1f);
+        public static readonly Color Text = new Color(0.95f, 0.96f, 0.99f, 1f);
+        public static readonly Color TextDim = new Color(0.66f, 0.72f, 0.82f, 1f);
+        public static readonly Color Warn = new Color(1f, 0.76f, 0.40f, 1f);
+        public static readonly Color OnAccent = new Color(0.10f, 0.075f, 0.035f, 1f);
 
-        public static readonly Color Btn = new Color(0.086f, 0.204f, 0.231f, 0.96f);       // 普通按钮
-        public static readonly Color Danger = new Color(0.478f, 0.176f, 0.176f, 0.96f);    // 危险按钮（解散）
-        public static readonly Color Surface = new Color(0.063f, 0.137f, 0.161f, 0.96f);
-        public static readonly Color SurfaceRaised = new Color(0.082f, 0.180f, 0.204f, 0.98f);
-        public static readonly Color Success = new Color(0.392f, 0.843f, 0.616f, 1f);
-        public static readonly Color DangerSoft = new Color(1f, 0.51f, 0.51f, 1f);
+        public static readonly Color Btn = new Color(0.085f, 0.12f, 0.18f, 0.96f);
+        public static readonly Color Danger = new Color(0.45f, 0.16f, 0.22f, 0.96f);
+        public static readonly Color Surface = new Color(0.05f, 0.08f, 0.12f, 0.94f);
+        public static readonly Color SurfaceRaised = new Color(0.075f, 0.11f, 0.16f, 0.98f);
+        public static readonly Color Success = new Color(0.42f, 0.85f, 0.68f, 1f);
+        public static readonly Color DangerSoft = new Color(1f, 0.52f, 0.55f, 1f);
 
         // ---- 圆角图 ----
         private static Sprite _rounded;

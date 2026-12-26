@@ -50,9 +50,9 @@ namespace BelowZeroMultiplayer
                 () => RequestRoomList(null, true));
 
             MakeBox(_myRoomsPage.transform, new Vector2(-230f, -20f),
-                new Vector2(430f, 400f), new Color(0.055f, 0.165f, 0.196f, 0.82f));
+                new Vector2(430f, 400f), UiStyle.Surface);
             MakeBox(_myRoomsPage.transform, new Vector2(230f, -20f),
-                new Vector2(430f, 400f), new Color(0.055f, 0.165f, 0.196f, 0.82f));
+                new Vector2(430f, 400f), UiStyle.Surface);
 
             _myCreatedHeader = MakeText(_myRoomsPage.transform,
                 Loc.T("我创建的", "Created by me"), 20, TextAnchor.MiddleLeft,
@@ -233,6 +233,8 @@ namespace BelowZeroMultiplayer
             LayoutElement le = row.gameObject.AddComponent<LayoutElement>();
             le.preferredHeight = height;
             le.minHeight = height;
+            MakeBox(row.transform, new Vector2(-193f, 0f),
+                new Vector2(3f, height - 18f), UiStyle.Accent);
             return row;
         }
 
