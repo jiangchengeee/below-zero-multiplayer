@@ -24,6 +24,17 @@ from world_restart_e2e import (
     upload_base,
 )
 
+TOPOLOGY_CHAIN = "MgpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdlCUEJLQltYWluOkEK"
+TOPOLOGY_SPLIT = "MgpTCUEJbWFpbgktCS0JbWFpbjpBClMJQglzdG9yYWdlCS0JLQltb2Q6Qgo"
+
+
+def wait_mutation_denied(client: WorldClient, entity: str) -> None:
+    message = client.wait_for({"LEASE_DENIED", "WORLD_ERROR"})
+    if message[0] != "LEASE_DENIED" or message[1] != "mutation" \
+            or message[2] != entity or message[3] not in {"busy", "not_owned"}:
+        raise RuntimeError(
+            f"{client.name}: stale mutation was not denied: {message}")
+
 
 def join(client: WorldClient, world_id: str, owner: bool) -> None:
     client.send("POS", "0", "0", "0", "0", "0")
@@ -216,6 +227,115 @@ def run(binary: Path, work: Path, port: int) -> dict:
         clients[loser_index].acquire_lease(shared)
         clients[loser_index].release_lease(shared)
 
+        # A late writer from the old lease epoch must not overwrite the new
+        # holder. Cover plain entity fields and machine authority.
+        stale_machine = "basemachine:stale-machine"
+        stale_machine_uid = "stale-machine"
+        clients[0].acquire_simulation(stale_machine)
+        clients[0].acquire_lease(stale_machine)
+        clients[0].send(
+            "ENTITY_FIELDS", "basemachine", stale_machine_uid,
+            "kind", "filtration", "water_time", "1",
+        )
+        clients[0].wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda message: message[0] == "WORLD_ERROR"
+            or (message[2] == "basemachine"
+                and message[3] == stale_machine_uid),
+        )
+        clients[0].release_simulation(stale_machine)
+        clients[0].release_lease(stale_machine)
+        time.sleep(0.1)
+        clients[1].acquire_simulation(stale_machine)
+        clients[1].acquire_lease(stale_machine)
+        clients[1].send(
+            "ENTITY_FIELDS", "basemachine", stale_machine_uid,
+            "water_time", "2",
+        )
+        clients[1].wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda message: message[0] == "WORLD_ERROR"
+            or (message[1] == str(clients[1].player_id)
+                and message[2] == "basemachine"
+                and message[3] == stale_machine_uid),
+        )
+        clients[0].send(
+            "ENTITY_FIELDS", "basemachine", stale_machine_uid,
+            "water_time", "999",
+        )
+        wait_mutation_denied(clients[0], stale_machine)
+
+        stale_creature = "creature:stale-epoch"
+        clients[0].acquire_simulation(stale_creature)
+        clients[0].acquire_lease(stale_creature)
+        clients[0].send(
+            "ENTITY_FIELDS", "creature", "stale-epoch",
+            "health", "0.8", "maxhealth", "100", "dead", "0",
+        )
+        clients[0].wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda message: message[0] == "WORLD_ERROR"
+            or message[2] == "creature",
+        )
+        clients[0].release_simulation(stale_creature)
+        clients[0].release_lease(stale_creature)
+        time.sleep(0.1)
+        clients[1].acquire_simulation(stale_creature)
+        clients[1].acquire_lease(stale_creature)
+        clients[1].send(
+            "ENTITY_FIELDS", "creature", "stale-epoch", "health", "0.3",
+        )
+        clients[1].wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda message: message[0] == "WORLD_ERROR"
+            or (message[1] == str(clients[1].player_id)
+                and message[2] == "creature"
+                and message[3] == "stale-epoch"),
+        )
+        clients[0].simulation_sequence += 1
+        stale_renew = f"{clients[0].name}-stale-renew-{clients[0].simulation_sequence}"
+        clients[0].send("SIM_RENEW", stale_renew, stale_creature, "12000")
+        denied_renew = clients[0].wait_for(
+            {"SIM_GRANTED", "SIM_DENIED"},
+            predicate=lambda message: message[1] == stale_renew,
+        )
+        if denied_renew[0] != "SIM_DENIED" or denied_renew[3] != "not_owner":
+            raise RuntimeError(f"stale simulation renewal = {denied_renew}")
+        clients[0].send(
+            "ENTITY_FIELDS", "creature", "stale-epoch", "health", "0.1",
+        )
+        wait_mutation_denied(clients[0], stale_creature)
+
+        clients[0].acquire_lease("seatrucktopology:world")
+        clients[0].send(
+            "ENTITY_FIELDS", "seatrucktopology", "world",
+            "delta", TOPOLOGY_CHAIN,
+        )
+        clients[0].wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda message: message[0] == "WORLD_ERROR"
+            or (message[2] == "seatrucktopology" and message[5] == "1"),
+        )
+        clients[0].release_lease("seatrucktopology:world")
+        time.sleep(0.1)
+        clients[1].acquire_lease("seatrucktopology:world")
+        clients[1].send(
+            "ENTITY_FIELDS", "seatrucktopology", "world",
+            "delta", TOPOLOGY_SPLIT,
+        )
+        clients[1].wait_for(
+            {"ENTITY_FIELDS", "WORLD_ERROR"},
+            predicate=lambda message: message[0] == "WORLD_ERROR"
+            or (message[1] == str(clients[1].player_id)
+                and message[2] == "seatrucktopology"
+                and message[5] == "2"),
+        )
+        clients[0].send(
+            "ENTITY_FIELDS", "seatrucktopology", "world",
+            "delta", TOPOLOGY_CHAIN,
+        )
+        wait_mutation_denied(clients[0], "seatrucktopology:world")
+
         host.send("POS", "0", "0", "0", "0", "0")
         host.send("WORLD_RESTORE_REQ", world_id)
         restored = collect_restore(host, world_id)
@@ -229,6 +349,18 @@ def run(binary: Path, work: Path, port: int) -> dict:
             items = restored.container_items(f"dest-{index}")
             if not any(item[0] == f"item-{index}" for item in items):
                 raise RuntimeError(f"container move {index} missing from restore")
+        restored_machine = restored.durable_entities.get(
+            f"basemachine|{stale_machine_uid}", {})
+        restored_creature = restored.durable_entities.get(
+            "creature|stale-epoch", {})
+        restored_topology = restored.durable_entities.get(
+            "seatrucktopology|world", {})
+        if restored_machine.get("water_time") != "2":
+            raise RuntimeError(f"stale machine overwrote state: {restored_machine}")
+        if restored_creature.get("health") != "0.3":
+            raise RuntimeError(f"stale creature overwrote state: {restored_creature}")
+        if restored_topology.get("generation") != "2":
+            raise RuntimeError(f"stale topology overwrote state: {restored_topology}")
 
         host.send("WORLD_CLOSE", world_id)
         closed = host.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
@@ -245,6 +377,15 @@ def run(binary: Path, work: Path, port: int) -> dict:
                 "granted": 1,
                 "denied_busy": 1,
                 "loser_acquired_after_release": True,
+            },
+            "stale_epoch": {
+                "machine_late_write_denied": True,
+                "creature_renew_denied_not_owner": True,
+                "creature_late_write_denied": True,
+                "topology_late_write_denied": True,
+                "restored_machine_water": restored_machine.get("water_time"),
+                "restored_creature_health": restored_creature.get("health"),
+                "restored_topology_generation": restored_topology.get("generation"),
             },
             "recorded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         }

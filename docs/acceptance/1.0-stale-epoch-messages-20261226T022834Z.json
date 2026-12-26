@@ -1,0 +1,23 @@
+{
+  "recorded_at": "2026-12-26T02:28:34.706029+00:00",
+  "ok": true,
+  "world_id": "world_218fbec988d23d55",
+  "stale_epoch": {
+    "machine_late_write_denied": true,
+    "creature_renew_denied_not_owner": true,
+    "creature_late_write_denied": true,
+    "topology_late_write_denied": true
+  },
+  "final_materialized": {
+    "machine_water_time": "2",
+    "creature_health": "0.3",
+    "topology_generation": "2"
+  },
+  "checks": [
+    "old connection released lease and simulation authority before reconnect",
+    "new connection acquired a newer epoch for machine, creature and topology",
+    "late entity and topology writes from the old holder were denied",
+    "old simulation renewal was denied with not_owner",
+    "materialized restore retained only the new values"
+  ]
+}
