@@ -43,13 +43,13 @@
     "public_world_smoke": true
   },
   "artifacts": {
-    "client_plugin_sha256": "4989ee7551f291f509b3988d3f477a1e8d10fbb9239b21aaf9585482e93b3d0c",
+    "client_plugin_sha256": "88020ae3afec2d4a8afc6bec4c8383ee5e19cd30f51acbe4ab6d1b0557732241",
     "client_plugin_bytes": 548352,
-    "server_linux_sha256": "ecb9a680a1b87d357e72ae85d6a30fa7a36aa7ae6823ca818410234884f8372a"
+    "server_linux_sha256": "ec531a526016fb1296034baa553447b0219ef806ba6ff12cb674e4907e837109"
   },
   "deployment": {
     "host": "8.148.11.139",
-    "backup": "/opt/bzm/backups/release-room-meta2-20261226T063025Z",
+    "backup": "/opt/bzm/backups/release-member-order-20261226T065148Z",
     "backup_checksums": "all OK",
     "service_active": true,
     "tcp_7888": true,
@@ -59,5 +59,5 @@
     "public_lifecycle_restart_restore": true
   },
   "client_parser_fix": "WORLD_ITEM tail indices aligned to the actual wire arguments; save summary, icons, screenshot flag, file count and host name now reach the detail card.",
-  "player_card_polish": "Header accent bar and divider, 16px title, 17px member rows with 1.45 line spacing, accent-colored host star and muted member marker."
+  "player_card_polish": "Header accent bar and divider, 16px title, 17px member rows with 1.45 line spacing, accent-colored host star fixed first, and a larger filled-circle member marker."
 }

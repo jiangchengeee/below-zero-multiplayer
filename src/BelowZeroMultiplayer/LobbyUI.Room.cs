@@ -787,7 +787,7 @@ namespace BelowZeroMultiplayer
                 : FriendlyIdentity(identity);
             return role == "creator"
                 ? "<color=#4AD6CE>★</color>   " + label
-                : "<color=#83AAAD>·</color>   " + label;
+                : "<color=#83AAAD>●</color>   " + label;
         }
 
         private void RefreshChat()

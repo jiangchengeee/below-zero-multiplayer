@@ -30,7 +30,14 @@ func (s *Server) handleWorldMembers(c *hub.Client, msg proto.Message) {
 	}
 	ids := make([]identity.ID, 0, len(record.Members))
 	ids = append(ids, record.Members...)
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	sort.Slice(ids, func(i, j int) bool {
+		iCreator := ids[i] == record.Creator
+		jCreator := ids[j] == record.Creator
+		if iCreator != jCreator {
+			return iCreator
+		}
+		return ids[i] < ids[j]
+	})
 	for _, id := range ids {
 		online := 0
 		if s.worldIdentityOnline(record.ID, id) {
