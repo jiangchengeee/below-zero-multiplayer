@@ -785,7 +785,9 @@ namespace BelowZeroMultiplayer
             string label = !string.IsNullOrEmpty(displayName)
                 ? displayName
                 : FriendlyIdentity(identity);
-            return (role == "creator" ? "★ " : "· ") + label;
+            return role == "creator"
+                ? "<color=#4AD6CE>★</color>   " + label
+                : "<color=#83AAAD>·</color>   " + label;
         }
 
         private void RefreshChat()
