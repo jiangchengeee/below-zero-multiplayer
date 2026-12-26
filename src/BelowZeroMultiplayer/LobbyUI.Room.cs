@@ -197,7 +197,7 @@ namespace BelowZeroMultiplayer
                 new Vector2(430f, 1f), UiStyle.Border);
 
             _membersLabel = MakeText(_roomPage.transform, "", 16, TextAnchor.MiddleLeft,
-                new Vector2(-220f, 112f), new Vector2(430f, 24f));
+                new Vector2(-220f, 117f), new Vector2(430f, 24f));
             _membersLabel.color = UiStyle.TextDim;
 
             GameObject memberRoot = new GameObject("MemberList");
@@ -205,7 +205,7 @@ namespace BelowZeroMultiplayer
             RectTransform mrt = memberRoot.AddComponent<RectTransform>();
             mrt.anchorMin = mrt.anchorMax = new Vector2(0.5f, 0.5f);
             mrt.pivot = new Vector2(0.5f, 0.5f);
-            mrt.anchoredPosition = new Vector2(-245f, 51f);
+            mrt.anchoredPosition = new Vector2(-245f, 38f);
             mrt.sizeDelta = new Vector2(430f, 124f);
             VerticalLayoutGroup ml = memberRoot.AddComponent<VerticalLayoutGroup>();
             ml.childControlWidth = true;
@@ -215,10 +215,10 @@ namespace BelowZeroMultiplayer
             ml.spacing = 3f;
             _roomMemberRoot = memberRoot.transform;
 
-            MakeLine(_roomPage.transform, new Vector2(-245f, -12f),
+            MakeLine(_roomPage.transform, new Vector2(-245f, -31f),
                 new Vector2(430f, 1f), UiStyle.Border);
             _pendingLabel = MakeText(_roomPage.transform, "", 16, TextAnchor.MiddleLeft,
-                new Vector2(-220f, -34f), new Vector2(430f, 26f));
+                new Vector2(-220f, -53f), new Vector2(430f, 26f));
             _pendingLabel.color = UiStyle.Warn;
 
             GameObject pendingRoot = new GameObject("PendingList");
@@ -226,7 +226,7 @@ namespace BelowZeroMultiplayer
             RectTransform prt = pendingRoot.AddComponent<RectTransform>();
             prt.anchorMin = prt.anchorMax = new Vector2(0.5f, 0.5f);
             prt.pivot = new Vector2(0.5f, 0.5f);
-            prt.anchoredPosition = new Vector2(-245f, -105f);
+            prt.anchoredPosition = new Vector2(-245f, -120f);
             prt.sizeDelta = new Vector2(430f, 110f);
             _pendingRoot = pendingRoot.transform;
 
