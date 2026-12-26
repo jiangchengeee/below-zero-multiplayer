@@ -443,7 +443,7 @@ def launch_game(
         )
         if steam.is_file():
             subprocess.Popen(
-                [str(steam), "-silent", "-offline"],
+                [str(steam), "-silent"],
                 cwd=steam.parent,
                 env=env,
                 stdout=subprocess.DEVNULL,
