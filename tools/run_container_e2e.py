@@ -125,6 +125,11 @@ def parse_args() -> argparse.Namespace:
         help="只启动一个客户端；配合 --external-host 做跨机器联调",
     )
     parser.add_argument(
+        "--world-id",
+        default="",
+        help="跨机器 guest 使用的持久 World UID",
+    )
+    parser.add_argument(
         "--anonymous-identities",
         action="store_true",
         help="仅 E2E：禁用 Steam provider，每个角色用独立本机匿名 profile",
@@ -2307,10 +2312,27 @@ def main() -> int:
             wait_port(server_host, port)
 
         if args.role_only:
+            if args.role_only == "guest":
+                if not args.world_id:
+                    raise RuntimeError("跨机器 guest 需要 --world-id")
+                (run_dir / "world.txt").write_text(
+                    args.world_id.strip(), encoding="utf-8")
             role_process = launch_game(
                 game_dir, run_dir, args.role_only, args, server_host, port)
             if args.role_only == "host":
                 host_process = role_process
+                world_file = run_dir / (
+                    "world.txt" if persistent else "room.txt")
+                deadline = time.monotonic() + 180.0
+                while time.monotonic() < deadline and not world_file.exists():
+                    if role_process.poll() is not None:
+                        raise RuntimeError("host 游戏进程提前退出")
+                    time.sleep(0.5)
+                if world_file.exists():
+                    print(
+                        f"跨机器标识：{world_file.read_text().strip()}",
+                        flush=True,
+                    )
             else:
                 guest_process = role_process
             result_path = run_dir / f"result-{args.role_only}.json"
