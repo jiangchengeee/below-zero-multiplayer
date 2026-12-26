@@ -158,7 +158,7 @@ def main() -> int:
                     "CGO_ENABLED": "0",
                 })
                 run([
-                    "go", "build", "-trimpath",
+                    "go", "build", "-trimpath", "-buildvcs=false",
                     "-ldflags", f"-s -w -X main.version={VERSION}",
                     "-o", str(target),
                     "./cmd/bzm-server",
