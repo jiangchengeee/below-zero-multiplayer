@@ -6,6 +6,7 @@ import (
 	"log"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
@@ -105,10 +106,12 @@ func (p *worldPersistence) completeEnergySnapshot(
 		return nil
 	}
 	assembly := state.energySyncs[generation]
-	delete(state.energySyncs, generation)
-	var firstErr error
 	if assembly != nil && len(assembly.Slots) > 0 {
-		firstErr = p.persistEnergySlotsLocked(worldID, state, actor, assembly.Slots)
+		if err := p.persistEnergySnapshotLocked(
+			worldID, state, actor, assembly.Slots,
+		); err != nil {
+			return err
+		}
 	}
 	for _, mutation := range buffered {
 		if mutation.Client == nil {
@@ -121,12 +124,11 @@ func (p *worldPersistence) completeEnergySnapshot(
 		if err := p.applyEnergyLocked(
 			worldID, state, actorID, mutation.Client.PlayerID, mutation.Msg,
 		); err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
+			return err
 		}
 	}
-	return firstErr
+	delete(state.energySyncs, generation)
+	return nil
 }
 
 func (p *worldPersistence) discardEnergySnapshot(worldID, generation string) {
@@ -176,6 +178,28 @@ func (p *worldPersistence) applyEnergy(
 	return p.applyEnergyLocked(worldID, state, actor, playerID, msg)
 }
 
+func (p *worldPersistence) authorizeEnergyMutation(
+	worldID string, actor identity.ID, playerID int, msg proto.Message,
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil || p.leases == nil {
+		return nil
+	}
+	ownerUID := msg.Arg(0)
+	if ownerUID == "" {
+		return nil
+	}
+	entity := "energy:" + ownerUID
+	if err := p.leases.Authorize(
+		scopedLeaseEntity(worldID, entity), actor, playerID,
+	); err != nil {
+		return fmt.Errorf("lease %s: %w", entity, err)
+	}
+	return nil
+}
+
 func (p *worldPersistence) applyEnergyLocked(
 	worldID string, state *persistentWorldState, actor identity.ID,
 	playerID int, msg proto.Message,
@@ -214,18 +238,213 @@ func (p *worldPersistence) applyEnergyLocked(
 			slot.Cell = worldspatial.CellOf(position).String()
 		}
 	}
+	claimedContainers := cloneContainers(state.containers)
+	claimedContainerUIDs := make(map[string]bool)
+	clearedSlots := make(map[string]persistedEnergySlot)
+	if slot.Exists {
+		for uid, items := range claimedContainers {
+			if _, exists := items[slot.BatteryUID]; exists {
+				delete(items, slot.BatteryUID)
+				claimedContainerUIDs[uid] = true
+			}
+		}
+		for otherKey, other := range state.energy {
+			if otherKey != key && other.Exists &&
+				other.BatteryUID == slot.BatteryUID {
+				clearedSlots[otherKey] = persistedEnergySlot{
+					OwnerUID: other.OwnerUID,
+					Index:    other.Index,
+				}
+			}
+		}
+	}
 	sameBattery := existed && previous.Exists == slot.Exists &&
 		previous.BatteryUID == slot.BatteryUID && previous.TechType == slot.TechType
-	if slot.Exists && sameBattery {
+	if slot.Exists && sameBattery && len(claimedContainerUIDs) == 0 &&
+		len(clearedSlots) == 0 {
 		last := state.energyWroteAt[key]
 		if !last.IsZero() && time.Since(last) < energyWriteInterval {
 			state.energyDirty[key] = dirtyEnergySlot{Slot: slot, Actor: actor}
 			return nil
 		}
 	}
+	if slot.Exists {
+		return p.persistEnergyClaimLocked(
+			worldID, state, actor, key, slot, clearedSlots,
+			claimedContainers, claimedContainerUIDs, playerID)
+	}
 	if err := p.persistEnergySlotsLocked(worldID, state, actor,
 		map[string]persistedEnergySlot{key: slot}); err != nil {
 		return err
+	}
+	return nil
+}
+
+func (p *worldPersistence) persistEnergyClaimLocked(
+	worldID string, state *persistentWorldState, actor identity.ID,
+	targetKey string, target persistedEnergySlot,
+	cleared map[string]persistedEnergySlot,
+	containers map[string]map[string]persistedContainerItem,
+	containerUIDs map[string]bool, playerID int,
+) error {
+	changes := make([]worlddelta.Change, 0, 1+len(cleared)+len(containerUIDs))
+	slots := make(map[string]persistedEnergySlot, len(cleared)+1)
+	slots[targetKey] = target
+	energyKeys := make([]string, 0, len(cleared))
+	for key := range cleared {
+		energyKeys = append(energyKeys, key)
+		slots[key] = cleared[key]
+	}
+	sort.Strings(energyKeys)
+	for _, key := range energyKeys {
+		payload, _ := json.Marshal(cleared[key])
+		changes = append(changes, worlddelta.Change{
+			Entity: energyEntity(key), Kind: "energy.slot", Payload: payload,
+		})
+	}
+	targetPayload, _ := json.Marshal(target)
+	changes = append(changes, worlddelta.Change{
+		Entity: energyEntity(targetKey), Kind: "energy.slot",
+		Payload: targetPayload,
+	})
+
+	containerKeys := make([]string, 0, len(containerUIDs))
+	for uid := range containerUIDs {
+		containerKeys = append(containerKeys, uid)
+	}
+	sort.Strings(containerKeys)
+	for _, uid := range containerKeys {
+		cell, known := state.containerCells[uid]
+		if !known {
+			if position, positioned := state.positions[playerID]; positioned {
+				cell = worldspatial.CellOf(position)
+				known = true
+			}
+		}
+		changes = append(changes, containerChange(
+			uid, containers[uid], cell, known))
+	}
+	result, err := state.store.Apply(
+		state.nextActionID("energy-claim"), actor, state.epoch, changes,
+	)
+	if err != nil {
+		return err
+	}
+	state.nextMutation++
+	for key, slot := range slots {
+		state.energy[key] = slot
+		if cell, ok := worldspatial.ParseCellKey(slot.Cell); ok {
+			state.energyCells[key] = cell
+		}
+		state.energyWroteAt[key] = time.Now()
+		delete(state.energyDirty, key)
+	}
+	for _, uid := range containerKeys {
+		state.containers[uid] = containers[uid]
+	}
+	return p.recordMutationLocked(worldID, state, result.Revision)
+}
+
+func (p *worldPersistence) persistEnergySnapshotLocked(
+	worldID string, state *persistentWorldState, actor identity.ID,
+	input map[string]persistedEnergySlot,
+) error {
+	batteryOwner := make(map[string]string)
+	slots := make(map[string]persistedEnergySlot, len(input))
+	for key, slot := range input {
+		if slot.Exists {
+			if previous, duplicate := batteryOwner[slot.BatteryUID]; duplicate {
+				return fmt.Errorf(
+					"battery %s appears in snapshot slots %s and %s",
+					slot.BatteryUID, previous, key)
+			}
+			batteryOwner[slot.BatteryUID] = key
+		}
+		slots[key] = slot
+	}
+
+	containers := cloneContainers(state.containers)
+	containerUIDs := make(map[string]bool)
+	for key, slot := range input {
+		if !slot.Exists {
+			continue
+		}
+		for uid, items := range containers {
+			if _, exists := items[slot.BatteryUID]; exists {
+				delete(items, slot.BatteryUID)
+				containerUIDs[uid] = true
+			}
+		}
+		for otherKey, other := range state.energy {
+			if otherKey == key || !other.Exists ||
+				other.BatteryUID != slot.BatteryUID {
+				continue
+			}
+			if _, explicitlyPublished := input[otherKey]; explicitlyPublished {
+				continue
+			}
+			slots[otherKey] = persistedEnergySlot{
+				OwnerUID: other.OwnerUID,
+				Index:    other.Index,
+				Cell:     other.Cell,
+			}
+		}
+	}
+
+	changes := make([]worlddelta.Change, 0,
+		len(slots)+len(containerUIDs))
+	energyKeys := make([]string, 0, len(slots))
+	for key := range slots {
+		energyKeys = append(energyKeys, key)
+	}
+	sort.Strings(energyKeys)
+	for _, key := range energyKeys {
+		payload, _ := json.Marshal(slots[key])
+		changes = append(changes, worlddelta.Change{
+			Entity: energyEntity(key), Kind: "energy.slot", Payload: payload,
+		})
+	}
+	orderedContainers := make([]string, 0, len(containerUIDs))
+	for uid := range containerUIDs {
+		orderedContainers = append(orderedContainers, uid)
+	}
+	sort.Strings(orderedContainers)
+	for _, uid := range orderedContainers {
+		cell, known := state.containerCells[uid]
+		changes = append(changes, containerChange(uid, containers[uid], cell, known))
+	}
+
+	for start := 0; start < len(changes); start += 256 {
+		end := start + 256
+		if end > len(changes) {
+			end = len(changes)
+		}
+		result, err := state.store.Apply(
+			state.nextActionID("energy-snapshot"), actor, state.epoch,
+			changes[start:end],
+		)
+		if err != nil {
+			return err
+		}
+		state.nextMutation++
+		for _, change := range changes[start:end] {
+			if strings.HasPrefix(change.Entity, "energy:") {
+				key := strings.TrimPrefix(change.Entity, "energy:")
+				slot := slots[key]
+				state.energy[key] = slot
+				if cell, ok := worldspatial.ParseCellKey(slot.Cell); ok {
+					state.energyCells[key] = cell
+				}
+				state.energyWroteAt[key] = time.Now()
+				delete(state.energyDirty, key)
+			} else if strings.HasPrefix(change.Entity, "container:") {
+				uid := strings.TrimPrefix(change.Entity, "container:")
+				state.containers[uid] = containers[uid]
+			}
+		}
+		if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {
+			return err
+		}
 	}
 	return nil
 }

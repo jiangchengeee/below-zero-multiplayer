@@ -156,9 +156,16 @@ const maxBufferedContainerMessages = 512
 type containerSyncState struct {
 	generation      string
 	hostID          int
+	snapshot        []syncSnapshotMessage
 	buffered        [][]byte
 	worldMutations  []bufferedContainerMutation
 	energyMutations []bufferedContainerMutation
+}
+
+type syncSnapshotMessage struct {
+	Data   []byte
+	Entity string
+	Index  int
 }
 
 // HandleConn 处理一个连接的整个生命周期。
@@ -803,7 +810,10 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 		if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
 			s.worldPersistence.observeContainerSnapshot(c.Room.ID, c.PlayerID, msg)
 		}
-		s.broadcastContainer(c.Room, msg.Arg(0), c.PlayerID, out)
+		state.snapshot = append(state.snapshot, syncSnapshotMessage{
+			Data:   out,
+			Entity: msg.Arg(0),
+		})
 		return
 	}
 
@@ -899,18 +909,27 @@ func (s *Server) handleContSyncEnd(c *hub.Client, msg proto.Message) {
 		return
 	}
 
-	delete(s.containerSyncs, c.Room.ID)
-	c.Room.Broadcast(proto.Build(proto.TypeContSyncEnd,
-		strconv.Itoa(c.PlayerID), state.generation), 0)
 	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-		if actor, ok := persistentIdentity(c); ok {
-			if err := s.worldPersistence.completeContainerSnapshot(
-				c.Room.ID, actor, c.PlayerID, state.generation, state.worldMutations,
-			); err != nil {
-				log.Printf("[世界] 容器快照写入失败 room=%s: %v", c.Room.ID, err)
-			}
+		actor, ok := persistentIdentity(c)
+		if !ok {
+			s.worldError(c, "sync", "identity_required")
+			return
+		}
+		if err := s.worldPersistence.completeContainerSnapshot(
+			c.Room.ID, actor, c.PlayerID, state.generation, state.worldMutations,
+		); err != nil {
+			log.Printf("[世界] 容器快照写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
+			return
 		}
 	}
+	delete(s.containerSyncs, c.Room.ID)
+	for _, snapshot := range state.snapshot {
+		s.broadcastContainer(c.Room, snapshot.Entity, c.PlayerID,
+			snapshot.Data)
+	}
+	c.Room.Broadcast(proto.Build(proto.TypeContSyncEnd,
+		strconv.Itoa(c.PlayerID), state.generation), 0)
 	for index, buffered := range state.buffered {
 		if index < len(state.worldMutations) {
 			mutation := state.worldMutations[index]
@@ -969,8 +988,31 @@ func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
 			s.worldPersistence.observeEnergySnapshot(c.Room.ID, c.PlayerID, msg)
 		}
 		index, _ := msg.IntArg(2)
-		s.broadcastEnergy(c.Room, msg.Arg(1), index, c.PlayerID, out)
+		state.snapshot = append(state.snapshot, syncSnapshotMessage{
+			Data:   out,
+			Entity: msg.Arg(1),
+			Index:  index,
+		})
 		return
+	}
+
+	var actor identity.ID
+	active := s.worldPersistence != nil &&
+		s.worldPersistence.isActive(c.Room.ID)
+	if active {
+		var ok bool
+		actor, ok = persistentIdentity(c)
+		if !ok {
+			s.worldError(c, "sync", "identity_required")
+			return
+		}
+		if err := s.worldPersistence.authorizeEnergyMutation(
+			c.Room.ID, actor, c.PlayerID, msg,
+		); err != nil {
+			c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
+				"energy:"+msg.Arg(0), leaseErrorCode(err)))
+			return
+		}
 	}
 
 	if state := s.energySyncs[c.Room.ID]; state != nil {
@@ -987,12 +1029,7 @@ func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
 			return
 		}
 	}
-	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-		actor, ok := persistentIdentity(c)
-		if !ok {
-			s.worldError(c, "sync", "identity_required")
-			return
-		}
+	if active {
 		if err := s.worldPersistence.applyEnergy(
 			c.Room.ID, actor, c.PlayerID, msg,
 		); err != nil {
@@ -1031,18 +1068,27 @@ func (s *Server) handleEnergySyncEnd(c *hub.Client, msg proto.Message) {
 	if state == nil || state.hostID != c.PlayerID || state.generation != msg.Arg(0) {
 		return
 	}
-	delete(s.energySyncs, c.Room.ID)
-	c.Room.Broadcast(proto.Build(proto.TypeEnergySyncEnd,
-		strconv.Itoa(c.PlayerID), state.generation), 0)
 	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-		if actor, ok := persistentIdentity(c); ok {
-			if err := s.worldPersistence.completeEnergySnapshot(
-				c.Room.ID, actor, state.generation, state.energyMutations,
-			); err != nil {
-				log.Printf("[世界] 电池快照写入失败 room=%s: %v", c.Room.ID, err)
-			}
+		actor, ok := persistentIdentity(c)
+		if !ok {
+			s.worldError(c, "sync", "identity_required")
+			return
+		}
+		if err := s.worldPersistence.completeEnergySnapshot(
+			c.Room.ID, actor, state.generation, state.energyMutations,
+		); err != nil {
+			log.Printf("[世界] 电池快照写入失败 room=%s: %v", c.Room.ID, err)
+			s.worldError(c, "sync", "state_write_failed")
+			return
 		}
 	}
+	delete(s.energySyncs, c.Room.ID)
+	for _, snapshot := range state.snapshot {
+		s.broadcastEnergy(c.Room, snapshot.Entity, snapshot.Index,
+			c.PlayerID, snapshot.Data)
+	}
+	c.Room.Broadcast(proto.Build(proto.TypeEnergySyncEnd,
+		strconv.Itoa(c.PlayerID), state.generation), 0)
 	for index, buffered := range state.buffered {
 		if index < len(state.energyMutations) {
 			mutation := state.energyMutations[index]
@@ -1858,6 +1904,9 @@ func (s *Server) handleVehHealth(c *hub.Client, msg proto.Message) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 2 {
 		return
 	}
+	if !s.canPublishVehicleMotion(c, msg.Arg(0)) {
+		return
+	}
 	args := make([]string, 0, len(msg.Args)+1)
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
@@ -1868,6 +1917,9 @@ func (s *Server) handleVehHealth(c *hub.Client, msg proto.Message) {
 // 客户端把 ENT 放进了不可靠通道（裸 UDP，seq != 0）→ 用 sendLossy 发。
 func (s *Server) handleEnt(c *hub.Client, msg proto.Message, seq uint32) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+	if !s.canPublishVehicleMotion(c, msg.Arg(0)) {
 		return
 	}
 	args := make([]string, 0, len(msg.Args)+1)

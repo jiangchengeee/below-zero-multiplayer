@@ -86,6 +86,23 @@ func TestStickyVehicleOwnershipSurvivesPauseUntilRelease(t *testing.T) {
 	}
 }
 
+func TestPruneDoesNotDeleteStickyVehicleOwnership(t *testing.T) {
+	registry := New()
+	now := time.Unix(100, 0)
+	registry.now = func() time.Time { return now }
+	key := "world\x00vehicle:sticky-prune"
+	if _, err := registry.AcquireSticky(key, "driver-a", 1); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(24 * time.Hour)
+	if removed := registry.Prune(); removed != 0 {
+		t.Fatalf("prune removed %d sticky leases", removed)
+	}
+	if _, ok := registry.Get(key); !ok {
+		t.Fatal("sticky vehicle ownership disappeared during prune")
+	}
+}
+
 func TestReleaseHolderOnlyTouchesOneWorld(t *testing.T) {
 	registry := New()
 	keyA := "world-a\x00creature-1"
@@ -218,6 +235,29 @@ func TestSameIdentityReconnectInvalidatesOldConnection(t *testing.T) {
 	}
 	if err := registry.Authorize(entity, "same-identity", 11); err != nil {
 		t.Fatalf("new connection denied: %v", err)
+	}
+	// A stale connection must not mint a new lease after the same identity
+	// reconnected with a newer player ID.
+	if _, err := registry.Acquire(
+		entity, "same-identity", 10, Transient, 10*time.Second,
+	); !errors.Is(err, ErrNoOwner) {
+		t.Fatalf("old connection reacquired transient lease: %v", err)
+	}
+	if _, err := registry.AcquireExclusive(
+		entity, "same-identity", 10, 10*time.Second,
+	); !errors.Is(err, ErrNoOwner) {
+		t.Fatalf("old connection reacquired exclusive lease: %v", err)
+	}
+	stickyEntity := "world\x00vehicle:same-identity"
+	if _, err := registry.AcquireSticky(
+		stickyEntity, "same-identity", 11,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.AcquireSticky(
+		stickyEntity, "same-identity", 10,
+	); !errors.Is(err, ErrNoOwner) {
+		t.Fatalf("old connection reacquired sticky vehicle lease: %v", err)
 	}
 	if registry.Release(entity, "same-identity", 10) {
 		t.Fatal("holder-only release must not bypass player id")

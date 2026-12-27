@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/url"
 	"strconv"
@@ -37,7 +38,7 @@ func (p *worldPersistence) applyRuntimeBatch(
 	for _, item := range batch {
 		entity := "runtime:" + item.Domain + ":" + item.Key
 		if seen[entity] {
-			return nil
+			return errors.New("duplicate runtime entity in batch")
 		}
 		seen[entity] = true
 		value := persistedRuntimeValue{Exists: item.Set, Value: item.Value}
@@ -78,6 +79,7 @@ func (s *Server) handleWorldBatch(c *hub.Client, msg proto.Message) {
 		return
 	}
 	batch := make([]runtimeBatchChange, 0, len(lines)-1)
+	seen := make(map[string]bool, len(lines)-1)
 	for _, line := range lines[1:] {
 		if line == "" {
 			continue
@@ -89,6 +91,12 @@ func (s *Server) handleWorldBatch(c *hub.Client, msg proto.Message) {
 			return
 		}
 		item := runtimeBatchChange{Domain: parts[1], Key: parts[2]}
+		entity := "runtime:" + item.Domain + ":" + item.Key
+		if seen[entity] {
+			s.worldError(c, "sync", "invalid_world_batch")
+			return
+		}
+		seen[entity] = true
 		switch parts[0] {
 		case "REMOVE":
 			if len(parts) != 3 {

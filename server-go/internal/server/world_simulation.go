@@ -44,6 +44,15 @@ func (s *Server) handleSimAcquire(c *hub.Client, msg proto.Message) {
 		s.simDeny(c, requestID, entity, "invalid_request")
 		return
 	}
+	if vehicle && s.worldPersistence != nil &&
+		s.worldPersistence.isAttachedSeaTruckModule(
+			c.Room.ID, strings.TrimPrefix(entity, "vehicle:")) {
+		// Connected modules inherit the main cab's driver authority. A module
+		// that has been split into its own group starts owning itself only
+		// after the topology commit removes it from main:* groups.
+		s.simDeny(c, requestID, entity, "invalid_request")
+		return
+	}
 	var lease worldsim.Lease
 	var err error
 	if msg.Arg(2) == string(worldsim.Exclusive) &&
@@ -145,15 +154,25 @@ func (s *Server) canWriteSimulation(
 		return false
 	}
 	key := scopedLeaseEntity(c.Room.ID, entity)
-	if s.worldSimulations.Authorize(key, string(actor), c.PlayerID) == nil {
+	return s.worldSimulations.Authorize(
+		key, string(actor), c.PlayerID) == nil
+}
+
+// canPublishVehicleMotion protects the legacy high-frequency ENT/VEHH lanes.
+// Protocol v3 has no rolling-upgrade compatibility mode: in a persistent
+// World only the current sticky driver may publish vehicle motion or HUD state.
+func (s *Server) canPublishVehicleMotion(c *hub.Client, uid string) bool {
+	if c == nil || c.Room == nil || uid == "" {
+		return false
+	}
+	if s.worldPersistence == nil || !s.worldPersistence.isActive(c.Room.ID) {
 		return true
 	}
-	// Compatibility for old clients: the coordinator can still publish AI
-	// outcomes until a simulation owner has claimed the entity.
-	if _, owned := s.worldSimulations.Get(key); !owned && c.Room.IsHost(c.PlayerID) {
-		return true
+	actor, denyCode := s.sessionActor(c)
+	if denyCode != "" {
+		return false
 	}
-	return false
+	return s.canWriteSimulation(c, actor, "vehicle:"+uid)
 }
 
 func (s *Server) releaseSimulationHolder(

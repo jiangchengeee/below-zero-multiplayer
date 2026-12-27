@@ -113,8 +113,9 @@ func TestContainerSnapshotBarrierReplaysDeltasAfterEnd(t *testing.T) {
 		Type: proto.TypeContSync,
 		Args: []string{"container", "gen-1", "0", "1"},
 	})
-	assertNextMessage(t, host, "CONT_SYNC 1 container gen-1 0 1")
-	assertNextMessage(t, guest, "CONT_SYNC 1 container gen-1 0 1")
+	if len(host.Send) != 0 || len(guest.Send) != 0 {
+		t.Fatal("快照尚未结束并落盘时，分块不应提前公布")
+	}
 
 	// A live mutation arrives while the snapshot is open and must be held.
 	srv.handleCont(guest, proto.Message{
@@ -130,6 +131,7 @@ func TestContainerSnapshotBarrierReplaysDeltasAfterEnd(t *testing.T) {
 		Args: []string{"gen-1"},
 	})
 	for _, client := range []*hub.Client{host, guest} {
+		assertNextMessage(t, client, "CONT_SYNC 1 container gen-1 0 1")
 		assertNextMessage(t, client, "CONT_SYNC_END 1 gen-1")
 		assertNextMessage(t, client, "CONT_MOVE 2 item container 12")
 	}
@@ -159,8 +161,9 @@ func TestEnergySnapshotBarrierReplaysChargeAfterEnd(t *testing.T) {
 		Type: proto.TypeEnergySnapshot,
 		Args: []string{"energy-1", "vehicle", "0", "battery", "42", "0.8000"},
 	})
-	assertNextMessage(t, host, "ENERGY_SNAPSHOT 1 energy-1 vehicle 0 battery 42 0.8000")
-	assertNextMessage(t, guest, "ENERGY_SNAPSHOT 1 energy-1 vehicle 0 battery 42 0.8000")
+	if len(host.Send) != 0 || len(guest.Send) != 0 {
+		t.Fatal("电池快照尚未结束并落盘时，分块不应提前公布")
+	}
 
 	srv.handleEnergy(guest, proto.Message{
 		Type: proto.TypeEnergySet,
@@ -172,6 +175,7 @@ func TestEnergySnapshotBarrierReplaysChargeAfterEnd(t *testing.T) {
 
 	srv.handleEnergySyncEnd(host, proto.Message{Args: []string{"energy-1"}})
 	for _, client := range []*hub.Client{host, guest} {
+		assertNextMessage(t, client, "ENERGY_SNAPSHOT 1 energy-1 vehicle 0 battery 42 0.8000")
 		assertNextMessage(t, client, "ENERGY_SYNC_END 1 energy-1")
 		assertNextMessage(t, client, "ENERGY_SET 2 vehicle 0 battery 42 0.5000")
 	}

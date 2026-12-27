@@ -31,7 +31,7 @@ from fake_player import ProtocolConnection
 
 REPO = Path(__file__).resolve().parent.parent
 SERVER_DIR = REPO / "server-go"
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 IS_WINDOWS = os.name == "nt"
 
 
@@ -438,7 +438,7 @@ def run_scenario(
         host.wait_for({"CONT_SYNC_BEGIN"})
         host.send("CONT_SYNC", "source", "restart-gen", 0, 1,
                   "item-a", 42, "")
-        host.wait_for({"CONT_SYNC"})
+        time.sleep(0.05)
         # Exact Unity position overrides the author-cell approximation. Keep
         # the source physically far so the initial restore must filter it.
         host.send("ENTITY_CELLS", "container", "source", 500, 0, 0)
@@ -450,6 +450,8 @@ def run_scenario(
         guest.release_lease("container:destination")
         time.sleep(0.1)
         host.send("CONT_SYNC_END", "restart-gen")
+        host.wait_for({"CONT_SYNC"},
+                      predicate=lambda message: message[2] == "source")
         guest.wait_for({"CONT_MOVE"}, predicate=lambda message: message[1] == str(guest.player_id))
 
         # Publish one container while the coordinator is in the far cell.
@@ -459,16 +461,18 @@ def run_scenario(
                       predicate=lambda message: message[2] == "far-container-gen")
         host.send("CONT_SYNC", "far-box", "far-container-gen", 0, 1,
                   "far-item", 43, "")
+        host.send("CONT_SYNC_END", "far-container-gen")
         host.wait_for({"CONT_SYNC"},
                       predicate=lambda message: message[2] == "far-box")
-        host.send("CONT_SYNC_END", "far-container-gen")
 
         host.send("ENERGY_SYNC_BEGIN", "energy-gen")
         host.wait_for({"ENERGY_SYNC_BEGIN"})
         host.send("ENERGY_SNAPSHOT", "energy-gen", "owner-1", 0, "battery-a", 42, "0.75")
+        guest.acquire_lease("energy:owner-1")
         guest.send("ENERGY_SET", "owner-1", 0, "battery-b", 43, "0.9")
         time.sleep(0.1)
         host.send("ENERGY_SYNC_END", "energy-gen")
+        guest.release_lease("energy:owner-1")
         guest.wait_for({"ENERGY_SET"}, predicate=lambda message: message[1] == str(guest.player_id))
 
         # Entity-level base geometry: two stable cells persist independently.

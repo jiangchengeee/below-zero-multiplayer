@@ -198,21 +198,16 @@ def run(
             creator.send(
                 "CONT_SYNC", source, generation, 0, 1, item, 42, "",
             )
-            creator.wait_for(
-                {"CONT_SYNC", "WORLD_ERROR"},
-                predicate=lambda message: message[0] == "WORLD_ERROR"
-                or message[2] == source,
-            )
             creator.send(
                 "CONT_SYNC", destination, generation, 0, 1,
                 f"load-filler-{world_index}", 43, "",
             )
-            creator.wait_for(
-                {"CONT_SYNC", "WORLD_ERROR"},
-                predicate=lambda message: message[0] == "WORLD_ERROR"
-                or message[2] == destination,
-            )
             creator.send("CONT_SYNC_END", generation)
+            creator.wait_for(
+                {"CONT_SYNC_END", "WORLD_ERROR"},
+                predicate=lambda message, generation=generation:
+                message[0] == "WORLD_ERROR" or message[2] == generation,
+            )
             containers.append((creator, item, source, destination))
 
         owned: list[tuple[WorldClient, str, str]] = []

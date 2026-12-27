@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 )
@@ -122,6 +123,214 @@ func TestJournalWriteFailureIsNotBroadcastAsMutationSuccess(t *testing.T) {
 	case message := <-f.member.Send:
 		t.Fatalf("failed mutation was broadcast to member: %q", message)
 	default:
+	}
+}
+
+func TestEnergyMutationRequiresLeaseAndIsNotBroadcastOnFailure(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+
+	f.server.handleEnergy(f.member, proto.Message{
+		Type: proto.TypeEnergySet,
+		Args: []string{"vehicle-1", "0", "battery-1", "42", "0.75"},
+	})
+	assertSessionMessage(t, f.member,
+		"LEASE_DENIED mutation energy:vehicle-1 not_owned")
+	select {
+	case raw := <-f.host.Send:
+		t.Fatalf("unleased energy mutation was broadcast: %s", raw)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	f.acquireLease(t, f.member, "energy-owner", "energy:vehicle-1")
+	f.server.handleEnergy(f.member, proto.Message{
+		Type: proto.TypeEnergySet,
+		Args: []string{"vehicle-1", "0", "battery-1", "42", "0.75"},
+	})
+	assertSessionMessage(t, f.member,
+		"ENERGY_SET 2 vehicle-1 0 battery-1 42 0.75")
+	assertSessionMessage(t, f.host,
+		"ENERGY_SET 2 vehicle-1 0 battery-1 42 0.75")
+}
+
+func TestBatteryHasOneAuthoritativeEnergyOrContainerOwner(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+
+	f.acquireLease(t, f.host, "initial-energy", "energy:owner-1")
+	f.server.handleEnergy(f.host, proto.Message{
+		Type: proto.TypeEnergySet,
+		Args: []string{"owner-1", "0", "battery-1", "42", "0.75"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{
+		Args: []string{"energy:owner-1"},
+	})
+	drainSessionMessages(f.host)
+	drainSessionMessages(f.member)
+
+	// Moving the same battery out of an EnergyMixin requires both the source
+	// energy lease and the destination container lease.
+	f.acquireLease(t, f.member, "move-energy", "energy:owner-1")
+	f.acquireLease(t, f.member, "move-container", "container:box")
+	f.server.handleCont(f.member, proto.Message{
+		Type: proto.TypeContMove,
+		Args: []string{"battery-1", "box", "42"},
+	})
+	f.server.handleLeaseRelease(f.member, proto.Message{
+		Args: []string{"energy:owner-1"},
+	})
+	f.server.handleLeaseRelease(f.member, proto.Message{
+		Args: []string{"container:box"},
+	})
+	drainSessionMessages(f.host)
+	drainSessionMessages(f.member)
+
+	state := f.server.worldPersistence.active[f.record.ID]
+	f.server.worldPersistence.mu.Lock()
+	energyAfterMove := state.energy[energyKey("owner-1", 0)]
+	_, stillInBox := state.containers["box"]["battery-1"]
+	f.server.worldPersistence.mu.Unlock()
+	if energyAfterMove.Exists || !stillInBox {
+		t.Fatalf("battery move to container was not atomic: energy=%#v box=%v",
+			energyAfterMove, stillInBox)
+	}
+
+	f.acquireLease(t, f.member, "install-energy", "energy:owner-2")
+	f.acquireLease(t, f.member, "install-container", "container:box")
+	f.server.handleEnergy(f.member, proto.Message{
+		Type: proto.TypeEnergySet,
+		Args: []string{"owner-2", "0", "battery-1", "42", "0.60"},
+	})
+
+	f.server.worldPersistence.mu.Lock()
+	installed := state.energy[energyKey("owner-2", 0)]
+	_, remainsInBox := state.containers["box"]["battery-1"]
+	f.server.worldPersistence.mu.Unlock()
+	if !installed.Exists || installed.BatteryUID != "battery-1" ||
+		remainsInBox {
+		t.Fatalf("battery install did not claim one owner: energy=%#v box=%v",
+			installed, remainsInBox)
+	}
+}
+
+func TestBatterySnapshotsPreserveOneAuthoritativeOwner(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+
+	f.acquireLease(t, f.host, "snapshot-energy", "energy:owner-1")
+	f.server.handleEnergy(f.host, proto.Message{
+		Type: proto.TypeEnergySet,
+		Args: []string{"owner-1", "0", "battery-snap", "42", "0.8"},
+	})
+	f.server.handleLeaseRelease(f.host, proto.Message{
+		Args: []string{"energy:owner-1"},
+	})
+	drainSessionMessages(f.host)
+	drainSessionMessages(f.member)
+
+	f.server.handleContSyncBegin(f.host, proto.Message{
+		Args: []string{"box-snap"},
+	})
+	assertSessionMessage(t, f.host, "CONT_SYNC_BEGIN 1 box-snap")
+	assertSessionMessage(t, f.member, "CONT_SYNC_BEGIN 1 box-snap")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContSync,
+		Args: []string{
+			"box", "box-snap", "0", "1", "battery-snap", "42", "",
+		},
+	})
+	f.server.handleContSyncEnd(f.host, proto.Message{
+		Args: []string{"box-snap"},
+	})
+	drainSessionMessages(f.host)
+	drainSessionMessages(f.member)
+
+	state := f.server.worldPersistence.active[f.record.ID]
+	f.server.worldPersistence.mu.Lock()
+	energyAfterContainer := state.energy[energyKey("owner-1", 0)]
+	_, inBox := state.containers["box"]["battery-snap"]
+	f.server.worldPersistence.mu.Unlock()
+	if energyAfterContainer.Exists || !inBox {
+		t.Fatalf("container snapshot left duplicate battery: energy=%#v box=%v",
+			energyAfterContainer, inBox)
+	}
+
+	f.server.handleEnergySyncBegin(f.host, proto.Message{
+		Args: []string{"energy-snap"},
+	})
+	assertSessionMessage(t, f.host, "ENERGY_SYNC_BEGIN 1 energy-snap")
+	assertSessionMessage(t, f.member, "ENERGY_SYNC_BEGIN 1 energy-snap")
+	f.server.handleEnergy(f.host, proto.Message{
+		Type: proto.TypeEnergySnapshot,
+		Args: []string{
+			"energy-snap", "owner-2", "0", "battery-snap", "42", "0.7",
+		},
+	})
+	f.server.handleEnergySyncEnd(f.host, proto.Message{
+		Args: []string{"energy-snap"},
+	})
+
+	f.server.worldPersistence.mu.Lock()
+	installed := state.energy[energyKey("owner-2", 0)]
+	_, remainsInBox := state.containers["box"]["battery-snap"]
+	f.server.worldPersistence.mu.Unlock()
+	if !installed.Exists || remainsInBox {
+		t.Fatalf("energy snapshot left duplicate battery: energy=%#v box=%v",
+			installed, remainsInBox)
+	}
+}
+
+func TestContainerSnapshotFailureWithholdsChunksAndEnd(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+
+	f.server.handleContSyncBegin(f.host, proto.Message{
+		Args: []string{"failing-snapshot"},
+	})
+	assertSessionMessage(t, f.host, "CONT_SYNC_BEGIN 1 failing-snapshot")
+	assertSessionMessage(t, f.member, "CONT_SYNC_BEGIN 1 failing-snapshot")
+	f.server.handleCont(f.host, proto.Message{
+		Type: proto.TypeContSync,
+		Args: []string{
+			"box", "failing-snapshot", "0", "1", "item", "42", "",
+		},
+	})
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("snapshot chunk exposed before persistence: %s", raw)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	state := f.server.worldPersistence.active[f.record.ID]
+	if state == nil {
+		t.Fatal("persistent world was not opened")
+	}
+	if err := state.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.server.handleContSyncEnd(f.host, proto.Message{
+		Args: []string{"failing-snapshot"},
+	})
+	assertSessionMessage(t, f.host, "WORLD_ERROR sync state_write_failed")
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("failed snapshot was exposed to guest: %s", raw)
+	case <-time.After(30 * time.Millisecond):
+	}
+	if f.server.containerSyncs[f.record.ID] == nil {
+		t.Fatal("failed snapshot barrier was discarded before retry")
 	}
 }
 

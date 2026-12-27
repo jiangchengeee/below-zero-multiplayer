@@ -13,7 +13,8 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly PluginWorldSyncLog _log;
         private float _spatialReportTimer;
 
-        public EnergyReplication(Plugin plugin)
+        public EnergyReplication(
+            Plugin plugin, WorldLeaseReplication leases)
         {
             _plugin = plugin;
             _world = new UnityEnergyWorld(plugin);
@@ -22,7 +23,8 @@ namespace BelowZeroMultiplayer.WorldState
                 new ContainerSyncOptions(),
                 new PluginWorldSyncContext(plugin, "energy-"),
                 _world,
-                new PluginWorldMessageSink(plugin, LogBeforeSend),
+                new LeasedEnergyMessageSink(
+                    plugin, leases, LogBeforeSend),
                 _log);
         }
 
@@ -60,6 +62,7 @@ namespace BelowZeroMultiplayer.WorldState
             EnergyMixin mixin = battery.GetComponentInParent<EnergyMixin>();
             Pickupable pickupable = battery.GetComponent<Pickupable>();
             if (mixin == null || pickupable == null) return;
+            if (!_plugin.CanPublishAutonomousEnergyCharge(mixin)) return;
             string ownerUid;
             int index;
             if (!_world.DescribeForNotify(mixin, out ownerUid, out index)) return;

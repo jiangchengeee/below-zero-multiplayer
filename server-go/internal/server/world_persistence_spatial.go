@@ -614,7 +614,13 @@ func (p *worldPersistence) reportEntityCells(
 		state.durableCells = make(map[string]worldspatial.CellKey)
 	}
 	for entity, cell := range durableUpdates {
-		state.durableCells[entity] = cell
+		// A durable pose written by the current simulation owner is
+		// authoritative. Observers may discover an entity before its first
+		// authoritative pose, but a delayed follower report must not pull an
+		// already indexed vehicle/creature back into an old spatial cell.
+		if _, indexed := state.durableCells[entity]; !indexed {
+			state.durableCells[entity] = cell
+		}
 	}
 
 	var revision uint64

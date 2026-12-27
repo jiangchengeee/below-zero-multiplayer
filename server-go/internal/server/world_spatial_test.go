@@ -103,8 +103,13 @@ func TestContainerInterestUsesAuthorCellAndRestoresOnEntry(t *testing.T) {
 		Type: proto.TypeContSync,
 		Args: []string{"near-box", "near-gen", "0", "1", "item", "42", ""},
 	})
-	assertSessionMessage(t, f.member, `CONT_SYNC 1 near-box near-gen 0 1 item 42 `)
+	select {
+	case raw := <-f.member.Send:
+		t.Fatalf("snapshot chunk escaped before durable END: %s", raw)
+	case <-time.After(20 * time.Millisecond):
+	}
 	f.server.handleContSyncEnd(f.host, proto.Message{Args: []string{"near-gen"}})
+	assertSessionMessage(t, f.member, `CONT_SYNC 1 near-box near-gen 0 1 item 42 `)
 	assertSessionMessage(t, f.member, "CONT_SYNC_END 1 near-gen")
 
 	// Host moves far and publishes another container. Only BEGIN/END travel

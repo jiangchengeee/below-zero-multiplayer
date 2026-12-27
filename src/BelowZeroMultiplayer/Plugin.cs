@@ -325,7 +325,8 @@ namespace BelowZeroMultiplayer
                 new SeaTruckTopologyReplication(this, _worldLeaseReplication);
             _simulationOwnership = new SimulationOwnershipReplication(this);
             _containerReplication = new ContainerReplication(this, _worldLeaseReplication);
-            _energyReplication = new EnergyReplication(this);
+            _energyReplication = new EnergyReplication(
+                this, _worldLeaseReplication);
             _baseReplication = new BaseReplication(this, _worldLeaseReplication);
             _durableEntityReplication =
                 new DurableEntityReplication(
@@ -2202,6 +2203,11 @@ namespace BelowZeroMultiplayer
                     case "SIM_CHANGED":
                         _simulationOwnership.HandleNetworkMessage(msg);
                         break;
+                    case "WORLD_ERROR":
+                        if (IsPersistentWorldSession && msg.Args.Length >= 2
+                            && msg.Arg(1) == "state_write_failed")
+                            RequestMaterializedWorldResync();
+                        break;
                     case "BASE":
                         OnBase(msg);
                         break;
@@ -2742,6 +2748,8 @@ namespace BelowZeroMultiplayer
             // 只有 driving=true 的主驾驶对象进入独立的驾驶权集合。
             _localPilotedUids.Add(ui.Id);
             if (driving) _localDrivingVehicleUids.Add(ui.Id);
+            if (!_simulationOwnership.CanPublishVehicleEntity(ui.Id))
+                return;
 
             Vector3 pos = t.position;
             Quaternion rot = t.rotation;
@@ -2776,6 +2784,8 @@ namespace BelowZeroMultiplayer
 
             foreach (string uid in _localPilotedUids)
             {
+                if (!_simulationOwnership.CanPublishVehicleEntity(uid))
+                    continue;
                 UniqueIdentifier ui;
                 if (!UniqueIdentifier.TryGetIdentifier(uid, out ui) || ui == null) continue;
                 LiveMixin lm = ui.GetComponent<LiveMixin>();

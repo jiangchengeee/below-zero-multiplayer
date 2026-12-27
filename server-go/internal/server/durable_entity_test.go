@@ -165,6 +165,7 @@ func TestDurableCatchUpUsesCurrentInterestAndTombstone(t *testing.T) {
 func TestDurableCreatureDeathAndWorldItemIdentityAreMonotonic(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)
+	acquireSimulation(t, f, f.host, "fish-sim", "creature:fish-1")
 	f.acquireLease(t, f.host, "creature-1", "creature:fish-1")
 	f.server.handleEntityFields(f.host, proto.Message{
 		Type: proto.TypeEntityFields,
@@ -228,6 +229,10 @@ func TestCreatureBehaviorFieldsRequireSimulationAuthority(t *testing.T) {
 		"creature:fish-behavior",
 	}})
 
+	acquireSimulationKind(
+		t, f, f.host, "host-creature-sim",
+		"creature:fish-behavior", "exclusive")
+	assertSessionMessage(t, f.member, "") // host SIM_CHANGED
 	f.acquireLease(t, f.host, "host-creature", "creature:fish-behavior")
 	f.server.handleEntityFields(f.host, proto.Message{
 		Type: proto.TypeEntityFields,
@@ -238,13 +243,18 @@ func TestCreatureBehaviorFieldsRequireSimulationAuthority(t *testing.T) {
 			"vx", "0.5", "vy", "0", "vz", "0",
 		},
 	})
-	assertSessionMessage(t, f.host, "")
+	if message := assertSessionMessage(t, f.host, ""); message.Type != proto.TypeEntityFields {
+		t.Fatalf("owner creature behavior response = %#v", message)
+	}
 }
 
 func TestVehicleClassIsImmutableAndMaxPowerPersists(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)
 	f.openAndRead(t, f.member, true)
+	acquireSimulationKind(
+		t, f, f.host, "truck-host", "vehicle:truck-1", "exclusive")
+	assertSessionMessage(t, f.member, "") // host SIM_CHANGED
 	f.acquireLease(t, f.host, "truck-1", "vehicle:truck-1")
 	f.server.handleEntityFields(f.host, proto.Message{
 		Type: proto.TypeEntityFields,
@@ -255,7 +265,15 @@ func TestVehicleClassIsImmutableAndMaxPowerPersists(t *testing.T) {
 	})
 	assertSessionMessage(t, f.host, "")
 	f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{"vehicle:truck-1"}})
+	f.server.handleSimRelease(f.host, proto.Message{
+		Type: proto.TypeSimRelease,
+		Args: []string{"vehicle:truck-1"},
+	})
+	drainSessionMessages(f.host)
+	drainSessionMessages(f.member)
 
+	acquireSimulationKind(
+		t, f, f.member, "truck-member", "vehicle:truck-1", "exclusive")
 	f.acquireLease(t, f.member, "truck-2", "vehicle:truck-1")
 	f.server.handleEntityFields(f.member, proto.Message{
 		Type: proto.TypeEntityFields,
@@ -331,8 +349,14 @@ func TestAttachedSeaTruckModulesCannotPublishIndependentPose(t *testing.T) {
 		Args: []string{"vehicle:A"},
 	})
 
-	acquireSimulationKind(
-		t, f, f.host, "module-driver", "vehicle:B", "exclusive")
+	f.server.handleSimAcquire(f.host, proto.Message{
+		Type: proto.TypeSimAcquire,
+		Args: []string{
+			"module-driver", "vehicle:B", "exclusive", "12000",
+		},
+	})
+	assertSessionMessage(t, f.host,
+		"SIM_DENIED module-driver vehicle:B invalid_request")
 	f.acquireLease(t, f.host, "module-pose", "vehicle:B")
 	f.server.handleEntityFields(f.host, proto.Message{
 		Type: proto.TypeEntityFields,
@@ -344,7 +368,7 @@ func TestAttachedSeaTruckModulesCannotPublishIndependentPose(t *testing.T) {
 		},
 	})
 	assertSessionMessage(t, f.host,
-		"WORLD_ERROR entity state_write_failed")
+		"WORLD_ERROR entity simulation_not_owned")
 }
 
 func TestDockedVehicleCannotPersistFreePose(t *testing.T) {
@@ -413,8 +437,7 @@ func TestLegacyVehiclePosesAreDroppedOnLoad(t *testing.T) {
 	}
 	sanitizeLoadedVehicleEntities(state)
 	for _, uid := range []string{"A", "B", "exo"} {
-		fields := state.durableEntities[
-			durableEntityKey("vehicle", uid)].Fields
+		fields := state.durableEntities[durableEntityKey("vehicle", uid)].Fields
 		if hasVehiclePose(fields) {
 			t.Fatalf("legacy vehicle %s kept untrusted pose: %#v", uid, fields)
 		}
@@ -442,6 +465,7 @@ func TestBaseModuleBooleanStatePersists(t *testing.T) {
 func TestDurableBaselineNeverOverwritesAuthorityOrResurrectsTombstone(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)
+	acquireSimulation(t, f, f.host, "fish-2-sim", "creature:fish-2")
 	f.acquireLease(t, f.host, "creature-dead", "creature:fish-2")
 	f.server.handleEntityFields(f.host, proto.Message{
 		Args: []string{"creature", "fish-2", "health", "0", "dead", "1"},
@@ -482,6 +506,19 @@ func TestDurableBaselineNeverOverwritesAuthorityOrResurrectsTombstone(t *testing
 	if item.Present {
 		t.Fatalf("baseline resurrected tombstone: %#v", item)
 	}
+}
+
+func TestDurableBaselineRequiresWorldCoordinator(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	payload := "1\nfire\tfire-guest\thealth\t0.9\tactive\t1\n"
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
+	f.server.handleEntityBaseline(f.member, proto.Message{
+		Args: []string{encoded},
+	})
+	assertSessionMessage(t, f.member,
+		"WORLD_ERROR entity not_coordinator")
 }
 
 func TestDurableVolatileFieldsCoalesceButFlushOnClose(t *testing.T) {

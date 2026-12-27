@@ -677,6 +677,21 @@ func vehicleAttachedToMainCab(
 	return attachedMainCabModules(state, nil)[uid]
 }
 
+func (p *worldPersistence) isAttachedSeaTruckModule(
+	worldID, uid string,
+) bool {
+	if p == nil || worldID == "" || uid == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return false
+	}
+	return vehicleAttachedToMainCab(state, uid)
+}
+
 func sanitizeLoadedVehicleEntities(state *persistentWorldState) {
 	attached := attachedMainCabModules(state, nil)
 	for key, entity := range state.durableEntities {
@@ -779,8 +794,12 @@ func requiresSimulationAuthority(kind string, fields map[string]string) bool {
 	keys := []string{"x", "y", "z", "qx", "qy", "qz", "qw", "vx", "vy", "vz"}
 	if kind == "creature" {
 		keys = append(keys,
+			"health", "dead",
 			"target_kind", "target_uid", "target_locked", "aggression",
 			"action", "home_x", "home_y", "home_z")
+	}
+	if kind == "vehicle" {
+		keys = append(keys, "health", "power", "pose_rev")
 	}
 	for _, key := range keys {
 		if _, ok := fields[key]; ok {
@@ -821,6 +840,14 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 	if len(msg.Args) != 1 {
 		return
 	}
+	if c.Room == nil {
+		s.worldError(c, "entity", "not_in_session")
+		return
+	}
+	if !c.Room.IsHost(c.PlayerID) {
+		s.worldError(c, "entity", "not_coordinator")
+		return
+	}
 	actor, denyCode := s.sessionActor(c)
 	if denyCode != "" {
 		s.worldError(c, "entity", denyCode)
@@ -838,6 +865,7 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 		return
 	}
 	samples := make([]persistedDurableEntity, 0, len(lines)-1)
+	seenEntities := make(map[string]bool, len(lines)-1)
 	for _, line := range lines[1:] {
 		if line == "" {
 			continue
@@ -848,6 +876,12 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 			s.worldError(c, "entity", "invalid_entity_baseline")
 			return
 		}
+		entityKey := parts[0] + ":" + parts[1]
+		if seenEntities[entityKey] {
+			s.worldError(c, "entity", "invalid_entity_baseline")
+			return
+		}
+		seenEntities[entityKey] = true
 		fields := make(map[string]string, (len(parts)-2)/2)
 		for index := 2; index+1 < len(parts); index += 2 {
 			field, value := parts[index], parts[index+1]

@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
@@ -71,6 +72,46 @@ func TestVehicleSimulationRequiresExclusiveDriverClaim(t *testing.T) {
 	acquireSimulationKind(
 		t, f, f.member, "driver-member", "vehicle:truck-1", "exclusive")
 	assertSessionMessage(t, f.host, "")
+}
+
+func TestPersistentLegacyVehicleMotionLanesRequireExactDriverOwner(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+
+	ent := proto.Message{
+		Type: proto.TypeEnt,
+		Args: []string{
+			"truck-1", "1", "2", "3", "0", "0", "0", "1", "1",
+		},
+	}
+	health := proto.Message{
+		Type: proto.TypeVehHealth,
+		Args: []string{"truck-1", "0.8", "0.7"},
+	}
+	f.server.handleEnt(f.member, ent, 0)
+	f.server.handleVehHealth(f.member, health)
+	select {
+	case raw := <-f.host.Send:
+		t.Fatalf("observer published persistent vehicle motion: %s", raw)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	acquireSimulationKind(
+		t, f, f.host, "driver", "vehicle:truck-1", "exclusive")
+	assertSessionMessage(t, f.member, "")
+	f.server.handleEnt(f.host, ent, 0)
+	if received := assertSessionMessage(t, f.member, ""); received.Type != proto.TypeEnt ||
+		received.Arg(0) != "1" || received.Arg(1) != "truck-1" {
+		t.Fatalf("authorized ENT broadcast = %#v", received)
+	}
+	f.server.handleVehHealth(f.host, health)
+	if received := assertSessionMessage(t, f.member, ""); received.Type != proto.TypeVehHealth ||
+		received.Arg(0) != "1" || received.Arg(1) != "truck-1" {
+		t.Fatalf("authorized VEHH broadcast = %#v", received)
+	}
 }
 
 func TestSimulationOwnershipAuthorizesOnlyCurrentOwner(t *testing.T) {

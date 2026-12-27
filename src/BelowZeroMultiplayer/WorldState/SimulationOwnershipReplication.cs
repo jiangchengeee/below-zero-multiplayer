@@ -167,6 +167,21 @@ namespace BelowZeroMultiplayer.WorldState
                 || !IsOwnerActive(entity, owner) || owner.PlayerId == 0;
         }
 
+        public bool CanPublishVehicleEntity(string uid)
+        {
+            if (string.IsNullOrEmpty(uid)) return false;
+            if (!_plugin.IsPersistentWorldSession) return true;
+            if (!_plugin.IsWorldRestoreReady) return false;
+            string entity = "vehicle:" + uid;
+            Owner owner;
+            return _owners.TryGetValue(entity, out owner)
+                && owner != null
+                && owner.PlayerId == _plugin.NetworkPlayerId
+                && string.Equals(owner.Kind, "exclusive",
+                    StringComparison.Ordinal)
+                && IsOwnerActive(entity, owner);
+        }
+
         public bool HandleNetworkMessage(NetMessage msg)
         {
             if (msg.Type == Granted) return OnGranted(msg);

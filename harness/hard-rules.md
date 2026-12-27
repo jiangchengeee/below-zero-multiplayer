@@ -4,7 +4,7 @@
 
 1. **持久 World 进入顺序固定**：base → materialized Delta → `INWORLD`。恢复完成前不能发布全量 baseline，否则旧存档会覆盖服务器权威。
 2. **游戏初始化优先**：状态门控不能在 `restore`、`WorldOpen` 或 `WaitScreen` 期间停掉原版初始化；机器与 AI 行为权限只在客户端真正进入 gameplay 后生效。
-3. **先落盘再宣布成功**：校验 lease → journal/fsync → 更新 materialized 状态 → 广播/确认。checkpoint 失败不撤销已经 fsync 的 mutation。
+3. **先落盘再宣布成功**：校验 lease/现行权限 → journal/fsync → 更新 materialized 状态 → 广播/确认。容器与电池快照必须整套落盘成功后才能发送分块、END 和暂存增量；失败不得假装成功。
 4. **关闭顺序固定**：停止新写入 → flush/checkpoint → 更新 manifest → 清理权限 → 通知关闭。`SIGTERM` 必须走同一优雅停机。
 
 ## 权限与冲突
@@ -34,3 +34,5 @@
 21. **目录 fsync 必须区分平台**：Windows 对目录句柄调用 `Sync()` 返回 `Access is denied`，checkpoint/协调者交接不能因此失败。文件必须先 flush/close 再做原子重命名；仅在 Windows 跳过不可用的目录 fsync，macOS/Linux 保留原语义，并必须用真实 Windows 进程复测备份恢复。
 22. **Windows 真实 Unity 必须在交互式桌面运行**。云助手后台会话不能拉起用户桌面 Unity；Steam 自定义参数确认和重启会产生 PID 空档，测试器要跟踪替代 PID 并给短暂消失留宽限，不能把测试器自己杀进程误报为游戏崩溃。
 23. **载具驾驶权必须在原版入口前取得，不能按“已加载”自动授予**。海蛟号方向盘、海虾号和雪狐号先申请独占权，服务器批准后才执行原版进入动作；拒绝时不得短暂进入再回滚。锁不随后台暂停过期，退出/断线才释放。海蛟号只有主舱持有驾驶锁，模块不得各拿一把；主舱与拓扑是位置权威，连接模块和停靠载具不得独立持久化自由位姿。
+24. **所有镜像通道服从同一权威**：持久 World 的 `ENT`/`VEHH` 只能由当前车辆 owner 发布，不能绕过 durable entity 门禁。无 owner 时协调者也不能兜底写 AI/机器字段；durable baseline 只能由当前协调者提交。同一身份的旧连接不得用较低 playerID 重新申请模拟权或租约。
+25. **共享物品 UID 只能有一个物理位置**。电池从容器进入 EnergyMixin、换槽或由快照恢复时，服务端必须在同一个事务里清理旧的容器/能源槽 owner；容器快照、电池快照和 live mutation 都不能制造双份电池。

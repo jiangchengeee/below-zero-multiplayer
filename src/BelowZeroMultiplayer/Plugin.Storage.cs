@@ -919,6 +919,36 @@ namespace BelowZeroMultiplayer
                 && _localDrivingVehicleUids.Contains(uid);
         }
 
+        internal bool CanPublishAutonomousEnergyCharge(EnergyMixin mixin)
+        {
+            if (mixin == null) return false;
+            if (!IsPersistentWorldSession) return true;
+            SeaTruckSegment segment =
+                mixin.GetComponentInParent<SeaTruckSegment>();
+            if (segment != null)
+            {
+                SeaTruckSegment[] group = CollectSeatruckGroup(segment);
+                for (int i = 0; i < group.Length; i++)
+                {
+                    if (group[i] == null || !group[i].isMainCab) continue;
+                    return _simulationOwnership.CanPublishVehicleEntity(
+                        UidOf(group[i].transform));
+                }
+                return false;
+            }
+            Exosuit exosuit = mixin.GetComponentInParent<Exosuit>();
+            if (exosuit != null)
+                return _simulationOwnership.CanPublishVehicleEntity(
+                    UidOf(exosuit.transform));
+            Hoverbike hoverbike = mixin.GetComponentInParent<Hoverbike>();
+            if (hoverbike != null)
+                return _simulationOwnership.CanPublishVehicleEntity(
+                    UidOf(hoverbike.transform));
+            // Static base consumers/producers advance their shared battery
+            // charge on one coordinator, not once per observer.
+            return IsWorldCoordinator;
+        }
+
 #if BZM_E2E
         internal int VehicleEntryDenialCountForTest
         {

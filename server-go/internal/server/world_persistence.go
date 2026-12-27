@@ -444,12 +444,12 @@ func (p *worldPersistence) completeContainerSnapshot(
 		return nil
 	}
 	assembly := state.containerSyncs[generation]
-	delete(state.containerSyncs, generation)
-	var firstErr error
 	if assembly != nil {
-		firstErr = p.applySnapshotLocked(
+		if err := p.applySnapshotLocked(
 			worldID, state, actor, senderPlayerID, generation, assembly,
-		)
+		); err != nil {
+			return err
+		}
 	}
 	for _, mutation := range buffered {
 		if mutation.Client == nil {
@@ -462,13 +462,12 @@ func (p *worldPersistence) completeContainerSnapshot(
 		if err := p.applyContainerMutationLocked(
 			worldID, state, actorID, mutation.Client.PlayerID, mutation.Msg, false,
 		); err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
 			log.Printf("[世界] 暂存容器增量写入失败 %s: %v", worldID, err)
+			return err
 		}
 	}
-	return firstErr
+	delete(state.containerSyncs, generation)
+	return nil
 }
 
 func (p *worldPersistence) discardContainerSnapshot(worldID, generation string) {
@@ -549,7 +548,12 @@ func (p *worldPersistence) authorizeContainerMutationLocked(
 	if p.leases == nil {
 		return nil
 	}
+	ordered := make([]string, 0, len(leaseTargets))
 	for entity := range leaseTargets {
+		ordered = append(ordered, entity)
+	}
+	sort.Strings(ordered)
+	for _, entity := range ordered {
 		if err := p.leases.Authorize(
 			scopedLeaseEntity(worldID, entity), actor, playerID,
 		); err != nil {
@@ -565,14 +569,22 @@ func (p *worldPersistence) applySnapshotLocked(
 ) error {
 	changes := make([]worlddelta.Change, 0, len(assembly.Containers))
 	next := make(map[string]map[string]persistedContainerItem, len(assembly.Containers))
+	seenItems := make(map[string]string)
 	for uid, chunks := range assembly.Containers {
 		if len(chunks.Parts) != chunks.Count {
-			log.Printf("[世界] 容器快照不完整 uid=%s %d/%d", uid, len(chunks.Parts), chunks.Count)
-			continue
+			return fmt.Errorf(
+				"container snapshot is incomplete uid=%s %d/%d",
+				uid, len(chunks.Parts), chunks.Count)
 		}
 		items := make(map[string]persistedContainerItem)
 		for index := 0; index < chunks.Count; index++ {
 			for _, item := range chunks.Parts[index] {
+				if previous, duplicate := seenItems[item.ItemUID]; duplicate && previous != uid {
+					return fmt.Errorf(
+						"item %s appears in containers %s and %s",
+						item.ItemUID, previous, uid)
+				}
+				seenItems[item.ItemUID] = uid
 				items[item.ItemUID] = item
 			}
 		}
@@ -586,6 +598,24 @@ func (p *worldPersistence) applySnapshotLocked(
 		}
 		changes = append(changes, containerChange(uid, items, cell, known))
 		next[uid] = items
+	}
+	clearedEnergy := make(map[string]persistedEnergySlot)
+	for key, slot := range state.energy {
+		if !slot.Exists {
+			continue
+		}
+		if containerUID, claimed := seenItems[slot.BatteryUID]; claimed && containerUID != "" {
+			clearedEnergy[key] = persistedEnergySlot{
+				OwnerUID: slot.OwnerUID,
+				Index:    slot.Index,
+			}
+		}
+	}
+	for key, slot := range clearedEnergy {
+		payload, _ := json.Marshal(slot)
+		changes = append(changes, worlddelta.Change{
+			Entity: energyEntity(key), Kind: "energy.slot", Payload: payload,
+		})
 	}
 	if len(changes) == 0 {
 		return nil
@@ -603,8 +633,13 @@ func (p *worldPersistence) applySnapshotLocked(
 		}
 		state.nextMutation++
 		for _, change := range changes[start:end] {
-			uid := strings.TrimPrefix(change.Entity, "container:")
-			state.containers[uid] = next[uid]
+			if strings.HasPrefix(change.Entity, "container:") {
+				uid := strings.TrimPrefix(change.Entity, "container:")
+				state.containers[uid] = next[uid]
+			} else if strings.HasPrefix(change.Entity, "energy:") {
+				key := strings.TrimPrefix(change.Entity, "energy:")
+				state.energy[key] = clearedEnergy[key]
+			}
 		}
 		if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {
 			return err
@@ -631,6 +666,7 @@ func (p *worldPersistence) applyContainerMutationLocked(
 	}
 	next := cloneContainers(state.containers)
 	affected := make(map[string]bool)
+	clearedEnergy := make(map[string]persistedEnergySlot)
 	removeEverywhere := func(item string) {
 		for uid, items := range next {
 			if _, exists := items[item]; exists {
@@ -657,6 +693,17 @@ func (p *worldPersistence) applyContainerMutationLocked(
 			ItemUID: itemUID, TechType: techType, Slot: slot,
 		}
 		affected[containerUID] = true
+		// A physical battery can exist in exactly one container/energy slot.
+		// Clear any stale energy owner in the same durable transaction as the
+		// container placement.
+		for key, energySlot := range state.energy {
+			if energySlot.Exists && energySlot.BatteryUID == itemUID {
+				clearedEnergy[key] = persistedEnergySlot{
+					OwnerUID: energySlot.OwnerUID,
+					Index:    energySlot.Index,
+				}
+			}
+		}
 	case proto.TypeContTake, proto.TypeContUnequip:
 		if items := next[containerUID]; items != nil {
 			delete(items, itemUID)
@@ -668,7 +715,8 @@ func (p *worldPersistence) applyContainerMutationLocked(
 	if len(affected) == 0 {
 		return nil
 	}
-	changes := make([]worlddelta.Change, 0, len(affected))
+	changes := make([]worlddelta.Change, 0,
+		len(affected)+len(clearedEnergy))
 	for uid := range affected {
 		cell, known := state.containerCells[uid]
 		if !known {
@@ -680,6 +728,12 @@ func (p *worldPersistence) applyContainerMutationLocked(
 		}
 		changes = append(changes, containerChange(uid, next[uid], cell, known))
 	}
+	for key, energySlot := range clearedEnergy {
+		payload, _ := json.Marshal(energySlot)
+		changes = append(changes, worlddelta.Change{
+			Entity: energyEntity(key), Kind: "energy.slot", Payload: payload,
+		})
+	}
 	result, err := state.store.Apply(
 		state.nextActionID("container"), actor, state.epoch, changes,
 	)
@@ -688,6 +742,9 @@ func (p *worldPersistence) applyContainerMutationLocked(
 	}
 	state.nextMutation++
 	state.containers = next
+	for key, energySlot := range clearedEnergy {
+		state.energy[key] = energySlot
+	}
 	return p.recordMutationLocked(worldID, state, result.Revision)
 }
 

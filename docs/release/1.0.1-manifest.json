@@ -1,29 +1,29 @@
 {
   "schema_version": 1,
   "release": "1.0.1",
-  "protocol_version": 2,
+  "protocol_version": 3,
   "license": "GPL-3.0-only",
-  "generated_at": "2026-12-27T05:41:11+00:00",
+  "generated_at": "2026-12-27T06:07:58+00:00",
   "artifacts": {
     "client_plugin": {
       "file": "BelowZeroMultiplayer.dll",
-      "bytes": 568320,
-      "sha256": "801fcb08d36fa5c3bf2d184ad9b8ec8658d24e23fe99e8829f5b4cbeb1801946"
+      "bytes": 570880,
+      "sha256": "f916fab084b5cacf1ed77bd1c9871adceb32b6c692b48ce34bd1322081553fb0"
     },
     "server_macos_amd64": {
       "file": "bzm-server-darwin-amd64",
-      "bytes": 7127072,
-      "sha256": "624ccebb493d50e4f2f3fb549b7eed89016e06d60bb0f605c3412ef0d4017a6a"
+      "bytes": 7164032,
+      "sha256": "96186ccbefe4c3b6e9e3622ca51602c1838bd8c8299e2116784f8639cc0315f2"
     },
     "server_linux_amd64": {
       "file": "bzm-server-linux-amd64",
-      "bytes": 7069856,
-      "sha256": "1bdb261aa65db757e6c6a890168e9eb89a879a18a598171002c51156528b784b"
+      "bytes": 7110816,
+      "sha256": "dd1880db7b5627962538b2757089f63f9fdd5ed99f3c14c43848459d8d7289a9"
     },
     "server_windows_amd64": {
       "file": "bzm-server-windows-amd64.exe",
-      "bytes": 7244288,
-      "sha256": "e69a48589ecc86b92bb39e2fa3bf380f4c5ffb09de64b5d5a9aaad87349849e0"
+      "bytes": 7284224,
+      "sha256": "62ba1a53002cdd8c9cc369fab00ffa62f43c0db2bb63385746cafeedb97c87c6"
     }
   },
   "distribution_files": {
@@ -36,8 +36,8 @@
       "sha256": "40a57e1b6e1a66df598ba5bf0f06ac988ffb76d4725a8eb428a394b4fe00747f"
     },
     "README.md": {
-      "bytes": 4778,
-      "sha256": "5604799786510415332d84013c9bb055e47bb0bd7ef8d67ea2e3a522684cb665"
+      "bytes": 4813,
+      "sha256": "5bc26cb69aa68a74f10865471ab260a69bc6309f0a7879ca59adbba011b08676"
     },
     "deploy/systemd/bzm-server.service": {
       "bytes": 314,
@@ -48,8 +48,8 @@
       "sha256": "31fa9b21884d0eeb2fe07358b710e818d5605e7691dc6526a1e89e4ee983dc6d"
     },
     "docs/1.0兼容矩阵.md": {
-      "bytes": 3578,
-      "sha256": "84e0496e9175b8e68378dd81e1a63948f06bca8dd053fa701587433938a8f30d"
+      "bytes": 3575,
+      "sha256": "e731da2d122bda7a3f500218f39924989b1ef5e92adc0fc14c08cf6135f985d5"
     },
     "docs/1.0.0-release-notes.md": {
       "bytes": 3297,
@@ -57,9 +57,9 @@
     }
   },
   "source_tree": {
-    "digest_sha256": "0c9ae24851b02195fd172795e509bb33fd4d761d76514035ae3d5b6ad6724d9b",
-    "file_count": 338,
-    "uncompressed_bytes": 15164022,
+    "digest_sha256": "3f95ede890cbe4361ff8b04815190fe84b4553fb460ae708d5d2b05a95c92350",
+    "file_count": 342,
+    "uncompressed_bytes": 15237967,
     "excluded": [
       "build caches and binaries",
       "outputs/",

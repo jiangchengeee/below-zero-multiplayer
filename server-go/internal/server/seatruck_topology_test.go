@@ -73,6 +73,10 @@ func TestSeaTruckTopologyRequiresLeaseMergesAndPersists(t *testing.T) {
 		state.Nodes["A"].Group != "main:A" || state.Nodes["B"].Group != "mod:B" {
 		t.Fatalf("split topology = %#v", state)
 	}
+	// Once split into its own module group, the detached segment can own its
+	// own driver authority without becoming a second owner of the main cab.
+	acquireSimulationKind(
+		t, f, f.host, "detached-module-driver", "vehicle:B", "exclusive")
 
 	bad := base64.RawURLEncoding.EncodeToString([]byte(
 		"2\nS\tA\tmain\t-\tB\tmain:A\nS\tB\tstorage\t-\t-\tmain:A\n"))

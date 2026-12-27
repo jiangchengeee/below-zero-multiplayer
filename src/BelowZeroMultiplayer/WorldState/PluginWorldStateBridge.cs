@@ -59,6 +59,49 @@ namespace BelowZeroMultiplayer.WorldState
         }
     }
 
+    /// <summary>
+    /// Battery slot Set/Clear is a shared-resource mutation. Structural
+    /// changes and repeated charge updates are serialized under the owning
+    /// EnergyMixin's World lease; snapshot control remains unleased because
+    /// only the current coordinator may publish it.
+    /// </summary>
+    internal sealed class LeasedEnergyMessageSink : IWorldMessageSink
+    {
+        private readonly Plugin _plugin;
+        private readonly WorldLeaseReplication _leases;
+        private readonly Action<string, string[]> _beforeSend;
+
+        public LeasedEnergyMessageSink(
+            Plugin plugin, WorldLeaseReplication leases,
+            Action<string, string[]> beforeSend = null)
+        {
+            _plugin = plugin;
+            _leases = leases;
+            _beforeSend = beforeSend;
+        }
+
+        public void SendReliable(string type, params string[] args)
+        {
+            bool mutation = (type == "ENERGY_SET" || type == "ENERGY_CLEAR")
+                && args != null && args.Length > 0
+                && !string.IsNullOrEmpty(args[0]);
+            if (!_plugin.IsPersistentWorldSession || !mutation)
+            {
+                if (_beforeSend != null) _beforeSend(type, args);
+                _plugin.SendWorldState(type, args);
+                return;
+            }
+
+            string entity = "energy:" + args[0];
+            _leases.QueueMutation(entity, delegate(Action release)
+            {
+                if (_beforeSend != null) _beforeSend(type, args);
+                _plugin.SendWorldState(type, args);
+                release();
+            });
+        }
+    }
+
     /// <summary>Per-domain log; E2E builds additionally write isolated files.</summary>
     internal sealed class PluginWorldSyncLog : ISyncLog
     {

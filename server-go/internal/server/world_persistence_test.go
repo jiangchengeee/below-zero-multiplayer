@@ -37,8 +37,9 @@ func TestWorldPersistenceRestoresRuntimeAndContainersAfterRestart(t *testing.T) 
 		Type: proto.TypeContSync,
 		Args: []string{"source", "session-gen", "0", "1", "item-a", "42", ""},
 	})
-	assertSessionMessage(t, f.host, `CONT_SYNC 1 source session-gen 0 1 item-a 42 `)
-	assertSessionMessage(t, f.member, `CONT_SYNC 1 source session-gen 0 1 item-a 42 `)
+	if len(f.host.Send) != 0 || len(f.member.Send) != 0 {
+		t.Fatal("container snapshot chunk was exposed before durable END")
+	}
 
 	// A guest mutation arrives during the snapshot barrier. It must be
 	// journaled after the snapshot, never before it.
@@ -49,14 +50,19 @@ func TestWorldPersistenceRestoresRuntimeAndContainersAfterRestart(t *testing.T) 
 		Args: []string{"item-a", "destination", "42"},
 	})
 	f.server.handleContSyncEnd(f.host, proto.Message{Args: []string{"session-gen"}})
+	assertSessionMessage(t, f.host, `CONT_SYNC 1 source session-gen 0 1 item-a 42 `)
 	assertSessionMessage(t, f.host, "CONT_SYNC_END 1 session-gen")
 	assertSessionMessage(t, f.host, `CONT_MOVE 2 item-a destination 42`)
+	drainSessionMessages(f.member)
 
 	f.server.handleEnergySyncBegin(f.host, proto.Message{Args: []string{"energy-gen"}})
+	assertSessionMessage(t, f.host, "ENERGY_SYNC_BEGIN 1 energy-gen")
+	assertSessionMessage(t, f.member, "ENERGY_SYNC_BEGIN 1 energy-gen")
 	f.server.handleEnergy(f.host, proto.Message{
 		Type: proto.TypeEnergySnapshot,
 		Args: []string{"energy-gen", "owner-1", "0", "battery-a", "42", "0.75"},
 	})
+	f.acquireLease(t, f.member, "lease-energy", "energy:owner-1")
 	f.server.handleEnergy(f.member, proto.Message{
 		Type: proto.TypeEnergySet,
 		Args: []string{"owner-1", "0", "battery-b", "43", "0.9"},

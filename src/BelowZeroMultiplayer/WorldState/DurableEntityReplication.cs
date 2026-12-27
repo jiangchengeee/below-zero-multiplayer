@@ -110,15 +110,21 @@ namespace BelowZeroMultiplayer.WorldState
                     new List<DurableEntityObservation>();
                 for (int i = 0; i < current.Count; i++)
                 {
-                    if (!CanReplicate(current[i]))
+                    DurableEntityObservation observable =
+                        AuthoritativeObservation(current[i]);
+                    if (observable == null)
                     {
                         _last.Remove(current[i].Key);
                         continue;
                     }
-                    baseline.Add(current[i]);
-                    _last[current[i].Key] = current[i].Clone();
+                    baseline.Add(observable);
+                    _last[current[i].Key] = observable.Clone();
                 }
-                SendBaseline(baseline);
+                // Entity baselines seed missing materialized fields; only the
+                // current World coordinator is authoritative for that seed.
+                // Guests still keep the same local observation table so a
+                // coordinator handoff can publish a fresh baseline.
+                if (_plugin.IsWorldCoordinator) SendBaseline(baseline);
                 _baselineSent = true;
                 ReportPresence(current);
                 return;
@@ -126,10 +132,11 @@ namespace BelowZeroMultiplayer.WorldState
 
             for (int i = 0; i < current.Count; i++)
             {
-                DurableEntityObservation observation = current[i];
-                if (!CanReplicate(observation))
+                DurableEntityObservation observation =
+                    AuthoritativeObservation(current[i]);
+                if (observation == null)
                 {
-                    _last.Remove(observation.Key);
+                    _last.Remove(current[i].Key);
                     continue;
                 }
                 DurableEntityObservation previous;
@@ -155,12 +162,87 @@ namespace BelowZeroMultiplayer.WorldState
             }
         }
 
-        private bool CanReplicate(DurableEntityObservation observation)
+        private DurableEntityObservation AuthoritativeObservation(
+            DurableEntityObservation observation)
         {
-            if (observation == null) return false;
-            if (observation.Kind != "basemachine") return true;
-            return _simulations.CanAuthor(
-                "basemachine:" + observation.Uid);
+            if (observation == null) return null;
+            bool owns = _simulations.CanAuthor(
+                observation.Kind + ":" + observation.Uid);
+            if (observation.Kind == "basemachine" && !owns) return null;
+            if (owns || (observation.Kind != "creature"
+                    && observation.Kind != "vehicle"))
+                return observation;
+
+            DurableEntityObservation filtered = observation.Clone();
+            List<string> remove = null;
+            foreach (KeyValuePair<string, string> pair in filtered.Fields)
+            {
+                if (!RequiresSimulationAuthority(
+                        observation.Kind, pair.Key)) continue;
+                if (remove == null) remove = new List<string>();
+                remove.Add(pair.Key);
+            }
+            if (remove != null)
+                for (int i = 0; i < remove.Count; i++)
+                    filtered.Fields.Remove(remove[i]);
+            return filtered;
+        }
+
+        private static bool RequiresSimulationAuthority(
+            string kind, string field)
+        {
+            if (kind == "basemachine")
+                return !string.Equals(field, "kind",
+                    StringComparison.Ordinal);
+            if (kind == "creature")
+            {
+                switch (field)
+                {
+                    case "health":
+                    case "dead":
+                    case "x":
+                    case "y":
+                    case "z":
+                    case "qx":
+                    case "qy":
+                    case "qz":
+                    case "qw":
+                    case "vx":
+                    case "vy":
+                    case "vz":
+                    case "target_kind":
+                    case "target_uid":
+                    case "target_locked":
+                    case "aggression":
+                    case "action":
+                    case "home_x":
+                    case "home_y":
+                    case "home_z":
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+            if (kind == "vehicle")
+            {
+                switch (field)
+                {
+                    case "health":
+                    case "power":
+                    case "pose_rev":
+                    case "x":
+                    case "y":
+                    case "z":
+                    case "qx":
+                    case "qy":
+                    case "qz":
+                    case "qw":
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+            return false;
         }
 
         public bool HandleNetworkMessage(NetMessage msg)

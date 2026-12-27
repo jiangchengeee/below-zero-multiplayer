@@ -216,7 +216,7 @@ def main() -> int:
     manifest = {
         "schema_version": 1,
         "release": VERSION,
-        "protocol_version": 2,
+        "protocol_version": 3,
         "license": "GPL-3.0-only",
         "generated_at": dt.datetime.now(
             dt.timezone.utc).replace(microsecond=0).isoformat(),

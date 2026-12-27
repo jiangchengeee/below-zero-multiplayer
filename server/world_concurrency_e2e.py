@@ -62,21 +62,16 @@ def seed_containers(host: WorldClient, count: int) -> None:
             "CONT_SYNC", source, generation, 0, 1,
             f"item-{index}", 42 + index, "",
         )
-        host.wait_for(
-            {"CONT_SYNC", "WORLD_ERROR"},
-            predicate=lambda message, source=source: message[0] == "WORLD_ERROR"
-            or message[2] == source,
-        )
         host.send(
             "CONT_SYNC", destination, generation, 0, 1,
             f"filler-{index}", 50 + index, "",
         )
-        host.wait_for(
-            {"CONT_SYNC", "WORLD_ERROR"},
-            predicate=lambda message, destination=destination:
-            message[0] == "WORLD_ERROR" or message[2] == destination,
-        )
     host.send("CONT_SYNC_END", generation)
+    host.wait_for(
+        {"CONT_SYNC_END", "WORLD_ERROR"},
+        predicate=lambda message: message[0] == "WORLD_ERROR"
+        or message[2] == generation,
+    )
 
 
 def acquire_one(client: WorldClient, entity: str, barrier: threading.Barrier) -> list[str]:

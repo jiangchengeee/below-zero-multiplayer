@@ -41,17 +41,19 @@ type Lease struct {
 }
 
 type Registry struct {
-	mu     sync.Mutex
-	now    func() time.Time
-	leases map[string]Lease
-	epochs map[string]uint64
+	mu       sync.Mutex
+	now      func() time.Time
+	leases   map[string]Lease
+	epochs   map[string]uint64
+	highSeen map[string]map[string]int
 }
 
 func New() *Registry {
 	return &Registry{
-		now:    time.Now,
-		leases: make(map[string]Lease),
-		epochs: make(map[string]uint64),
+		now:      time.Now,
+		leases:   make(map[string]Lease),
+		epochs:   make(map[string]uint64),
+		highSeen: make(map[string]map[string]int),
 	}
 }
 
@@ -64,6 +66,9 @@ func (r *Registry) Acquire(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if playerID < r.highSeenLocked(entity, holder) {
+		return Lease{}, ErrNoOwner
+	}
 	now := r.now()
 	current, exists := r.leases[entity]
 	if exists && !leaseActive(current, now) {
@@ -82,6 +87,7 @@ func (r *Registry) Acquire(
 		Kind: kind, Epoch: epoch, ExpiresAt: now.Add(ttl),
 	}
 	r.leases[entity] = lease
+	r.rememberPlayerLocked(entity, holder, playerID)
 	return lease, nil
 }
 
@@ -97,6 +103,9 @@ func (r *Registry) AcquireExclusive(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if playerID < r.highSeenLocked(entity, holder) {
+		return Lease{}, ErrNoOwner
+	}
 	now := r.now()
 	current, exists := r.leases[entity]
 	if exists && !leaseActive(current, now) {
@@ -108,6 +117,7 @@ func (r *Registry) AcquireExclusive(
 		Kind: Exclusive, Epoch: epoch, ExpiresAt: now.Add(ttl),
 	}
 	r.leases[entity] = lease
+	r.rememberPlayerLocked(entity, holder, playerID)
 	return lease, nil
 }
 
@@ -122,6 +132,9 @@ func (r *Registry) AcquireSticky(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if playerID < r.highSeenLocked(entity, holder) {
+		return Lease{}, ErrNoOwner
+	}
 	now := r.now()
 	current, exists := r.leases[entity]
 	if exists && !leaseActive(current, now) {
@@ -137,6 +150,7 @@ func (r *Registry) AcquireSticky(
 		Kind: Exclusive, Epoch: epoch, Sticky: true,
 	}
 	r.leases[entity] = lease
+	r.rememberPlayerLocked(entity, holder, playerID)
 	return lease, nil
 }
 
@@ -250,6 +264,16 @@ func (r *Registry) ReleaseScope(prefix string) int {
 			removed++
 		}
 	}
+	for entity := range r.highSeen {
+		if stringsHasPrefix(entity, prefix) {
+			delete(r.highSeen, entity)
+		}
+	}
+	for entity := range r.epochs {
+		if stringsHasPrefix(entity, prefix) {
+			delete(r.epochs, entity)
+		}
+	}
 	return removed
 }
 
@@ -259,7 +283,7 @@ func (r *Registry) Prune() int {
 	removed := 0
 	now := r.now()
 	for entity, lease := range r.leases {
-		if !lease.ExpiresAt.After(now) {
+		if !leaseActive(lease, now) {
 			delete(r.leases, entity)
 			removed++
 		}
@@ -294,6 +318,21 @@ func leaseActive(lease Lease, now time.Time) bool {
 func (r *Registry) nextEpochLocked(entity string) uint64 {
 	r.epochs[entity]++
 	return r.epochs[entity]
+}
+
+func (r *Registry) highSeenLocked(entity, holder string) int {
+	return r.highSeen[entity][holder]
+}
+
+func (r *Registry) rememberPlayerLocked(entity, holder string, playerID int) {
+	seen := r.highSeen[entity]
+	if seen == nil {
+		seen = make(map[string]int)
+		r.highSeen[entity] = seen
+	}
+	if playerID > seen[holder] {
+		seen[holder] = playerID
+	}
 }
 
 // Kept local to avoid bringing strings into the dependency surface of the

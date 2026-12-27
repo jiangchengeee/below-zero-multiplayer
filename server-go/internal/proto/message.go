@@ -18,7 +18,7 @@ const (
 	// ProtocolVersion is bumped whenever a client/server wire contract changes
 	// incompatibly. Version 1.0 requires an exact match before a playerId is
 	// assigned or any room/world state can be read.
-	ProtocolVersion = 2
+	ProtocolVersion = 3
 
 	// 连接与身份
 	TypeHello            = "HELLO"             // C→S: HELLO <名字> [持久 identity] <protocolVersion>
@@ -34,7 +34,7 @@ const (
 	TypeEntityLoaded   = "ENTITY_LOADED"   // C→S: <container|energy|base|ghost> <uid>...（该玩家当前激活的完整集合）
 	TypeEntityFields   = "ENTITY_FIELDS"   // C→S: <kind> <uid> <field> <value>...；S→C 在前面加 playerId
 	TypeEntityRemove   = "ENTITY_REMOVE"   // C→S: <kind> <uid>；S→C 在前面加 playerId
-	TypeEntityBaseline = "ENTITY_BASELINE" // C→S: <base64 lines>；只补 server 缺失字段，绝不覆盖已有权威值
+	TypeEntityBaseline = "ENTITY_BASELINE" // C→S: <base64 lines>；仅协调者提交，只补 server 缺失字段，绝不覆盖已有权威值
 	TypePlayerState    = "PLAYER_STATE"    // C→S: <base64 personal inventory/equipment/vitals>
 
 	// 动画参数（动作同步）
@@ -68,13 +68,13 @@ const (
 	// 一个块最多 8 件物品；空容器也有一个不含物品的块。
 	TypeContSync      = "CONT_SYNC"
 	TypeContSyncBegin = "CONT_SYNC_BEGIN" // 仅房主：<generation>；服务器开始暂存容器增量
-	TypeContSyncEnd   = "CONT_SYNC_END"   // 仅房主：<generation>；服务器先广播它，再放行暂存增量
+	TypeContSyncEnd   = "CONT_SYNC_END"   // 仅房主：<generation>；服务器落盘后广播分块、END 与暂存增量
 
 	// EnergyMixin 电池槽：
 	// ENERGY_SET   <ownerUid> <componentIndex> <batteryUid> <techType> <charge 0..1>
 	// ENERGY_CLEAR <ownerUid> <componentIndex>
 	// ENERGY_SNAPSHOT <generation> <ownerUid> <componentIndex> <batteryUid|""> <techType> <charge>
-	// ENERGY_SYNC_BEGIN/END 与容器快照相同，由房主发起并暂存期间的电池增量。
+	// ENERGY_SYNC_BEGIN/END 与容器快照相同，由房主发起并在落盘后公布。
 	TypeEnergySet       = "ENERGY_SET"
 	TypeEnergyClear     = "ENERGY_CLEAR"
 	TypeEnergySnapshot  = "ENERGY_SNAPSHOT"

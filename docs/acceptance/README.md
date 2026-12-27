@@ -35,7 +35,10 @@
 | 1.0.1 载具独占驾驶权、链级位置与双 Unity 回归 | [1.0.1-vehicle-authority-20261227T051500Z.json](1.0.1-vehicle-authority-20261227T051500Z.json) |
 | 1.0.1 原版驾驶入口门禁、旧 TTL 后拒绝抢座与断线清理 | [1.0.1-vehicle-entry-gate-20261227T053622Z.json](1.0.1-vehicle-entry-gate-20261227T053622Z.json) |
 | 1.0.1 乘客状态下海蛟号拆分、重拼与三端恢复 | [1.0.1-vehicle-entry-seatruck-passenger-20261227T053947Z.json](1.0.1-vehicle-entry-seatruck-passenger-20261227T053947Z.json) |
-| 1.0.1 最终生产/测试发布面审计 | [1.0-release-surface-20261227T054101Z.json](1.0-release-surface-20261227T054101Z.json) |
+| 1.0.1 服务端审计：协议 v3 普通持久世界三端恢复 | [1.0.1-server-audit-persistent-world-20261227T060349Z.json](1.0.1-server-audit-persistent-world-20261227T060349Z.json) |
+| 1.0.1 服务端审计：原版驾驶入口最终回归 | [1.0.1-server-audit-vehicle-entry-20261227T060349Z.json](1.0.1-server-audit-vehicle-entry-20261227T060349Z.json) |
+| 1.0.1 服务端审计：海蛟号乘客与拓扑最终回归 | [1.0.1-server-audit-seatruck-passenger-20261227T060349Z.json](1.0.1-server-audit-seatruck-passenger-20261227T060349Z.json) |
+| 1.0.1 服务端审计后生产/测试发布面 | [1.0-release-surface-20261227T060616Z.json](1.0-release-surface-20261227T060616Z.json) |
 | 条件验收：普通月池对接、控制室恢复与特殊容器 | [1.0-conditional-base-audit-20261226T113338Z.json](1.0-conditional-base-audit-20261226T113338Z.json)（GAM-12/13/16 全部通过） |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |
