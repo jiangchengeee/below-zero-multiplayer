@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import shutil
 import signal
 import socket
@@ -30,6 +31,7 @@ from fake_player import ProtocolConnection
 REPO = Path(__file__).resolve().parent.parent
 SERVER_DIR = REPO / "server-go"
 PROTOCOL_VERSION = 1
+IS_WINDOWS = os.name == "nt"
 
 
 class WorldClient:
@@ -320,12 +322,19 @@ def choose_port() -> int:
 
 def start_server(binary: Path, root: Path, port: int, log_path: Path) -> subprocess.Popen[bytes]:
     log_file = log_path.open("wb")
+    process_kwargs: dict[str, Any]
+    if IS_WINDOWS:
+        process_kwargs = {
+            "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP,
+        }
+    else:
+        process_kwargs = {"start_new_session": True}
     process = subprocess.Popen(
         [str(binary), "-net", "tcp", "-port", str(port), "-world-root", str(root)],
         stdin=subprocess.DEVNULL,
         stdout=log_file,
         stderr=subprocess.STDOUT,
-        start_new_session=True,
+        **process_kwargs,
     )
     process._test_log = log_file  # type: ignore[attr-defined]
     deadline = time.monotonic() + 8
@@ -342,7 +351,10 @@ def start_server(binary: Path, root: Path, port: int, log_path: Path) -> subproc
 
 def stop_server(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is None:
-        process.send_signal(signal.SIGTERM)
+        if IS_WINDOWS:
+            process.terminate()
+        else:
+            process.send_signal(signal.SIGTERM)
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -730,14 +742,26 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--binary",
+        type=Path,
+        help="直接测试预编译服务端；指定后跳过 go build",
+    )
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
     work_dir = Path(tempfile.mkdtemp(prefix="bzm-world-restart-"))
-    binary = work_dir / "bzm-server"
+    binary = (
+        args.binary.expanduser().resolve()
+        if args.binary is not None
+        else work_dir / ("bzm-server.exe" if IS_WINDOWS else "bzm-server")
+    )
     try:
-        subprocess.run(
-            ["go", "build", "-o", str(binary), "./cmd/bzm-server"],
-            cwd=SERVER_DIR, check=True)
+        if args.binary is None:
+            subprocess.run(
+                ["go", "build", "-o", str(binary), "./cmd/bzm-server"],
+                cwd=SERVER_DIR, check=True)
+        elif not binary.is_file():
+            raise FileNotFoundError(f"找不到服务端二进制：{binary}")
         result = run_scenario(binary, work_dir, choose_port())
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
