@@ -26,6 +26,7 @@ namespace BelowZeroMultiplayer.WorldState
         private bool _restoreComplete;
         private bool _pending;
         private bool _hasPendingLocal;
+        private bool _waitingForCoordinatorLogged;
         private ulong _generation;
         private float _timer;
 
@@ -78,6 +79,7 @@ namespace BelowZeroMultiplayer.WorldState
             _restoreComplete = false;
             _pending = false;
             _hasPendingLocal = false;
+            _waitingForCoordinatorLogged = false;
             _generation = 0;
             _timer = 0f;
         }
@@ -152,7 +154,26 @@ namespace BelowZeroMultiplayer.WorldState
 
             if (!_hasAuthoritative)
             {
-                ProposeLocal(local);
+                // The first topology snapshot is the durable baseline, so
+                // only the current coordinator may publish it. A follower
+                // merely downloaded the same base save and must wait for the
+                // coordinator's ENTITY_FIELDS snapshot. Letting followers
+                // propose here caused lease denial/timeout resync storms on
+                // KCP while the host was still the only topology authority.
+                if (_plugin.IsWorldCoordinator)
+                {
+                    ProposeLocal(local);
+                }
+                else
+                {
+                    if (!_waitingForCoordinatorLogged)
+                    {
+                        _waitingForCoordinatorLogged = true;
+                        Plugin.Log.LogInfo(
+                            "BZM-SEATRUCK 等待房主发布初始拓扑");
+                    }
+                    _previousLocal = new SeaTruckTopologyState();
+                }
                 return;
             }
 
@@ -246,6 +267,7 @@ namespace BelowZeroMultiplayer.WorldState
             }
             _authoritative = state;
             _hasAuthoritative = true;
+            _waitingForCoordinatorLogged = false;
             _generation = generation;
             if (originPlayerId == _plugin.NetworkPlayerId && _pending)
             {
