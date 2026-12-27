@@ -74,6 +74,125 @@ class PlatformTests(unittest.TestCase):
 
 
 class ReportComparisonTests(unittest.TestCase):
+    def seatruck_reports(self, allow_driver=False):
+        topology = (
+            "MgpTCUEJbWFpbgktCUIJbWFpbjpBClMJQglzdG9yYWdl"
+            "CUEJLQltYWluOkEK"
+        )
+
+        def make(role):
+            return {
+                "ok": True,
+                "role": role,
+                "action_result": "detach=A->B|attach=A->B"
+                if role == "guest" else "",
+                "seatruck_topology": topology,
+                "seatruck_topology_generation": 3,
+                "durable_entities": [
+                    {
+                        "kind": "vehicle",
+                        "uid": "A",
+                        "fields": {
+                            "class": "seatruck",
+                            "x": "1", "y": "2", "z": "3",
+                            "qx": "0", "qy": "0", "qz": "0", "qw": "1",
+                        },
+                    },
+                    {
+                        "kind": "vehicle",
+                        "uid": "B",
+                        "fields": {"class": "seatruck"},
+                    },
+                ],
+                "simulation_ownership": [{
+                    "entity": "vehicle:A",
+                    "player_id": 1,
+                    "local": allow_driver and role == "host",
+                }],
+            }
+
+        return make("host"), make("guest"), make("reopen")
+
+    def test_seatruck_requires_chain_level_pose_authority(self):
+        host, guest, reopen = self.seatruck_reports()
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_seatruck_acceptance(
+                host, guest, reopen),
+        )
+        guest["durable_entities"][1]["fields"].update({
+            "x": "10", "y": "20", "z": "30",
+            "qx": "0", "qy": "0", "qz": "0", "qw": "1",
+        })
+        errors = run_container_e2e.compare_seatruck_acceptance(
+            host, guest, reopen)
+        self.assertTrue(any("SeaTruck 模块独立上报" in e for e in errors))
+
+    def test_seatruck_rejects_idle_observer_vehicle_ownership(self):
+        host, guest, reopen = self.seatruck_reports(allow_driver=True)
+        errors = run_container_e2e.compare_seatruck_acceptance(
+            host, guest, reopen)
+        self.assertTrue(any("取得了载具模拟权" in e for e in errors))
+
+    def vehicle_entry_reports(self):
+        return (
+            {
+                "ok": True,
+                "role": "host",
+                "action_result": "uid=truck-1;piloted=1;held=14.2",
+                "vehicle_entry_denials": 0,
+                "simulation_ownership": [{
+                    "entity": "vehicle:truck-1",
+                    "player_id": 1,
+                    "kind": "exclusive",
+                    "local": True,
+                }],
+            },
+            {
+                "ok": True,
+                "role": "guest",
+                "action_result": "uid=truck-1;piloted=0;denials=1",
+                "vehicle_entry_denials": 1,
+                "simulation_ownership": [{
+                    "entity": "vehicle:truck-1",
+                    "player_id": 1,
+                    "kind": "exclusive",
+                    "local": False,
+                }],
+            },
+            {
+                "ok": True,
+                "role": "reopen",
+                "action_result": "",
+                "vehicle_entry_denials": 0,
+                "simulation_ownership": [],
+            },
+        )
+
+    def test_vehicle_entry_gate_passes_only_for_sticky_driver(self):
+        host, guest, reopen = self.vehicle_entry_reports()
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_vehicle_entry_acceptance(
+                host, guest, reopen),
+        )
+
+    def test_vehicle_entry_gate_rejects_guest_piloting(self):
+        host, guest, reopen = self.vehicle_entry_reports()
+        guest["action_result"] = "uid=truck-1;piloted=1;denials=1"
+        errors = run_container_e2e.compare_vehicle_entry_acceptance(
+            host, guest, reopen)
+        self.assertTrue(
+            any("被拒绝后仍进入驾驶位" in error for error in errors))
+
+    def test_vehicle_entry_gate_requires_past_transient_ttl(self):
+        host, guest, reopen = self.vehicle_entry_reports()
+        host["action_result"] = "uid=truck-1;piloted=1;held=12.0"
+        errors = run_container_e2e.compare_vehicle_entry_acceptance(
+            host, guest, reopen)
+        self.assertTrue(
+            any("不足 13.5 秒" in error for error in errors))
+
     def test_identical_containers_pass(self):
         containers = [{
             "uid": "box",

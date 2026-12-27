@@ -356,6 +356,8 @@ namespace BelowZeroMultiplayer.WorldState
                 // 通过连接关系跟随，不各自伪造 docked 状态。
                 bool docked = dock != null && dock.isDocked
                     && (truck == null || truck.isMainCab);
+                bool attachedSeatruckModule =
+                    truck != null && Plugin.IsSeaTruckModuleAttachedToMainCab(truck);
                 entity.Fields["docked"] = docked ? "1" : "0";
                 if (docked)
                 {
@@ -368,7 +370,8 @@ namespace BelowZeroMultiplayer.WorldState
                             .ToString(CultureInfo.InvariantCulture);
                     }
                 }
-                if (!_plugin.IsVehicleBeingDrivenForDurable(pair.Key)
+                if (!docked && !attachedSeatruckModule
+                    && !_plugin.IsVehicleBeingDrivenForDurable(pair.Key)
                     && _simulations.CanAuthor("vehicle:" + pair.Key))
                 {
                     Vector3 p = ui.transform.position;
@@ -380,6 +383,7 @@ namespace BelowZeroMultiplayer.WorldState
                     entity.Fields["qy"] = F(q.y);
                     entity.Fields["qz"] = F(q.z);
                     entity.Fields["qw"] = F(q.w);
+                    entity.Fields["pose_rev"] = "2";
                 }
                 result.Add(entity);
             }

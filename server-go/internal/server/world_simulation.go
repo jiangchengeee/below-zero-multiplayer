@@ -37,12 +37,24 @@ func (s *Server) handleSimAcquire(c *hub.Client, msg proto.Message) {
 	}
 	key := scopedLeaseEntity(c.Room.ID, entity)
 	ttl := time.Duration(ttlMillis) * time.Millisecond
+	vehicle := strings.HasPrefix(entity, "vehicle:")
+	if vehicle && msg.Arg(2) != string(worldsim.Exclusive) {
+		// Idle vehicles are restored on every client. Only a client that
+		// currently has a driver may claim exclusive vehicle authority.
+		s.simDeny(c, requestID, entity, "invalid_request")
+		return
+	}
 	var lease worldsim.Lease
 	var err error
 	if msg.Arg(2) == string(worldsim.Exclusive) &&
 		strings.HasPrefix(entity, "basemachine:") {
 		lease, err = s.worldSimulations.AcquireExclusive(
 			key, string(actor), c.PlayerID, ttl)
+	} else if vehicle {
+		// A real driver holds the vehicle until explicit exit, disconnect or
+		// cleanup. A background pause must not release it to an observer.
+		lease, err = s.worldSimulations.AcquireSticky(
+			key, string(actor), c.PlayerID)
 	} else {
 		lease, err = s.worldSimulations.Acquire(
 			key, string(actor), c.PlayerID, worldsim.Kind(msg.Arg(2)), ttl)

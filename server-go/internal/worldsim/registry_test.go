@@ -54,6 +54,38 @@ func TestExpiryReleasesForNewSimulator(t *testing.T) {
 	}
 }
 
+func TestStickyVehicleOwnershipSurvivesPauseUntilRelease(t *testing.T) {
+	registry := New()
+	now := time.Unix(100, 0)
+	registry.now = func() time.Time { return now }
+	key := "world\x00vehicle:truck-1"
+	first, err := registry.AcquireSticky(key, "driver-a", 1)
+	if err != nil || !first.Sticky || first.Kind != Exclusive {
+		t.Fatalf("sticky acquire = %#v, %v", first, err)
+	}
+
+	// A backgrounded Unity client stops renewing. Its exclusive driver lock
+	// must still reject every other client until explicit cleanup.
+	now = now.Add(24 * time.Hour)
+	if _, err := registry.AcquireSticky(key, "driver-b", 2); !errors.Is(err, ErrBusy) {
+		t.Fatalf("sticky owner was stolen after pause: %v", err)
+	}
+	if _, err := registry.Acquire(
+		key, "driver-b", 2, Transient, 12*time.Second,
+	); !errors.Is(err, ErrBusy) {
+		t.Fatalf("sticky owner accepted transient observer: %v", err)
+	}
+	if err := registry.Authorize(key, "driver-a", 1); err != nil {
+		t.Fatalf("sticky owner did not authorize after pause: %v", err)
+	}
+	if !registry.Release(key, "driver-a", 1) {
+		t.Fatal("explicit release did not remove sticky owner")
+	}
+	if _, err := registry.AcquireSticky(key, "driver-b", 2); err != nil {
+		t.Fatalf("next driver could not acquire after release: %v", err)
+	}
+}
+
 func TestReleaseHolderOnlyTouchesOneWorld(t *testing.T) {
 	registry := New()
 	keyA := "world-a\x00creature-1"

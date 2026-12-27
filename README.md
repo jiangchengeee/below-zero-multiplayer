@@ -2,7 +2,7 @@
 
 《深海迷航：零度之下》持久联机 mod。服务端保存一个由基础存档、materialized Delta、journal 和 checkpoint 组成的 World；玩家用稳定身份加入，客户端按写权限和空间激活集合恢复与同步世界。
 
-1.0.0 发布阻断已全部关闭：主体功能、故障注入、20 分钟 4×4 长跑、真实双 Unity 闭环、旧大厅房间策略、Linux 公网部署，以及 Windows 服务端、Windows Unity 客户端、macOS↔Windows TCP/KCP 和 Windows 匿名身份均已完成实机验收。当前状态见 [执行计划](docs/15-持久世界开工执行计划.md)。
+当前修复版为 **1.0.1**：在 1.0.0 的完整跨平台基线之上，修复载具驾驶独占权、海蛟号链级位置和停靠载具位姿，并将协议升级为 v2。使用说明见 [1.0.1 Release Notes](docs/1.0.1-release-notes.md)，项目状态见 [执行计划](docs/15-持久世界开工执行计划.md)。
 
 ## 玩家快速开始
 
@@ -68,6 +68,7 @@ python3 tools/audit_release_surface.py
 - [服务器运维手册](docs/服务器运维手册.md)
 - [1.0 兼容矩阵](docs/1.0兼容矩阵.md)
 - [1.0.0 Release Notes](docs/1.0.0-release-notes.md)
+- [1.0.1 载具同步修复说明](docs/1.0.1-release-notes.md)
 - [当前状态与下一步](docs/15-持久世界开工执行计划.md)
 - [通信协议与边界](docs/18-通信协议与边界.md)
 - [错误码与恢复提示](docs/19-错误码与恢复提示.md)

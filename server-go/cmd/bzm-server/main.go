@@ -31,7 +31,7 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldstore"
 )
 
-var version = "1.0.0"
+var version = "1.0.1"
 
 func acceptLoop(ln transport.Listener, srv *server.Server, what string) {
 	for {

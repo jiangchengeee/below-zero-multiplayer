@@ -17,6 +17,7 @@ import (
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/room"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/seatrucktopology"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldspatial"
 )
@@ -65,7 +66,7 @@ var durableFields = map[string]map[string]string{
 		"health": "fraction", "power": "fraction", "maxpower": "nonnegative",
 		"docked": "bool", "x": "coord", "y": "coord", "z": "coord",
 		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
-		"dock_bay": "dockbay", "dock_type": "docktype",
+		"pose_rev": "uint32", "dock_bay": "dockbay", "dock_type": "docktype",
 	},
 	"worlditem": {
 		"tech": "tech", "kind": "itemkind",
@@ -75,6 +76,11 @@ var durableFields = map[string]map[string]string{
 	"seatrucktopology": {
 		"generation": "uint64", "snapshot": "topology", "delta": "topology",
 	},
+}
+
+var vehiclePoseFields = map[string]bool{
+	"x": true, "y": true, "z": true,
+	"qx": true, "qy": true, "qz": true, "qw": true,
 }
 
 func validDurableKind(kind string) bool {
@@ -178,6 +184,28 @@ func finiteDurable(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
+func hasVehiclePose(fields map[string]string) bool {
+	for field := range vehiclePoseFields {
+		if _, ok := fields[field]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func stripVehiclePose(fields map[string]string) map[string]string {
+	if len(fields) == 0 {
+		return fields
+	}
+	clean := make(map[string]string, len(fields))
+	for field, value := range fields {
+		if !vehiclePoseFields[field] {
+			clean[field] = value
+		}
+	}
+	return clean
+}
+
 func durableEntityKey(kind, uid string) string {
 	return "entity:" + kind + ":" + uid
 }
@@ -226,10 +254,28 @@ func mergeDurableEntity(
 			return persistedDurableEntity{}, nil, errors.New("world item kind is immutable")
 		}
 	}
+	if kind == "vehicle" && incoming["docked"] == "1" &&
+		hasVehiclePose(incoming) {
+		return persistedDurableEntity{}, nil,
+			errors.New("docked vehicle cannot publish a free pose")
+	}
+	if kind == "vehicle" && hasVehiclePose(incoming) &&
+		incoming["pose_rev"] != "2" {
+		return persistedDurableEntity{}, nil,
+			errors.New("legacy vehicle pose is not authoritative")
+	}
 	if current.Present && kind == "vehicle" {
 		if oldClass, ok := current.Fields["class"]; ok &&
 			incoming["class"] != "" && incoming["class"] != oldClass {
 			return persistedDurableEntity{}, nil, errors.New("vehicle class is immutable")
+		}
+		docked := current.Fields["docked"] == "1"
+		if raw, ok := incoming["docked"]; ok {
+			docked = raw == "1"
+		}
+		if docked && hasVehiclePose(incoming) {
+			return persistedDurableEntity{}, nil,
+				errors.New("docked vehicle cannot publish a free pose")
 		}
 	}
 	if current.Present && kind == "basemachine" {
@@ -270,6 +316,9 @@ func mergeDurableEntity(
 	}
 	if kind == "creature" && validateCreatureSemantics(next.Fields) != nil {
 		return persistedDurableEntity{}, nil, errors.New("invalid creature semantics")
+	}
+	if kind == "vehicle" && next.Fields["docked"] == "1" {
+		next.Fields = stripVehiclePose(next.Fields)
 	}
 	if !current.Present && len(changed) > 0 {
 		changed["present"] = "1"
@@ -313,6 +362,10 @@ func (p *worldPersistence) applyDurableEntity(
 	}
 	entity := durableEntityKey(kind, uid)
 	current := state.durableEntities[entity]
+	if kind == "vehicle" && hasVehiclePose(incoming) &&
+		vehicleAttachedToMainCab(state, uid) {
+		return nil, errors.New("attached SeaTruck module pose is derived from the main cab")
+	}
 	next, changed, err := mergeDurableEntity(current, kind, uid, incoming, remove)
 	if err != nil {
 		return nil, err
@@ -463,7 +516,12 @@ func (p *worldPersistence) applyDurableBaseline(
 	}
 	changes := make([]worlddelta.Change, 0, len(incoming))
 	updated := make(map[string]persistedDurableEntity, len(incoming))
+	attached := attachedMainCabModules(state, incoming)
 	for _, sample := range incoming {
+		if sample.Kind == "vehicle" &&
+			(sample.Fields["docked"] == "1" || attached[sample.UID]) {
+			sample.Fields = stripVehiclePose(sample.Fields)
+		}
 		entity := durableEntityKey(sample.Kind, sample.UID)
 		current, exists := state.durableEntities[entity]
 		if exists && !current.Present {
@@ -557,11 +615,17 @@ func decodePersistedDurableEntity(
 			return persistedDurableEntity{}, errors.New("invalid durable entity field")
 		}
 	}
+	if entity.Kind == "vehicle" && entity.Fields["docked"] == "1" {
+		entity.Fields = stripVehiclePose(entity.Fields)
+	}
 	return entity, nil
 }
 
 func durableEntityPosition(entity persistedDurableEntity) (worldspatial.Position, bool) {
 	if entity.Kind == "worlditem" || entity.Kind == "vehicle" {
+		if entity.Kind == "vehicle" && entity.Fields["docked"] == "1" {
+			return worldspatial.Position{}, false
+		}
 		x, errX := parseDurableCoordinate(entity.Fields["x"])
 		y, errY := parseDurableCoordinate(entity.Fields["y"])
 		z, errZ := parseDurableCoordinate(entity.Fields["z"])
@@ -571,6 +635,66 @@ func durableEntityPosition(entity persistedDurableEntity) (worldspatial.Position
 		}
 	}
 	return worldspatial.Position{}, false
+}
+
+func attachedMainCabModules(
+	state *persistentWorldState,
+	incoming []persistedDurableEntity,
+) map[string]bool {
+	snapshot := ""
+	if state != nil {
+		if entity, ok := state.durableEntities[durableEntityKey("seatrucktopology", "world")]; ok &&
+			entity.Present {
+			snapshot = entity.Fields["snapshot"]
+		}
+	}
+	for _, sample := range incoming {
+		if sample.Kind == "seatrucktopology" &&
+			sample.UID == "world" && sample.Fields["snapshot"] != "" {
+			snapshot = sample.Fields["snapshot"]
+		}
+	}
+	result := make(map[string]bool)
+	if snapshot == "" {
+		return result
+	}
+	topology, err := seatrucktopology.ParseSnapshot(snapshot)
+	if err != nil {
+		return result
+	}
+	for uid, node := range topology.Nodes {
+		if node.Class != "main" &&
+			strings.HasPrefix(node.Group, "main:") {
+			result[uid] = true
+		}
+	}
+	return result
+}
+
+func vehicleAttachedToMainCab(
+	state *persistentWorldState, uid string,
+) bool {
+	return attachedMainCabModules(state, nil)[uid]
+}
+
+func sanitizeLoadedVehicleEntities(state *persistentWorldState) {
+	attached := attachedMainCabModules(state, nil)
+	for key, entity := range state.durableEntities {
+		if entity.Kind != "vehicle" {
+			continue
+		}
+		legacyPose := hasVehiclePose(entity.Fields) &&
+			entity.Fields["pose_rev"] != "2"
+		if entity.Fields["docked"] != "1" && !attached[entity.UID] &&
+			!legacyPose {
+			continue
+		}
+		before := len(entity.Fields)
+		entity.Fields = stripVehiclePose(entity.Fields)
+		if len(entity.Fields) != before {
+			state.durableEntities[key] = entity
+		}
+	}
 }
 
 func parseDurableCoordinate(raw string) (float64, error) {

@@ -32,6 +32,10 @@
 | 公网 macOS↔Windows KCP 双端验证（REL-04/REL-10） | [1.0-windows-kcp-rel04-rel10-20261227T035429Z.json](1.0-windows-kcp-rel04-rel10-20261227T035429Z.json) |
 | Windows 匿名身份、profile 与损坏恢复（REL-05） | [1.0-windows-rel05-identity-20261227T035429Z.json](1.0-windows-rel05-identity-20261227T035429Z.json) |
 | 最终三平台产物、Linux 部署清理与公网冒烟 | [1.0.0-final-deploy-20261227T035900Z.json](1.0.0-final-deploy-20261227T035900Z.json) |
+| 1.0.1 载具独占驾驶权、链级位置与双 Unity 回归 | [1.0.1-vehicle-authority-20261227T051500Z.json](1.0.1-vehicle-authority-20261227T051500Z.json) |
+| 1.0.1 原版驾驶入口门禁、旧 TTL 后拒绝抢座与断线清理 | [1.0.1-vehicle-entry-gate-20261227T053622Z.json](1.0.1-vehicle-entry-gate-20261227T053622Z.json) |
+| 1.0.1 乘客状态下海蛟号拆分、重拼与三端恢复 | [1.0.1-vehicle-entry-seatruck-passenger-20261227T053947Z.json](1.0.1-vehicle-entry-seatruck-passenger-20261227T053947Z.json) |
+| 1.0.1 最终生产/测试发布面审计 | [1.0-release-surface-20261227T054101Z.json](1.0-release-surface-20261227T054101Z.json) |
 | 条件验收：普通月池对接、控制室恢复与特殊容器 | [1.0-conditional-base-audit-20261226T113338Z.json](1.0-conditional-base-audit-20261226T113338Z.json)（GAM-12/13/16 全部通过） |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |

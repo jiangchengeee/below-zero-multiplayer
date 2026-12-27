@@ -1,0 +1,51 @@
+{
+  "release": "1.0.1",
+  "recorded_at": "2026-12-27T05:15:00Z",
+  "status": "passed",
+  "protocol_version": 2,
+  "automated": {
+    "go_test_race": true,
+    "go_vet": true,
+    "core_tests_passed": 38,
+    "tool_tests_passed": 19,
+    "strict_e2e_build_warnings": 0,
+    "strict_production_build_warnings": 0
+  },
+  "server_invariants": [
+    "legacy transient vehicle simulation acquire is rejected with invalid_request",
+    "a vehicle driver exclusive lock survives 24 hours without renewal while paused and rejects observers",
+    "another driver can acquire only after explicit release or disconnect cleanup",
+    "attached SeaTruck modules cannot publish independent x/y/z/quaternion pose",
+    "docked vehicles cannot publish free pose",
+    "legacy 1.0.0 vehicle poses are discarded when a checkpoint is loaded"
+  ],
+  "real_unity": {
+    "seatruck_split_reattach_reopen": {
+      "ok": true,
+      "errors": [],
+      "topology_generation": 3,
+      "topology_groups": 1,
+      "local_vehicle_owners": {
+        "host": [],
+        "guest": [],
+        "reopen": []
+      },
+      "summary_bytes": 424348,
+      "summary_sha256": "ba6e574f88bb8ce20e6d2c5cb323779e19abb84470d19d190fa338146a0b425b"
+    },
+    "seatruck_passenger_propagation": {
+      "ok": true,
+      "errors": [],
+      "topology_generation": 3,
+      "topology_groups": 1,
+      "local_vehicle_owners": {
+        "host": [],
+        "guest": [],
+        "reopen": []
+      },
+      "summary_bytes": 416978,
+      "summary_sha256": "1f522ac1329b12118e9188ed7cba2f68a60a1777a13ba10223151e41691c12f3"
+    }
+  },
+  "design_reference": "Independent implementation informed by Nitrox's driver-requested exclusive simulation ownership and watched-entity movement broadcasting. No Nitrox source files were copied."
+}

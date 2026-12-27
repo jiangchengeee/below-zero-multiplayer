@@ -629,8 +629,6 @@ namespace BelowZeroMultiplayer
             LocalBuildPulse = Time.unscaledTime;
         }
 
-        private static float _lastVehicleBusyWarn = -999f;
-
         /// <summary>一个物体的 uid（UniqueIdentifier.Id）；没有就返回 ""。</summary>
         public static string UidOf(Transform t)
         {
@@ -641,33 +639,16 @@ namespace BelowZeroMultiplayer
         }
 
         /// <summary>
-        /// 这辆载具（uid）是不是“别人正在开”：对方正以 33ms 的频率在发它的 ENT。
-        /// 按 uid 判断 → 两个人各开一辆不同的载具互不影响；同一辆只能一个人开。
+        /// 车辆入口先向服务器申请独占驾驶权；获批后才执行原版“坐进驾驶位”。
+        /// 返回值 true 表示可立即执行（单机或已是当前驾驶员）。
         /// </summary>
-        public static bool IsDrivenByOther(string uid)
+        internal static bool RequestVehicleEntry(
+            string uid, Action onGranted, Action<string> onDenied)
         {
             Plugin inst = _instance;
-            if (inst == null || string.IsNullOrEmpty(uid)) return false;
-            EntTrack tr;
-            if (!inst._entTracks.TryGetValue(uid, out tr)) return false;
-            int my = inst._net != null ? inst._net.PlayerId : 0;
-            if (tr.Owner == 0 || tr.Owner == my) return false;
-            if (!tr.OwnerDriving) return false;    // 只是在车里待着续发位置，不算“在开”
-            return Clock.Elapsed.TotalSeconds - tr.LastRecv < 0.5;
-        }
-
-        /// <summary>想驾驶 uid 这辆载具前先问这里：别人在开同一辆 → false + 提示。</summary>
-        public static bool AllowVehiclePiloting(string uid)
-        {
-            if (!IsDrivenByOther(uid)) return true;
-            if (Time.unscaledTime - _lastVehicleBusyWarn > 1f)
-            {
-                _lastVehicleBusyWarn = Time.unscaledTime;
-                ErrorMessage.AddMessage(Loc.T("对方正在驾驶这辆载具，等他下来你再开",
-                    "Someone else is piloting this vehicle — wait for them to get out"));
-                Log.LogInfo("BZM: 对方正在驾驶 uid=" + uid + " → 禁止本地抢驾驶座");
-            }
-            return false;
+            if (inst == null || inst._simulationOwnership == null) return true;
+            return inst._simulationOwnership.RequestVehicleEntry(
+                uid, onGranted, onDenied);
         }
 
         // ---------------- 玩家状态（血量/食物/水/氧气） ----------------
@@ -2493,6 +2474,8 @@ namespace BelowZeroMultiplayer
         private SeaTruckSegment[] _truckSegCache = new SeaTruckSegment[0];
         private Hoverbike[] _hoverbikeCache = new Hoverbike[0];
         private readonly HashSet<string> _localPilotedUids = new HashSet<string>();
+        private readonly HashSet<string> _localDrivingVehicleUids =
+            new HashSet<string>();
 
         // 诊断：ENT 到达间隔（看网络抖动）和“缓冲欠载”次数（renderTime 超过最新样本）
         private double _entStatSum;
@@ -2540,6 +2523,7 @@ namespace BelowZeroMultiplayer
             _entTimer = 0f;
 
             _localPilotedUids.Clear();
+            _localDrivingVehicleUids.Clear();
 
             // 【性能】海蛟号的段列表每 2 秒刷新一次就够了。
             // 之前每 50ms 都 FindObjectsOfType → 每帧扫全场 → 驾驶者自己都掉帧发抖。
@@ -2564,7 +2548,10 @@ namespace BelowZeroMultiplayer
                 SeaTruckSegment[] group = CollectSeatruckGroup(s);
                 for (int j = 0; j < group.Length; j++)
                 {
-                    SendEnt(group[j].transform);
+                    // One driver lock belongs to the main cab. Modules keep
+                    // following the chain topology/transform and must not each
+                    // acquire an independent vehicle simulation lease.
+                    SendEnt(group[j].transform, group[j].isMainCab);
                 }
             }
 
@@ -2608,6 +2595,8 @@ namespace BelowZeroMultiplayer
                     }
                 }
             }
+            _simulationOwnership.SyncLocalVehicleDrivers(
+                _localDrivingVehicleUids);
         }
 
         /// <summary>本地那辆海蛟号（主舱）的驾驶座 Transform（就是玩家被挂上去的 pilotPosition）。</summary>
@@ -2749,8 +2738,10 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
-            // 本地正在驾驶的 uid：收到别人的 ENT 时不要被对方的旧目标拽着走
+            // 本地占用的载具：收 ENT 时不要被远程旧位置拖动。
+            // 只有 driving=true 的主驾驶对象进入独立的驾驶权集合。
             _localPilotedUids.Add(ui.Id);
+            if (driving) _localDrivingVehicleUids.Add(ui.Id);
 
             Vector3 pos = t.position;
             Quaternion rot = t.rotation;
@@ -4232,6 +4223,6 @@ namespace BelowZeroMultiplayer
     {
         public const string GUID = "com.jiangchengeee.bzm";
         public const string Name = "Below Zero Multiplayer";
-        public const string Version = "1.0.0";
+        public const string Version = "1.0.1";
     }
 }

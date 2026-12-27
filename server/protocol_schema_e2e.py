@@ -54,7 +54,7 @@ def main() -> int:
             binary, root, port, work_dir / "server.log")
 
         connection = ProtocolConnection("127.0.0.1", port)
-        connection.send("HELLO", "Explorer", IDENTITY, "1")
+        connection.send("HELLO", "Explorer", IDENTITY, "2")
         welcome = read_until(connection, {"WELCOME"})
         if welcome is None:
             raise RuntimeError("valid handshake failed")
@@ -155,7 +155,7 @@ def main() -> int:
             raise RuntimeError(f"save error response: {response}")
 
         oversized = ProtocolConnection("127.0.0.1", port)
-        oversized.send("HELLO", "Oversized", IDENTITY, "1")
+        oversized.send("HELLO", "Oversized", IDENTITY, "2")
         if read_until(oversized, {"WELCOME"}) is None:
             raise RuntimeError("oversized probe handshake failed")
         payload = b"X " + b"a" * (MAX_FRAME_BYTES + 1) + b"\n"

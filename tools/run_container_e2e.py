@@ -72,7 +72,8 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-world", "persistent-newgame", "persistent-handoff",
     "persistent-conflict", "persistent-playerstate", "persistent-ai",
     "persistent-seatruck", "persistent-seatruck-fault",
-    "persistent-seatruck-passenger", "persistent-machines",
+    "persistent-seatruck-passenger", "persistent-vehicle-entry",
+    "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
     "persistent-machine-runtime", "persistent-machine-complete",
     "persistent-four-players",
@@ -94,6 +95,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-conflict", "persistent-playerstate", "persistent-ai",
             "persistent-seatruck", "persistent-seatruck-fault",
             "persistent-seatruck-passenger",
+            "persistent-vehicle-entry",
             "persistent-machines",
             "persistent-machine-conflict", "persistent-machine-takeover",
             "persistent-machine-runtime",
@@ -367,6 +369,13 @@ def launch_game(
     elif args.scenario == "persistent-seatruck-passenger":
         action = "seatruckpassengercycle" if role == "guest" else "none"
         action_actor = "guest"
+    elif args.scenario == "persistent-vehicle-entry":
+        action = (
+            "vehicleentryhold" if role == "host"
+            else "vehicleentrydeny" if role == "guest"
+            else "none"
+        )
+        action_actor = role
     elif args.scenario == "persistent-machines":
         if args.single_client:
             action = "machinecraft" if role == "host" else "none"
@@ -919,6 +928,7 @@ def compare_seatruck_acceptance(
     host: dict[str, Any] | None,
     guest: dict[str, Any] | None,
     reopen: dict[str, Any] | None,
+    allow_driver_ownership: bool = False,
 ) -> list[str]:
     errors: list[str] = []
     if host is None or guest is None or reopen is None:
@@ -957,6 +967,114 @@ def compare_seatruck_acceptance(
                 errors.append("SeaTruck 重新拼接后仍残留独立模块组")
             if len(groups) != 1:
                 errors.append(f"SeaTruck 重新拼接后分组未合并: {groups}")
+            attached_modules = {
+                parts[1]
+                for line in lines[1:]
+                if line
+                for parts in [line.split("\t")]
+                if len(parts) == 6
+                and parts[2] != "main"
+                and parts[5].startswith("main:")
+            }
+            for role, report in (
+                ("host", host), ("guest", guest), ("reopen", reopen)
+            ):
+                fields = durable_entity_fields(report)
+                for uid in sorted(attached_modules):
+                    vehicle = fields.get("vehicle:" + uid, {})
+                    if any(field in vehicle for field in (
+                        "x", "y", "z", "qx", "qy", "qz", "qw"
+                    )):
+                        errors.append(
+                            f"{role} 给连接中的 SeaTruck 模块独立上报了位置: {uid}"
+                        )
+    if not allow_driver_ownership:
+        for role, report in (
+            ("host", host), ("guest", guest), ("reopen", reopen)
+        ):
+            drivers = [
+                str(row.get("entity", ""))
+                for row in report.get("simulation_ownership", [])
+                if row.get("local") is True
+                and str(row.get("entity", "")).startswith("vehicle:")
+            ]
+            if drivers:
+                errors.append(
+                    f"{role} 未坐进驾驶位却取得了载具模拟权: {drivers[:5]}"
+                )
+    return errors
+
+
+def parse_vehicle_entry_result(raw: str) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for part in str(raw).split(";"):
+        if "=" in part:
+            name, value = part.split("=", 1)
+            result[name] = value
+    return result
+
+
+def compare_vehicle_entry_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    """Verify Nitrox-style pre-entry gating with the real Unity patches.
+
+    The host stays seated beyond the old 12-second transient TTL without
+    renewing. The guest's native steering-wheel action must then be denied
+    before Unity enters piloting mode.
+    """
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["驾驶入口验收缺少 host/guest/reopen 报告"]
+
+    host_result = parse_vehicle_entry_result(
+        str(host.get("action_result", "")))
+    guest_result = parse_vehicle_entry_result(
+        str(guest.get("action_result", "")))
+    if host_result.get("piloted") != "1":
+        errors.append(f"host 未进入并保持驾驶位: {host.get('action_result')!r}")
+    if guest_result.get("piloted") != "0":
+        errors.append(
+            f"guest 被拒绝后仍进入驾驶位: {guest.get('action_result')!r}")
+    if host_result.get("uid", "") and (
+        host_result.get("uid") != guest_result.get("uid")
+    ):
+        errors.append(
+            f"host/guest 尝试的不是同一辆海蛟号: "
+            f"{host_result.get('uid')!r} != {guest_result.get('uid')!r}")
+    try:
+        held = float(host_result.get("held", "0"))
+    except ValueError:
+        held = 0.0
+    if held < 13.5:
+        errors.append(f"host 保持驾驶位不足 13.5 秒: {held}")
+    if int(guest_result.get("denials", "0")) < 1:
+        errors.append("guest 原版入口没有收到 SIM_DENIED")
+    if int(host.get("vehicle_entry_denials", 0)) != 0:
+        errors.append("host 正常驾驶却收到了驾驶入口拒绝")
+    if int(guest.get("vehicle_entry_denials", 0)) < 1:
+        errors.append("guest 报告缺少入口拒绝计数")
+
+    for role, report in (
+        ("host", host), ("guest", guest), ("reopen", reopen)
+    ):
+        local_drivers = [
+            row for row in report.get("simulation_ownership", [])
+            if row.get("local") is True
+            and str(row.get("entity", "")).startswith("vehicle:")
+        ]
+        if role == "host":
+            if len(local_drivers) != 1:
+                errors.append(
+                    f"host 应且只应独占一辆车，实际: {local_drivers}")
+            elif local_drivers[0].get("kind") != "exclusive":
+                errors.append(
+                    f"host 驾驶权不是 exclusive: {local_drivers[0]}")
+        elif local_drivers:
+            errors.append(
+                f"{role} 没有驾驶却取得载具模拟权: {local_drivers[:5]}")
     return errors
 
 
@@ -1008,7 +1126,8 @@ def compare_seatruck_passenger_acceptance(
     guest: dict[str, Any] | None,
     reopen: dict[str, Any] | None,
 ) -> list[str]:
-    errors = compare_seatruck_acceptance(host, guest, reopen)
+    errors = compare_seatruck_acceptance(
+        host, guest, reopen, allow_driver_ownership=True)
     if guest is None:
         return errors + ["缺少乘客 guest 报告"]
     raw = str(guest.get("action_result", ""))
@@ -2637,6 +2756,9 @@ def main() -> int:
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-seatruck-passenger":
                         errors.extend(compare_seatruck_passenger_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-vehicle-entry":
+                        errors.extend(compare_vehicle_entry_acceptance(
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-conditional-base":
                         errors.extend(compare_conditional_base_acceptance(

@@ -100,6 +100,7 @@ P2 与当前门控：
 python3 tools/run_container_e2e.py --scenario persistent-ai --timeout 1200
 python3 tools/run_container_e2e.py --scenario persistent-seatruck --timeout 1200
 python3 tools/run_container_e2e.py --scenario persistent-seatruck --timeout 1200 --kill-server
+python3 tools/run_container_e2e.py --scenario persistent-vehicle-entry --timeout 1200
 python3 tools/run_machine_bot_e2e.py --timeout 600
 python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200
 python3 tools/run_container_e2e.py --scenario persistent-machines --timeout 1200 --kill-server
@@ -136,6 +137,8 @@ go test -race ./internal/server \
 `persistent-conditional-base` 必须选择普通月池，不能误用海蛟号专用停靠坞：原版停靠流程先脱开车厢，只允许海蛟号主舱 `docked=1`；三端拓扑应保持两组，以及 33 个共享容器/354 件物品逐 UID 一致。
 
 `persistent-control-room` 只在用户提供的临时存档副本中使用创造模式样本，不能把正式存档改成创造模式。场景通过原版 `Base.SetCell` 放置 ControlRoom，并要求 host/guest/reopen 三端均有活动 `BaseControlRoom`、包含 `CellType 11` 的完整几何和一致的基地 runtime。验证后删除临时副本。
+
+`persistent-vehicle-entry` 必须通过原版 Harmony 入口触发，不能直接写 `piloting=true`。主机保持驾驶位超过旧 12 秒 TTL 后，客机应收到 `SIM_DENIED` 且没有本地载具模拟权；主机只能持有海蛟号主舱的一把 exclusive 锁，不能把连接模块也列为车辆 owner；重启实例不得残留幽灵驾驶权。
 
 Windows 实机：
 

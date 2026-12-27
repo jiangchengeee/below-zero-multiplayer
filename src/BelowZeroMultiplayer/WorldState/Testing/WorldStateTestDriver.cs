@@ -104,6 +104,11 @@ namespace BelowZeroMultiplayer.WorldState
         private string _passengerBefore = "";
         private string _passengerSplit = "";
         private string _passengerAfter = "";
+        private int _vehicleEntryStage;
+        private string _vehicleEntryUid = "";
+        private double _vehicleEntryAt;
+        private double _vehicleEntryDrivingAt;
+        private int _vehicleEntryDenialsBefore;
         private int _conditionalBaseStage;
         private double _conditionalBaseStageAt;
         private Base _conditionalBase;
@@ -926,6 +931,16 @@ namespace BelowZeroMultiplayer.WorldState
                 Advance(Phase.AfterAction);
                 return;
             }
+            if (_action == "vehicleentryhold")
+            {
+                TickVehicleEntryHold();
+                return;
+            }
+            if (_action == "vehicleentrydeny")
+            {
+                TickVehicleEntryDeny();
+                return;
+            }
             if (_action == "baseconditional")
             {
                 TickConditionalBase();
@@ -1670,6 +1685,117 @@ namespace BelowZeroMultiplayer.WorldState
             return "";
         }
 
+        private void TickVehicleEntryHold()
+        {
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (_vehicleEntryStage == 0)
+            {
+                _vehicleEntryUid = _plugin.RequestSeaTruckDriveForTest();
+                if (string.IsNullOrEmpty(_vehicleEntryUid))
+                {
+                    Fail("没有找到可通过原版方向盘进入的海蛟号主舱");
+                    return;
+                }
+                _vehicleEntryAt = now;
+                _vehicleEntryStage = 1;
+                return;
+            }
+            if (_vehicleEntryStage == 1)
+            {
+                if (_plugin.IsLocalVehicleBeingDrivenForDurable(
+                        _vehicleEntryUid))
+                {
+                    _vehicleEntryDrivingAt = now;
+                    _vehicleEntryAt = now;
+                    _vehicleEntryStage = 2;
+                    return;
+                }
+                if (now - _vehicleEntryAt > 8.0)
+                    Fail("主机申请独占驾驶权后没有通过原版入口坐进驾驶位");
+                return;
+            }
+            if (_vehicleEntryStage == 2)
+            {
+                // Deliberately send no vehicle renewal while holding the
+                // seat. Sticky server ownership must survive past the old
+                // 12-second transient TTL before the guest tries to enter.
+                if (now - _vehicleEntryAt < 13.5) return;
+                WriteAtomic(Path.Combine(
+                    _directory, "vehicle-entry-host.txt"), "1");
+                _vehicleEntryAt = now;
+                _vehicleEntryStage = 3;
+                return;
+            }
+            if (_vehicleEntryStage == 3)
+            {
+                if (!File.Exists(Path.Combine(
+                        _directory, "vehicle-entry-guest.txt")))
+                {
+                    if (now - _vehicleEntryAt > 12.0)
+                        Fail("等待客机尝试抢驾驶位超时");
+                    return;
+                }
+                bool stillDriving =
+                    _plugin.IsLocalVehicleBeingDrivenForDurable(
+                        _vehicleEntryUid);
+                _actionResult = "uid=" + _vehicleEntryUid
+                    + ";piloted=" + (stillDriving ? "1" : "0")
+                    + ";held=" + (now - _vehicleEntryDrivingAt)
+                        .ToString("F1", CultureInfo.InvariantCulture);
+                if (!stillDriving)
+                {
+                    Fail("客机被拒绝后主机反而丢失了驾驶位");
+                    return;
+                }
+                Advance(Phase.AfterAction);
+            }
+        }
+
+        private void TickVehicleEntryDeny()
+        {
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (_vehicleEntryStage == 0)
+            {
+                if (!File.Exists(Path.Combine(
+                        _directory, "vehicle-entry-host.txt")))
+                    return;
+                _vehicleEntryUid = _plugin.RequestSeaTruckDriveForTest();
+                if (string.IsNullOrEmpty(_vehicleEntryUid))
+                {
+                    Fail("客机没有找到可尝试进入的海蛟号主舱");
+                    return;
+                }
+                _vehicleEntryDenialsBefore =
+                    _plugin.VehicleEntryDenialCountForTest;
+                _vehicleEntryAt = now;
+                _vehicleEntryStage = 1;
+                return;
+            }
+            if (_vehicleEntryStage != 1) return;
+            int denied = _plugin.VehicleEntryDenialCountForTest
+                - _vehicleEntryDenialsBefore;
+            if (denied <= 0)
+            {
+                if (now - _vehicleEntryAt > 8.0)
+                    Fail("客机抢驾驶位没有收到服务器 SIM_DENIED");
+                return;
+            }
+            bool piloted = _plugin.IsLocalVehicleBeingDrivenForDurable(
+                _vehicleEntryUid);
+            _actionResult = "uid=" + _vehicleEntryUid
+                + ";piloted=" + (piloted ? "1" : "0")
+                + ";denials=" + denied.ToString(
+                    CultureInfo.InvariantCulture);
+            WriteAtomic(Path.Combine(
+                _directory, "vehicle-entry-guest.txt"), _actionResult);
+            if (piloted)
+            {
+                Fail("客机收到 SIM_DENIED 后仍进入了驾驶位");
+                return;
+            }
+            Advance(Phase.AfterAction);
+        }
+
         private void Advance(Phase phase)
         {
             _phase = phase;
@@ -1719,6 +1845,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-seatruck"
                     || _scenario == "persistent-seatruck-fault"
                     || _scenario == "persistent-seatruck-passenger"
+                    || _scenario == "persistent-vehicle-entry"
                     || _scenario == "persistent-machines"
                     || _scenario == "persistent-machine-conflict"
                     || _scenario == "persistent-machine-takeover"
@@ -1817,6 +1944,8 @@ namespace BelowZeroMultiplayer.WorldState
             json.Append("  \"seatruck_topology\": ")
                 .Append(Quote(_plugin.CaptureSeaTruckTopologyForTest())).Append(",\n");
             json.Append("  \"lease_denials\": ").Append(_plugin.LeaseDenialCountForTest).Append(",\n");
+            json.Append("  \"vehicle_entry_denials\": ")
+                .Append(_plugin.VehicleEntryDenialCountForTest).Append(",\n");
             json.Append("  \"identity\": ")
                 .Append(Quote(_plugin.NetworkPlayerIdentity)).Append(",\n");
             json.Append("  \"display_name\": ")

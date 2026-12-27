@@ -90,7 +90,7 @@ namespace BelowZeroMultiplayer
     public class Net
     {
         // ---- 配置 ----
-        public const int ProtocolVersion = 1;
+        public const int ProtocolVersion = 2;
 
         public string Host = "127.0.0.1";
         public int Port = 7888;

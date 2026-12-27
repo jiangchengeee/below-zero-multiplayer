@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using BelowZeroMultiplayer.WorldSync.Core;
 using BelowZeroMultiplayer.WorldState;
 using UnityEngine;
@@ -912,6 +913,64 @@ namespace BelowZeroMultiplayer
             return false;
         }
 
+        internal bool IsLocalVehicleBeingDrivenForDurable(string uid)
+        {
+            return !string.IsNullOrEmpty(uid)
+                && _localDrivingVehicleUids.Contains(uid);
+        }
+
+#if BZM_E2E
+        internal int VehicleEntryDenialCountForTest
+        {
+            get
+            {
+                return _simulationOwnership != null
+                    ? _simulationOwnership.VehicleEntryDenialCountForTest
+                    : 0;
+            }
+        }
+
+        /// <summary>
+        /// Invoke the real patched steering-wheel entry. The Harmony prefix
+        /// must request the sticky driver lock before the native action runs.
+        /// </summary>
+        internal string RequestSeaTruckDriveForTest()
+        {
+            SeaTruckSegment[] segments =
+                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            MethodInfo entry = typeof(SeaTruckMotor).GetMethod(
+                "OnClickSteeringWheel",
+                BindingFlags.Instance
+                | BindingFlags.Public
+                | BindingFlags.NonPublic);
+            if (entry == null) return "";
+            for (int i = 0; i < segments.Length; i++)
+            {
+                SeaTruckSegment segment = segments[i];
+                if (segment == null || !segment.isMainCab
+                    || segment.motor == null)
+                    continue;
+                string uid = UidOf(segment.transform);
+                if (string.IsNullOrEmpty(uid)) continue;
+                HandTargetEventData eventData = new HandTargetEventData(
+                    UnityEngine.EventSystems.EventSystem.current);
+                entry.Invoke(segment.motor, new object[] { eventData });
+                return uid;
+            }
+            return "";
+        }
+#endif
+
+        internal static bool IsSeaTruckModuleAttachedToMainCab(
+            SeaTruckSegment segment)
+        {
+            if (segment == null || segment.isMainCab) return false;
+            SeaTruckSegment[] group = CollectSeatruckGroup(segment);
+            for (int i = 0; i < group.Length; i++)
+                if (group[i] != null && group[i].isMainCab) return true;
+            return false;
+        }
+
         internal bool ApplyDurableVehicleState(
             string uid, IDictionary<string, string> fields)
         {
@@ -922,6 +981,8 @@ namespace BelowZeroMultiplayer
             bool localPilot = _localPilotedUids.Contains(uid);
             string raw;
             bool dockingPending = false;
+            Dockable ownedDockable = FindOwnedDockable(ui);
+            bool dockedState = ownedDockable != null && ownedDockable.isDocked;
             if (!localPilot && fields.TryGetValue("health", out raw))
             {
                 float fraction;
@@ -947,10 +1008,12 @@ namespace BelowZeroMultiplayer
                 if (dockable == null)
                 {
                     dockingPending = raw == "1";
+                    dockedState = raw == "1";
                 }
                 else
                 {
                     bool desired = raw == "1";
+                    dockedState = desired;
                     if (dockable.isDocked != desired)
                     {
                         try
@@ -1001,6 +1064,7 @@ namespace BelowZeroMultiplayer
                 && Clock.Elapsed.TotalSeconds - activeTrack.LastRecv < 1.5
                 && activeTrack.OwnerDriving;
             if (!localPilot && !remoteDriving
+                && !dockedState
                 && fields.ContainsKey("x") && fields.ContainsKey("y")
                 && fields.ContainsKey("z") && fields.ContainsKey("qx")
                 && fields.ContainsKey("qy") && fields.ContainsKey("qz")

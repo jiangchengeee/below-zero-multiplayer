@@ -18,7 +18,7 @@ const (
 	// ProtocolVersion is bumped whenever a client/server wire contract changes
 	// incompatibly. Version 1.0 requires an exact match before a playerId is
 	// assigned or any room/world state can be read.
-	ProtocolVersion = 1
+	ProtocolVersion = 2
 
 	// 连接与身份
 	TypeHello            = "HELLO"             // C→S: HELLO <名字> [持久 identity] <protocolVersion>

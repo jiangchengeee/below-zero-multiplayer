@@ -295,6 +295,132 @@ func TestVehicleDockingFieldsPersistAndValidate(t *testing.T) {
 		"WORLD_ERROR entity invalid_entity_fields")
 }
 
+func TestAttachedSeaTruckModulesCannotPublishIndependentPose(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.markRestored(t, f.host)
+
+	f.acquireLease(t, f.host, "topology", "seatrucktopology:world")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"seatrucktopology", "world", "delta", serverTopologyChain,
+		},
+	})
+	assertSessionMessage(t, f.host, "")
+	f.server.handleLeaseRelease(f.host, proto.Message{
+		Args: []string{"seatrucktopology:world"},
+	})
+
+	acquireSimulationKind(
+		t, f, f.host, "main-driver", "vehicle:A", "exclusive")
+	f.acquireLease(t, f.host, "main-pose", "vehicle:A")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"vehicle", "A", "class", "seatruck",
+			"x", "10", "y", "20", "z", "30",
+			"qx", "0", "qy", "0", "qz", "0", "qw", "1",
+			"pose_rev", "2",
+		},
+	})
+	if message := assertSessionMessage(t, f.host, ""); message.Type != proto.TypeEntityFields {
+		t.Fatalf("main cab pose response = %#v", message)
+	}
+	f.server.handleLeaseRelease(f.host, proto.Message{
+		Args: []string{"vehicle:A"},
+	})
+
+	acquireSimulationKind(
+		t, f, f.host, "module-driver", "vehicle:B", "exclusive")
+	f.acquireLease(t, f.host, "module-pose", "vehicle:B")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"vehicle", "B", "class", "seatruck",
+			"x", "999", "y", "999", "z", "999",
+			"qx", "0", "qy", "0", "qz", "0", "qw", "1",
+			"pose_rev", "2",
+		},
+	})
+	assertSessionMessage(t, f.host,
+		"WORLD_ERROR entity state_write_failed")
+}
+
+func TestDockedVehicleCannotPersistFreePose(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.markRestored(t, f.host)
+	acquireSimulationKind(
+		t, f, f.host, "exo-driver", "vehicle:exo-dock", "exclusive")
+	f.acquireLease(t, f.host, "exo-lease", "vehicle:exo-dock")
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"vehicle", "exo-dock", "class", "exosuit",
+			"docked", "1", "dock_bay", "bay-1", "dock_type", "3",
+		},
+	})
+	if message := assertSessionMessage(t, f.host, ""); message.Type != proto.TypeEntityFields {
+		t.Fatalf("dock response = %#v", message)
+	}
+	f.server.handleEntityFields(f.host, proto.Message{
+		Type: proto.TypeEntityFields,
+		Args: []string{
+			"vehicle", "exo-dock",
+			"x", "0", "y", "0", "z", "0",
+			"qx", "0", "qy", "0", "qz", "0", "qw", "1",
+		},
+	})
+	assertSessionMessage(t, f.host,
+		"WORLD_ERROR entity state_write_failed")
+}
+
+func TestLegacyVehiclePosesAreDroppedOnLoad(t *testing.T) {
+	state := &persistentWorldState{
+		durableEntities: map[string]persistedDurableEntity{
+			durableEntityKey("seatrucktopology", "world"): {
+				Kind: "seatrucktopology", UID: "world", Present: true,
+				Fields: map[string]string{
+					"snapshot": serverTopologyChain,
+				},
+			},
+			durableEntityKey("vehicle", "A"): {
+				Kind: "vehicle", UID: "A", Present: true,
+				Fields: map[string]string{
+					"class": "seatruck", "docked": "0",
+					"x": "100", "y": "0", "z": "100",
+					"qx": "0", "qy": "0", "qz": "0", "qw": "1",
+				},
+			},
+			durableEntityKey("vehicle", "B"): {
+				Kind: "vehicle", UID: "B", Present: true,
+				Fields: map[string]string{
+					"class": "seatruck", "docked": "0",
+					"x": "101", "y": "0", "z": "100",
+					"qx": "0", "qy": "0", "qz": "0", "qw": "1",
+				},
+			},
+			durableEntityKey("vehicle", "exo"): {
+				Kind: "vehicle", UID: "exo", Present: true,
+				Fields: map[string]string{
+					"class": "exosuit", "docked": "1",
+					"x": "0", "y": "0", "z": "0",
+					"qx": "0", "qy": "0", "qz": "0", "qw": "1",
+				},
+			},
+		},
+	}
+	sanitizeLoadedVehicleEntities(state)
+	for _, uid := range []string{"A", "B", "exo"} {
+		fields := state.durableEntities[
+			durableEntityKey("vehicle", uid)].Fields
+		if hasVehiclePose(fields) {
+			t.Fatalf("legacy vehicle %s kept untrusted pose: %#v", uid, fields)
+		}
+	}
+}
+
 func TestBaseModuleBooleanStatePersists(t *testing.T) {
 	f := newWorldSessionFixture(t)
 	f.openAndRead(t, f.host, false)

@@ -15,8 +15,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "1.0.0"
-MANIFEST = ROOT / "docs" / "release" / "1.0.0-manifest.json"
+VERSION = "1.0.1"
+MANIFEST = ROOT / "docs" / "release" / "1.0.1-manifest.json"
 SKIP_DIRS = {
     ".git", ".idea", ".vs", "__pycache__", "bin", "obj", "outputs",
 }
@@ -216,7 +216,7 @@ def main() -> int:
     manifest = {
         "schema_version": 1,
         "release": VERSION,
-        "protocol_version": 1,
+        "protocol_version": 2,
         "license": "GPL-3.0-only",
         "generated_at": dt.datetime.now(
             dt.timezone.utc).replace(microsecond=0).isoformat(),
@@ -248,6 +248,7 @@ def main() -> int:
         "acceptance_index": "docs/acceptance/README.md",
         "scope_notes": [
             "Windows Server 2022 host/server and Windows Unity client were verified on a real GPU instance, including macOS↔Windows TCP and public KCP.",
+            "1.0.1 makes driver-held vehicle authority sticky and derives attached SeaTruck segment poses from the main cab.",
             "See the compatibility matrix for verified platform combinations and explicit non-goals.",
         ],
     }

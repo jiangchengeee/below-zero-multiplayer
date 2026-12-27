@@ -20,10 +20,12 @@ namespace BelowZeroMultiplayer.WorldState
 #endif
 
     /// <summary>
-    /// Short-lived simulation authority for creatures and undocked vehicles.
-    /// This is deliberately independent from WorldLeaseReplication: a world
-    /// lease serializes one edit, while simulation authority elects the one
-    /// client allowed to run native AI and publish its repeated outcomes.
+    /// Simulation authority for creatures, machines and vehicles. Native AI
+    /// and ordinary interactions use short leases; an interactive vehicle
+    /// driver uses a sticky exclusive lock granted before the native entry
+    /// action. This is independent from WorldLeaseReplication: a world lease
+    /// serializes one edit, while simulation authority elects the one client
+    /// allowed to run native behavior and publish its repeated outcomes.
     /// </summary>
     internal sealed class SimulationOwnershipReplication
     {
@@ -37,12 +39,17 @@ namespace BelowZeroMultiplayer.WorldState
         private const double RenewEverySeconds = 3.0;
         private const double OwnerFreshSeconds = 15.0;
         private const double RetrySeconds = 2.0;
+        private const double PendingTimeoutSeconds = 5.0;
 
         private sealed class Request
         {
             public string Entity;
             public bool IsRenewal;
             public bool Exclusive;
+            public bool Interactive;
+            public double SentAt;
+            public Action Granted;
+            public Action<string> Denied;
         }
 
         private sealed class Owner
@@ -69,6 +76,9 @@ namespace BelowZeroMultiplayer.WorldState
             new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private long _sequence;
         private float _updateTimer;
+#if BZM_E2E
+        private int _vehicleEntryDenials;
+#endif
 
         public SimulationOwnershipReplication(Plugin plugin)
         {
@@ -113,6 +123,7 @@ namespace BelowZeroMultiplayer.WorldState
             _updateTimer += Time.unscaledDeltaTime;
             if (_updateTimer < 0.5f) return;
             _updateTimer = 0f;
+            ExpirePendingRequests();
             RefreshExpiredOwners();
             TickRenewals();
             Reconcile();
@@ -145,7 +156,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (string.IsNullOrEmpty(entity)) return true;
             if (!_plugin.IsPersistentWorldSession) return true;
             if (!_plugin.IsWorldRestoreReady) return false;
-            if (HasFreshLocalOwner(entity)) return true;
+            if (HasActiveLocalOwner(entity)) return true;
             if (!_plugin.IsWorldCoordinator) return false;
 
             // Compatibility for rolling upgrades and the gap before the first
@@ -153,7 +164,7 @@ namespace BelowZeroMultiplayer.WorldState
             // only while no live remote owner is known.
             Owner owner;
             return !_owners.TryGetValue(entity, out owner)
-                || !IsFresh(owner) || owner.PlayerId == 0;
+                || !IsOwnerActive(entity, owner) || owner.PlayerId == 0;
         }
 
         public bool HandleNetworkMessage(NetMessage msg)
@@ -168,7 +179,7 @@ namespace BelowZeroMultiplayer.WorldState
         {
             if (!_plugin.IsPersistentWorldSession || string.IsNullOrEmpty(entity))
                 return;
-            if (HasFreshLocalOwner(entity)) return;
+            if (HasActiveLocalOwner(entity)) return;
             List<string> cancel = new List<string>();
             foreach (KeyValuePair<string, Request> pair in _requests)
                 if (pair.Value.Entity == entity) cancel.Add(pair.Key);
@@ -181,25 +192,124 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 Entity = entity,
                 Exclusive = true,
+                SentAt = Time.unscaledTime,
             };
             _pendingEntities.Add(entity);
             _plugin.SendWorldState(Acquire, requestId, entity,
                 "exclusive", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
         }
 
+        /// <summary>
+        /// Nitrox gates entering a vehicle on an exclusive simulation lock:
+        /// the native enter/pilot action is replayed by the caller only after
+        /// this grant arrives. Returning true means the caller may run the
+        /// native action immediately (no session, or already the driver).
+        /// </summary>
+        public bool RequestVehicleEntry(
+            string uid, Action onGranted, Action<string> onDenied)
+        {
+            if (string.IsNullOrEmpty(uid)) return true;
+            if (!_plugin.IsPersistentWorldSession) return true;
+            if (!_plugin.IsWorldRestoreReady)
+            {
+                InvokeDenied(onDenied, "restore_not_ready");
+                return false;
+            }
+
+            string entity = "vehicle:" + uid;
+            Owner owner;
+            if (_owners.TryGetValue(entity, out owner)
+                && owner != null
+                && owner.PlayerId == _plugin.NetworkPlayerId
+                && string.Equals(owner.Kind, "exclusive",
+                    StringComparison.Ordinal)
+                && IsOwnerActive(entity, owner))
+                return true;
+
+            // Retry clicks during one round trip share that request instead
+            // of creating a second acquire that could race its response.
+            foreach (KeyValuePair<string, Request> pair in _requests)
+            {
+                Request pending = pair.Value;
+                if (pending == null || pending.IsRenewal
+                    || !pending.Exclusive
+                    || !string.Equals(pending.Entity, entity,
+                        StringComparison.Ordinal))
+                    continue;
+                pending.Interactive = true;
+                pending.Granted = onGranted;
+                pending.Denied = onDenied;
+                return false;
+            }
+
+            List<string> cancel = new List<string>();
+            foreach (KeyValuePair<string, Request> pair in _requests)
+                if (pair.Value != null
+                    && string.Equals(pair.Value.Entity, entity,
+                        StringComparison.Ordinal))
+                    cancel.Add(pair.Key);
+            for (int i = 0; i < cancel.Count; i++)
+                _requests.Remove(cancel[i]);
+            _pendingEntities.Remove(entity);
+            _retryAfter.Remove(entity);
+
+            string requestId = NextRequestId();
+            _requests[requestId] = new Request
+            {
+                Entity = entity,
+                Exclusive = true,
+                Interactive = true,
+                SentAt = Time.unscaledTime,
+                Granted = onGranted,
+                Denied = onDenied,
+            };
+            _pendingEntities.Add(entity);
+            _plugin.SendWorldState(Acquire, requestId, entity,
+                "exclusive", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
+            return false;
+        }
+
+        public void SyncLocalVehicleDrivers(HashSet<string> driven)
+        {
+            if (!_plugin.IsPersistentWorldSession
+                || !_plugin.IsWorldRestoreReady)
+                return;
+            List<string> released = new List<string>();
+            foreach (KeyValuePair<string, Owner> pair in _owners)
+            {
+                if (pair.Value == null
+                    || pair.Value.PlayerId != _plugin.NetworkPlayerId
+                    || !pair.Key.StartsWith(
+                        "vehicle:", StringComparison.Ordinal)
+                    || !string.Equals(pair.Value.Kind, "exclusive",
+                        StringComparison.Ordinal))
+                    continue;
+                string uid = pair.Key.Substring("vehicle:".Length);
+                if (driven == null || !driven.Contains(uid))
+                    released.Add(pair.Key);
+            }
+            for (int i = 0; i < released.Count; i++)
+                ReleaseIfOwned(released[i]);
+        }
+
         public bool CanRunLocalMachineCraft(string entity)
         {
             if (!_plugin.IsPersistentWorldSession) return true;
-            if (HasFreshLocalOwner(entity)) return true;
+            if (HasActiveLocalOwner(entity)) return true;
             foreach (Request request in _requests.Values)
                 if (request.Exclusive && request.Entity == entity) return true;
             return false;
         }
 
 #if BZM_E2E
+        internal int VehicleEntryDenialCountForTest
+        {
+            get { return _vehicleEntryDenials; }
+        }
+
         internal bool IsLocalOwnerForTest(string entity)
         {
-            return HasFreshLocalOwner(entity);
+            return HasActiveLocalOwner(entity);
         }
 
         public List<SimulationOwnershipSnapshot> CaptureDebug()
@@ -219,7 +329,7 @@ namespace BelowZeroMultiplayer.WorldState
                     Epoch = owner.Epoch,
                     AgeSeconds = Math.Max(0.0, Time.unscaledTime - owner.ObservedAt),
                     Local = owner.PlayerId == _plugin.NetworkPlayerId
-                        && IsFresh(owner),
+                        && IsOwnerActive(pair.Key, owner),
                 });
             }
             result.Sort(delegate(
@@ -265,7 +375,7 @@ namespace BelowZeroMultiplayer.WorldState
                         "basemachine:", StringComparison.Ordinal)
                     && pair.Value != null
                     && pair.Value.PlayerId == _plugin.NetworkPlayerId
-                    && IsFresh(pair.Value))
+                    && IsOwnerActive(pair.Key, pair.Value))
                     count++;
             return count;
         }
@@ -274,7 +384,7 @@ namespace BelowZeroMultiplayer.WorldState
             string uid, double seconds)
         {
             string entity = "creature:" + uid;
-            if (string.IsNullOrEmpty(uid) || !HasFreshLocalOwner(entity))
+            if (string.IsNullOrEmpty(uid) || !HasActiveLocalOwner(entity))
                 return false;
             _yieldedUntil[entity] =
                 Time.unscaledTime + Math.Max(1.0, seconds);
@@ -304,10 +414,30 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 foreach (string entity in set)
                 {
-                    if (HasFreshLocalOwner(entity)) continue;
+                    if (entity.StartsWith("vehicle:", StringComparison.Ordinal))
+                    {
+                        if (!IsLocalPilotingVehicle(entity))
+                        {
+                            ReleaseIfOwned(entity);
+                            continue;
+                        }
+                        if (HasActiveLocalOwner(entity)) continue;
+                        Owner vehicleOwner;
+                        if (_owners.TryGetValue(entity, out vehicleOwner)
+                            && vehicleOwner.PlayerId != 0
+                            && IsOwnerActive(entity, vehicleOwner)) continue;
+                        if (_pendingEntities.Contains(entity)) continue;
+                        double vehicleRetry;
+                        if (_retryAfter.TryGetValue(entity, out vehicleRetry)
+                            && vehicleRetry > now) continue;
+                        SendAcquire(entity, true);
+                        continue;
+                    }
+                    if (HasActiveLocalOwner(entity)) continue;
                     Owner owner;
                     if (_owners.TryGetValue(entity, out owner)
-                        && owner.PlayerId != 0 && IsFresh(owner)) continue;
+                        && owner.PlayerId != 0
+                        && IsOwnerActive(entity, owner)) continue;
                     if (_pendingEntities.Contains(entity)) continue;
                     double yieldedUntil;
                     if (_plugin.IsWorldCoordinator
@@ -316,7 +446,7 @@ namespace BelowZeroMultiplayer.WorldState
                     double retry;
                     if (_retryAfter.TryGetValue(entity, out retry) && retry > now)
                         continue;
-                    SendAcquire(entity);
+                    SendAcquire(entity, false);
                 }
             }
         }
@@ -329,8 +459,18 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 string entity = entities[i];
                 Owner owner = _owners[entity];
+                if (entity.StartsWith("vehicle:", StringComparison.Ordinal)
+                    && !IsLocalPilotingVehicle(entity))
+                {
+                    ReleaseIfOwned(entity);
+                    continue;
+                }
+                if (entity.StartsWith("vehicle:", StringComparison.Ordinal)
+                    && string.Equals(owner.Kind, "exclusive",
+                        StringComparison.Ordinal))
+                    continue;
                 if (owner.PlayerId != _plugin.NetworkPlayerId
-                    || !IsFresh(owner) || !IsLoaded(entity)
+                    || !IsOwnerActive(entity, owner) || !IsLoaded(entity)
                     || _pendingEntities.Contains(entity)
                     || now - owner.ObservedAt < RenewEverySeconds)
                     continue;
@@ -343,7 +483,8 @@ namespace BelowZeroMultiplayer.WorldState
             List<string> expired = new List<string>();
             foreach (KeyValuePair<string, Owner> pair in _owners)
             {
-                if (pair.Value.PlayerId != 0 && !IsFresh(pair.Value))
+                if (pair.Value.PlayerId != 0
+                    && !IsOwnerActive(pair.Key, pair.Value))
                     expired.Add(pair.Key);
             }
             for (int i = 0; i < expired.Count; i++)
@@ -353,19 +494,30 @@ namespace BelowZeroMultiplayer.WorldState
             }
         }
 
-        private void SendAcquire(string entity)
+        private void SendAcquire(string entity, bool exclusive)
         {
             string requestId = NextRequestId();
-            _requests[requestId] = new Request { Entity = entity };
+            _requests[requestId] = new Request
+            {
+                Entity = entity,
+                Exclusive = exclusive,
+                SentAt = Time.unscaledTime,
+            };
             _pendingEntities.Add(entity);
             _plugin.SendWorldState(Acquire, requestId, entity,
-                "transient", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
+                exclusive ? "exclusive" : "transient",
+                LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
         }
 
         private void SendRenew(string entity)
         {
             string requestId = NextRequestId();
-            _requests[requestId] = new Request { Entity = entity, IsRenewal = true };
+            _requests[requestId] = new Request
+            {
+                Entity = entity,
+                IsRenewal = true,
+                SentAt = Time.unscaledTime,
+            };
             _pendingEntities.Add(entity);
             _plugin.SendWorldState(Renew, requestId, entity,
                 LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
@@ -381,6 +533,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (!string.Equals(request.Entity, msg.Arg(1), StringComparison.Ordinal))
             {
                 _retryAfter[request.Entity] = Time.unscaledTime + RetrySeconds;
+                InvokeDenied(request.Denied, "invalid_response");
                 return true;
             }
             ulong epoch;
@@ -388,20 +541,32 @@ namespace BelowZeroMultiplayer.WorldState
                 CultureInfo.InvariantCulture, out epoch))
             {
                 _retryAfter[request.Entity] = Time.unscaledTime + RetrySeconds;
+                InvokeDenied(request.Denied, "invalid_response");
                 return true;
             }
             Owner owner;
             if (!_owners.TryGetValue(request.Entity, out owner))
                 owner = new Owner();
             owner.PlayerId = _plugin.NetworkPlayerId;
+            owner.Kind = request.Exclusive ? "exclusive" : "transient";
             owner.Epoch = epoch;
             owner.ObservedAt = Time.unscaledTime;
             _owners[request.Entity] = owner;
             _retryAfter.Remove(request.Entity);
-            if (!IsLoaded(request.Entity)) ReleaseIfOwned(request.Entity);
+            if (!request.Interactive && !IsLoaded(request.Entity))
+                ReleaseIfOwned(request.Entity);
             if (request.Entity.StartsWith(
                     "basemachine:", StringComparison.Ordinal))
                 BaseMachineActivity.MarkOwnerReleased(request.Entity);
+            if (request.Granted != null)
+            {
+                try { request.Granted(); }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogError("BZM-VEH 驾驶回放失败 " + request.Entity
+                        + ": " + e);
+                }
+            }
             return true;
         }
 
@@ -414,6 +579,7 @@ namespace BelowZeroMultiplayer.WorldState
             _pendingEntities.Remove(request.Entity);
             if (request.IsRenewal) _owners.Remove(request.Entity);
             _retryAfter[request.Entity] = Time.unscaledTime + RetrySeconds;
+            InvokeDenied(request.Denied, msg.Arg(2));
             return true;
         }
 
@@ -447,7 +613,12 @@ namespace BelowZeroMultiplayer.WorldState
             else if (playerId == _plugin.NetworkPlayerId)
             {
                 _retryAfter.Remove(entity);
-                if (!IsLoaded(entity)) ReleaseIfOwned(entity);
+                bool stickyVehicle = entity.StartsWith(
+                        "vehicle:", StringComparison.Ordinal)
+                    && string.Equals(owner.Kind, "exclusive",
+                        StringComparison.Ordinal);
+                if (!stickyVehicle && !IsLoaded(entity))
+                    ReleaseIfOwned(entity);
             }
             else if (entity.StartsWith(
                     "basemachine:", StringComparison.Ordinal))
@@ -459,17 +630,18 @@ namespace BelowZeroMultiplayer.WorldState
 
         private void ReleaseIfOwned(string entity)
         {
-            if (!HasFreshLocalOwner(entity)) return;
+            if (!HasActiveLocalOwner(entity)) return;
             _owners.Remove(entity);
             _plugin.SendWorldState(Release, entity);
             _retryAfter.Remove(entity);
         }
 
-        private bool HasFreshLocalOwner(string entity)
+        private bool HasActiveLocalOwner(string entity)
         {
             Owner owner;
             return _owners.TryGetValue(entity, out owner)
-                && owner.PlayerId == _plugin.NetworkPlayerId && IsFresh(owner);
+                && owner.PlayerId == _plugin.NetworkPlayerId
+                && IsOwnerActive(entity, owner);
         }
 
         private bool IsLoaded(string entity)
@@ -488,10 +660,69 @@ namespace BelowZeroMultiplayer.WorldState
                 && machines.Contains(entity);
         }
 
+        private bool IsLocalPilotingVehicle(string entity)
+        {
+            if (string.IsNullOrEmpty(entity)
+                || !entity.StartsWith("vehicle:", StringComparison.Ordinal))
+                return false;
+            return _plugin.IsLocalVehicleBeingDrivenForDurable(
+                entity.Substring("vehicle:".Length));
+        }
+
         private static bool IsFresh(Owner owner)
         {
             return owner != null && owner.PlayerId != 0
                 && Time.unscaledTime - owner.ObservedAt <= OwnerFreshSeconds;
+        }
+
+        private static bool IsOwnerActive(string entity, Owner owner)
+        {
+            if (owner == null || owner.PlayerId == 0) return false;
+            // Vehicle driver locks are server-sticky. A paused/backgrounded
+            // driver stops sending renewals, so wall-clock expiry here would
+            // recreate the exact hole we are closing. Only SIM_CHANGED(0),
+            // disconnect/reset or an explicit release ends this ownership.
+            if (entity.StartsWith("vehicle:", StringComparison.Ordinal)
+                && string.Equals(owner.Kind, "exclusive",
+                    StringComparison.Ordinal))
+                return true;
+            return IsFresh(owner);
+        }
+
+        private void ExpirePendingRequests()
+        {
+            List<string> expired = new List<string>();
+            double now = Time.unscaledTime;
+            foreach (KeyValuePair<string, Request> pair in _requests)
+                if (pair.Value != null
+                    && now - pair.Value.SentAt > PendingTimeoutSeconds)
+                    expired.Add(pair.Key);
+            for (int i = 0; i < expired.Count; i++)
+            {
+                Request request;
+                if (!_requests.TryGetValue(expired[i], out request)) continue;
+                _requests.Remove(expired[i]);
+                _pendingEntities.Remove(request.Entity);
+                _retryAfter[request.Entity] =
+                    Time.unscaledTime + RetrySeconds;
+                InvokeDenied(request.Denied, "timeout");
+            }
+        }
+
+        private void InvokeDenied(Action<string> callback, string reason)
+        {
+            if (callback == null) return;
+            try
+            {
+#if BZM_E2E
+                _vehicleEntryDenials++;
+#endif
+                callback(string.IsNullOrEmpty(reason) ? "denied" : reason);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError("BZM-VEH 驾驶拒绝处理失败: " + e);
+            }
         }
 
         private string NextRequestId()

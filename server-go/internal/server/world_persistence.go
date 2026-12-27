@@ -232,6 +232,7 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		_ = store.Close()
 		return err
 	}
+	sanitizeLoadedVehicleEntities(state)
 	p.active[worldID] = state
 	return nil
 }

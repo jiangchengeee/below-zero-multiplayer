@@ -37,6 +37,7 @@ type Lease struct {
 	Kind      Kind
 	Epoch     uint64
 	ExpiresAt time.Time
+	Sticky    bool
 }
 
 type Registry struct {
@@ -65,7 +66,7 @@ func (r *Registry) Acquire(
 	defer r.mu.Unlock()
 	now := r.now()
 	current, exists := r.leases[entity]
-	if exists && !current.ExpiresAt.After(now) {
+	if exists && !leaseActive(current, now) {
 		delete(r.leases, entity)
 		exists = false
 	}
@@ -98,13 +99,42 @@ func (r *Registry) AcquireExclusive(
 	defer r.mu.Unlock()
 	now := r.now()
 	current, exists := r.leases[entity]
-	if exists && !current.ExpiresAt.After(now) {
+	if exists && !leaseActive(current, now) {
 		exists = false
 	}
 	epoch := r.nextEpochLocked(entity)
 	lease := Lease{
 		Entity: entity, Holder: holder, PlayerID: playerID,
 		Kind: Exclusive, Epoch: epoch, ExpiresAt: now.Add(ttl),
+	}
+	r.leases[entity] = lease
+	return lease, nil
+}
+
+// AcquireSticky gives an interactive driver ownership until an explicit
+// release, disconnect or server cleanup. Unlike transient AI/vehicle
+// simulation leases, it must survive a paused or backgrounded client.
+func (r *Registry) AcquireSticky(
+	entity, holder string, playerID int,
+) (Lease, error) {
+	if entity == "" || holder == "" || playerID <= 0 {
+		return Lease{}, ErrInvalid
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	current, exists := r.leases[entity]
+	if exists && !leaseActive(current, now) {
+		delete(r.leases, entity)
+		exists = false
+	}
+	if exists && current.Holder != holder {
+		return Lease{}, ErrBusy
+	}
+	epoch := r.nextEpochLocked(entity)
+	lease := Lease{
+		Entity: entity, Holder: holder, PlayerID: playerID,
+		Kind: Exclusive, Epoch: epoch, Sticky: true,
 	}
 	r.leases[entity] = lease
 	return lease, nil
@@ -121,15 +151,17 @@ func (r *Registry) Renew(
 	defer r.mu.Unlock()
 	now := r.now()
 	current, exists := r.leases[entity]
-	if !exists || !current.ExpiresAt.After(now) ||
+	if !exists || !leaseActive(current, now) ||
 		current.Holder != holder || current.PlayerID != playerID {
-		if exists && !current.ExpiresAt.After(now) {
+		if exists && !leaseActive(current, now) {
 			delete(r.leases, entity)
 		}
 		return Lease{}, ErrNoOwner
 	}
 	current.Epoch = r.nextEpochLocked(entity)
-	current.ExpiresAt = now.Add(ttl)
+	if !current.Sticky {
+		current.ExpiresAt = now.Add(ttl)
+	}
 	r.leases[entity] = current
 	return current, nil
 }
@@ -249,10 +281,14 @@ func (r *Registry) List() []Lease {
 
 func (r *Registry) pruneLocked(now time.Time) {
 	for entity, lease := range r.leases {
-		if !lease.ExpiresAt.After(now) {
+		if !leaseActive(lease, now) {
 			delete(r.leases, entity)
 		}
 	}
+}
+
+func leaseActive(lease Lease, now time.Time) bool {
+	return lease.Sticky || lease.ExpiresAt.After(now)
 }
 
 func (r *Registry) nextEpochLocked(entity string) uint64 {

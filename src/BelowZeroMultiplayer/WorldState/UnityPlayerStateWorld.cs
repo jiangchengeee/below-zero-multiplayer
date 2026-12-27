@@ -336,7 +336,18 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 if (inventory != null && inventory.quickSlots != null
                     && _quickBindings.Length == inventory.quickSlots.GetSlotCount())
+                {
                     inventory.quickSlots.RestoreBinding(_quickBindings);
+                    System.Reflection.MethodInfo notify =
+                        inventory.quickSlots.GetType().GetMethod(
+                            "NotifyChanged",
+                            System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.Public
+                            | System.Reflection.BindingFlags.NonPublic,
+                            null, Type.EmptyTypes, null);
+                    if (notify != null)
+                        notify.Invoke(inventory.quickSlots, null);
+                }
             }
             catch (Exception e)
             {

@@ -20,7 +20,7 @@ from world_restart_e2e import (
     stop_server,
 )
 
-PROTOCOL_VERSION = "1"
+PROTOCOL_VERSION = "2"
 IDENTITY = "anon:74f9c1a83bd47e2e9613a6f4d2e8c105"
 
 

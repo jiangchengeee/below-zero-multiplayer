@@ -31,7 +31,7 @@ from fake_player import ProtocolConnection
 
 REPO = Path(__file__).resolve().parent.parent
 SERVER_DIR = REPO / "server-go"
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 IS_WINDOWS = os.name == "nt"
 
 

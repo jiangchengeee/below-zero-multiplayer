@@ -1,4 +1,7 @@
+using System;
+using System.Reflection;
 using HarmonyLib;
+using UnityEngine;
 
 namespace BelowZeroMultiplayer
 {
@@ -28,37 +31,156 @@ namespace BelowZeroMultiplayer
 
 namespace BelowZeroMultiplayer
 {
-    /// <summary>同一辆海蛟号只允许一个人驾驶（按 uid 判断，不是全局）：
-    /// 别人正开着这辆（他的 ENT 在发这个 uid）→ 本地点方向盘直接不处理，并提示。</summary>
+    internal static class VehicleEntryPatchSupport
+    {
+        private static float _lastDeniedAt = -999f;
+
+        public static void InvokeOriginal(
+            MethodBase original, object instance, object[] arguments)
+        {
+            if (original == null) return;
+            try
+            {
+                original.Invoke(instance, arguments);
+            }
+            catch (TargetInvocationException e)
+            {
+                Exception root = e.InnerException ?? e;
+                Plugin.Log.LogError("BZM-VEH 驾驶入口执行失败: " + root);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError("BZM-VEH 驾驶入口调用失败: " + e);
+            }
+        }
+
+        public static void ShowDenied(string uid, string reason)
+        {
+            string normalized = reason ?? "";
+            string message;
+            if (normalized == "busy")
+                message = Loc.T(
+                    "对方正在驾驶这辆载具，等他下来你再开",
+                    "Someone else is piloting this vehicle — wait for them to get out");
+            else if (normalized == "restore_not_ready"
+                || normalized == "timeout")
+                message = Loc.T(
+                    "世界还在同步，请稍后再试",
+                    "The world is still syncing — try again in a moment");
+            else
+                message = Loc.T(
+                    "暂时无法取得这辆载具的驾驶权",
+                    "Could not acquire control of this vehicle");
+
+            Plugin.Log.LogInfo("BZM-VEH 拒绝驾驶 uid=" + uid
+                + " reason=" + normalized);
+            if (Time.unscaledTime - _lastDeniedAt < 1f) return;
+            _lastDeniedAt = Time.unscaledTime;
+            ErrorMessage.AddMessage(message);
+        }
+    }
+
+    /// <summary>海蛟号：服务器批准独占驾驶权后，才执行原版“点方向盘”。</summary>
     [HarmonyPatch(typeof(SeaTruckMotor), "OnClickSteeringWheel")]
     public static class SeatruckPilotLockPatch
     {
-        static bool Prefix(SeaTruckMotor __instance)
+        private static bool _resume;
+
+        static bool Prefix(
+            SeaTruckMotor __instance,
+            HandTargetEventData eventData,
+            MethodBase __originalMethod)
         {
-            if (__instance == null || __instance.truckSegment == null) return true;
-            return Plugin.AllowVehiclePiloting(Plugin.UidOf(__instance.truckSegment.transform));
+            if (_resume || __instance == null || __instance.truckSegment == null)
+                return true;
+            string uid = Plugin.UidOf(__instance.truckSegment.transform);
+            if (string.IsNullOrEmpty(uid)) return true;
+            object[] arguments = new object[] { eventData };
+            return Plugin.RequestVehicleEntry(uid,
+                delegate
+                {
+                    _resume = true;
+                    try
+                    {
+                        VehicleEntryPatchSupport.InvokeOriginal(
+                            __originalMethod, __instance, arguments);
+                    }
+                    finally { _resume = false; }
+                },
+                delegate(string reason)
+                {
+                    VehicleEntryPatchSupport.ShowDenied(uid, reason);
+                });
         }
     }
 
-    /// <summary>海虾号：同一辆只能一个人坐进驾驶座。</summary>
+    /// <summary>海虾号：独占申请通过后才执行原版 EnterVehicle。</summary>
     [HarmonyPatch(typeof(Exosuit), "EnterVehicle")]
     public static class ExosuitPilotLockPatch
     {
-        static bool Prefix(Exosuit __instance, Player player)
+        private static bool _resume;
+
+        static bool Prefix(
+            Exosuit __instance,
+            Player player,
+            bool teleport,
+            bool playEnterAnimation,
+            MethodBase __originalMethod)
         {
-            if (__instance == null) return true;
+            if (_resume || __instance == null) return true;
             if (player != null && player != Player.main) return true;   // 只拦本地玩家
-            return Plugin.AllowVehiclePiloting(Plugin.UidOf(__instance.transform));
+            string uid = Plugin.UidOf(__instance.transform);
+            if (string.IsNullOrEmpty(uid)) return true;
+            object[] arguments = new object[]
+            {
+                player, teleport, playEnterAnimation,
+            };
+            return Plugin.RequestVehicleEntry(uid,
+                delegate
+                {
+                    _resume = true;
+                    try
+                    {
+                        VehicleEntryPatchSupport.InvokeOriginal(
+                            __originalMethod, __instance, arguments);
+                    }
+                    finally { _resume = false; }
+                },
+                delegate(string reason)
+                {
+                    VehicleEntryPatchSupport.ShowDenied(uid, reason);
+                });
         }
     }
 
-    /// <summary>雪狐号（Hoverbike）：同一辆只能一个人骑。</summary>
+    /// <summary>雪狐号：独占申请通过后才执行原版 EnterVehicle。</summary>
     [HarmonyPatch(typeof(Hoverbike), "EnterVehicle")]
     public static class HoverbikePilotLockPatch
     {
-        static bool Prefix(Hoverbike __instance)
+        private static bool _resume;
+
+        static bool Prefix(
+            Hoverbike __instance, MethodBase __originalMethod)
         {
-            return Plugin.AllowVehiclePiloting(Plugin.UidOf(__instance.transform));
+            if (_resume || __instance == null) return true;
+            string uid = Plugin.UidOf(__instance.transform);
+            if (string.IsNullOrEmpty(uid)) return true;
+            object[] arguments = new object[0];
+            return Plugin.RequestVehicleEntry(uid,
+                delegate
+                {
+                    _resume = true;
+                    try
+                    {
+                        VehicleEntryPatchSupport.InvokeOriginal(
+                            __originalMethod, __instance, arguments);
+                    }
+                    finally { _resume = false; }
+                },
+                delegate(string reason)
+                {
+                    VehicleEntryPatchSupport.ShowDenied(uid, reason);
+                });
         }
     }
 }

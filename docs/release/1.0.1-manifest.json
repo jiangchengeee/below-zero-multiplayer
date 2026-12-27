@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "release": "1.0.1",
+  "protocol_version": 2,
+  "license": "GPL-3.0-only",
+  "generated_at": "2026-12-27T05:41:11+00:00",
+  "artifacts": {
+    "client_plugin": {
+      "file": "BelowZeroMultiplayer.dll",
+      "bytes": 568320,
+      "sha256": "801fcb08d36fa5c3bf2d184ad9b8ec8658d24e23fe99e8829f5b4cbeb1801946"
+    },
+    "server_macos_amd64": {
+      "file": "bzm-server-darwin-amd64",
+      "bytes": 7127072,
+      "sha256": "624ccebb493d50e4f2f3fb549b7eed89016e06d60bb0f605c3412ef0d4017a6a"
+    },
+    "server_linux_amd64": {
+      "file": "bzm-server-linux-amd64",
+      "bytes": 7069856,
+      "sha256": "1bdb261aa65db757e6c6a890168e9eb89a879a18a598171002c51156528b784b"
+    },
+    "server_windows_amd64": {
+      "file": "bzm-server-windows-amd64.exe",
+      "bytes": 7244288,
+      "sha256": "e69a48589ecc86b92bb39e2fa3bf380f4c5ffb09de64b5d5a9aaad87349849e0"
+    }
+  },
+  "distribution_files": {
+    "LICENSE": {
+      "bytes": 32407,
+      "sha256": "40b9d826c6e037bab5359f0f2b1ade3cf2394b80290736bcca32af6986f6dbb1"
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "bytes": 2362,
+      "sha256": "40a57e1b6e1a66df598ba5bf0f06ac988ffb76d4725a8eb428a394b4fe00747f"
+    },
+    "README.md": {
+      "bytes": 4778,
+      "sha256": "5604799786510415332d84013c9bb055e47bb0bd7ef8d67ea2e3a522684cb665"
+    },
+    "deploy/systemd/bzm-server.service": {
+      "bytes": 314,
+      "sha256": "36a0960119ee4e518a0cd93b5b8d413af24ec659ac279bac17db0396871cecac"
+    },
+    "docs/玩法与身份手册.md": {
+      "bytes": 5408,
+      "sha256": "31fa9b21884d0eeb2fe07358b710e818d5605e7691dc6526a1e89e4ee983dc6d"
+    },
+    "docs/1.0兼容矩阵.md": {
+      "bytes": 3578,
+      "sha256": "84e0496e9175b8e68378dd81e1a63948f06bca8dd053fa701587433938a8f30d"
+    },
+    "docs/1.0.0-release-notes.md": {
+      "bytes": 3297,
+      "sha256": "c8cf9351ad50af29ee8f64e9968437c82a1a53267d91d79e27d4586f90cd336c"
+    }
+  },
+  "source_tree": {
+    "digest_sha256": "0c9ae24851b02195fd172795e509bb33fd4d761d76514035ae3d5b6ad6724d9b",
+    "file_count": 338,
+    "uncompressed_bytes": 15164022,
+    "excluded": [
+      "build caches and binaries",
+      "outputs/",
+      "githubtoken.md (local secret)",
+      "this manifest"
+    ]
+  },
+  "dependencies": {
+    "client": {
+      "target_framework": ".NET Framework 4.7.2",
+      "loader": "BepInEx 5 x64 (user supplied)",
+      "patching": "Harmony 2.x via BepInEx",
+      "game": "Subnautica: Below Zero (Steam; not redistributed)"
+    },
+    "server": {
+      "language": "go version go1.27.5 darwin/arm64",
+      "go_modules": [
+        {
+          "name": "github.com/emmansun/gmsm",
+          "version": "v0.45.5"
+        },
+        {
+          "name": "github.com/juju/ratelimit",
+          "version": "v1.0.2"
+        },
+        {
+          "name": "github.com/klauspost/cpuid/v2",
+          "version": "v2.4.2"
+        },
+        {
+          "name": "github.com/klauspost/reedsolomon",
+          "version": "v1.14.2"
+        },
+        {
+          "name": "github.com/pion/transport/v5",
+          "version": "v5.1.6"
+        },
+        {
+          "name": "github.com/pkg/errors",
+          "version": "v0.9.1"
+        },
+        {
+          "name": "github.com/puzpuzpuz/xsync/v4",
+          "version": "v4.5.1"
+        },
+        {
+          "name": "github.com/xtaci/kcp-go/v5",
+          "version": "v5.7.12"
+        },
+        {
+          "name": "github.com/xtaci/xlib-go",
+          "version": "v1.0.6"
+        },
+        {
+          "name": "golang.org/x/crypto",
+          "version": "v0.60.0"
+        },
+        {
+          "name": "golang.org/x/net",
+          "version": "v0.63.0"
+        },
+        {
+          "name": "golang.org/x/sys",
+          "version": "v0.50.0"
+        }
+      ]
+    },
+    "tooling": {
+      "dotnet_sdk": "11.0.101",
+      "python": "Python 3.9.6"
+    }
+  },
+  "verification": [
+    "go test -race ./... && go vet ./...",
+    "dotnet build ... -p:TreatWarningsAsErrors=true -p:BzmE2E=false",
+    "dotnet test tests/WorldSync.Core.Tests/WorldSync.Core.Tests.csproj -c Release",
+    "python3 tools/audit_release_surface.py"
+  ],
+  "acceptance_index": "docs/acceptance/README.md",
+  "scope_notes": [
+    "Windows Server 2022 host/server and Windows Unity client were verified on a real GPU instance, including macOS↔Windows TCP and public KCP.",
+    "1.0.1 makes driver-held vehicle authority sticky and derives attached SeaTruck segment poses from the main cab.",
+    "See the compatibility matrix for verified platform combinations and explicit non-goals."
+  ]
+}

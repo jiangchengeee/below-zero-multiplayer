@@ -11,10 +11,17 @@ func acquireSimulation(
 	t *testing.T, f *worldSessionFixture, client *hub.Client,
 	requestID, entity string,
 ) {
+	acquireSimulationKind(t, f, client, requestID, entity, "transient")
+}
+
+func acquireSimulationKind(
+	t *testing.T, f *worldSessionFixture, client *hub.Client,
+	requestID, entity, kind string,
+) {
 	t.Helper()
 	f.server.handleSimAcquire(client, proto.Message{
 		Type: proto.TypeSimAcquire,
-		Args: []string{requestID, entity, "transient", "12000"},
+		Args: []string{requestID, entity, kind, "12000"},
 	})
 	granted := assertSessionMessage(t, client, "")
 	if granted.Type != proto.TypeSimGranted || granted.Arg(0) != requestID ||
@@ -24,9 +31,46 @@ func acquireSimulation(
 	changed := assertSessionMessage(t, client, "")
 	if changed.Type != proto.TypeSimChanged || changed.Arg(0) != entity ||
 		sessionInt(t, changed, 1) != client.PlayerID ||
-		changed.Arg(3) != "transient" || changed.Arg(4) != granted.Arg(3) {
+		changed.Arg(3) != kind || changed.Arg(4) != granted.Arg(3) {
 		t.Fatalf("own simulation change = %#v", changed)
 	}
+}
+
+func TestVehicleSimulationRequiresExclusiveDriverClaim(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+
+	// Version 1.0.0 clients tried to claim every loaded vehicle with a
+	// transient lease. Idle observers must never become vehicle simulators.
+	f.server.handleSimAcquire(f.member, proto.Message{
+		Type: proto.TypeSimAcquire,
+		Args: []string{"idle-observer", "vehicle:truck-1", "transient", "12000"},
+	})
+	assertSessionMessage(t, f.member,
+		"SIM_DENIED idle-observer vehicle:truck-1 invalid_request")
+
+	acquireSimulationKind(
+		t, f, f.host, "driver-host", "vehicle:truck-1", "exclusive")
+	assertSessionMessage(t, f.member, "")
+	f.server.handleSimAcquire(f.member, proto.Message{
+		Type: proto.TypeSimAcquire,
+		Args: []string{"driver-member", "vehicle:truck-1", "exclusive", "12000"},
+	})
+	assertSessionMessage(t, f.member,
+		"SIM_DENIED driver-member vehicle:truck-1 busy")
+
+	f.server.handleSimRelease(f.host, proto.Message{
+		Type: proto.TypeSimRelease,
+		Args: []string{"vehicle:truck-1"},
+	})
+	assertSessionMessage(t, f.host, "")
+	assertSessionMessage(t, f.member, "")
+	acquireSimulationKind(
+		t, f, f.member, "driver-member", "vehicle:truck-1", "exclusive")
+	assertSessionMessage(t, f.host, "")
 }
 
 func TestSimulationOwnershipAuthorizesOnlyCurrentOwner(t *testing.T) {

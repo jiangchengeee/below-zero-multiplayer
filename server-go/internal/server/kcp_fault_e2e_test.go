@@ -415,7 +415,8 @@ func helloKCP(
 	t.Helper()
 	client := newKCPClient(t, proxy, conv, name)
 	client.id = identity
-	client.send(proto.TypeHello, name, identity, "1")
+	client.send(proto.TypeHello, name, identity,
+		strconv.Itoa(proto.ProtocolVersion))
 	welcome := client.waitFor(8*time.Second, nil, proto.TypeWelcome)
 	playerID, err := strconv.Atoi(welcome.Arg(0))
 	if err != nil {
@@ -589,7 +590,8 @@ func TestKCPFaultCoverageForP2State(t *testing.T) {
 	guest := newKCPClient(t, proxy, 2, "kcp-guest")
 	guest.id = "anon:22222222222222222222222222222222"
 	defer guest.close()
-	guest.send(proto.TypeHello, "kcp-guest", guest.id, "1")
+	guest.send(proto.TypeHello, "kcp-guest", guest.id,
+		strconv.Itoa(proto.ProtocolVersion))
 	welcome := guest.waitFor(8*time.Second, nil, proto.TypeWelcome)
 	guest.playerID, _ = strconv.Atoi(welcome.Arg(0))
 
