@@ -661,6 +661,37 @@ def cleanup_stale_process_saves(game_dir: Path) -> int:
     return removed
 
 
+def snapshot_new_game_slots(game_dir: Path) -> set[str]:
+    """Record existing numbered saves before a New Game regression starts."""
+    saved = saved_games_dir(game_dir)
+    if not saved.is_dir():
+        return set()
+    return {
+        entry.name for entry in saved.iterdir()
+        if entry.is_dir() and re.fullmatch(r"slot\d+", entry.name)
+    }
+
+
+def cleanup_created_new_game_slots(
+    game_dir: Path, baseline: set[str],
+) -> int:
+    """Remove numbered slots created only by this New Game test run."""
+    saved = saved_games_dir(game_dir)
+    if not saved.is_dir():
+        return 0
+    removed = 0
+    for entry in saved.iterdir():
+        if (
+            entry.is_dir()
+            and entry.name not in baseline
+            and re.fullmatch(r"slot\d+", entry.name)
+        ):
+            shutil.rmtree(entry, ignore_errors=True)
+            if not entry.exists():
+                removed += 1
+    return removed
+
+
 def canonical_containers(report: dict[str, Any]) -> dict[str, dict[str, tuple[int, str]]]:
     result: dict[str, dict[str, tuple[int, str]]] = {}
     for container in report.get("containers", []):
@@ -2521,6 +2552,11 @@ def main() -> int:
         / f"bzm-identity-bzm-e2e-{os.getpid()}-{role}.json"
         for role in ("host", "guest")
     ]
+    new_game_slot_baseline = (
+        snapshot_new_game_slots(game_dir)
+        if args.scenario == "persistent-newgame" and not args.allow_running
+        else set()
+    )
 
     try:
         if not args.skip_build:
@@ -2966,7 +3002,19 @@ def main() -> int:
         stop_process(guest_process)
         stop_process(host_process)
         stop_process(server_process)
+        removed_new_game_slots = (
+            cleanup_created_new_game_slots(
+                game_dir, new_game_slot_baseline)
+            if args.scenario == "persistent-newgame"
+            and not args.allow_running
+            else 0
+        )
         removed_saves = cleanup_stale_process_saves(game_dir)
+        if removed_new_game_slots:
+            print(
+                f"已清理 {removed_new_game_slots} 个本轮新游戏测试生成的临时存档",
+                flush=True,
+            )
         if removed_saves:
             print(f"已清理 {removed_saves} 个已退出 PID 的临时测试存档", flush=True)
         if plugin_target is not None:

@@ -1,5 +1,7 @@
 import base64
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import run_container_e2e
@@ -71,6 +73,27 @@ class PlatformTests(unittest.TestCase):
         process.terminate.assert_called_once_with()
         process.wait.assert_called_once_with(timeout=8)
         log_file.close.assert_called_once_with()
+
+    def test_new_game_cleanup_removes_only_slots_created_during_test(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            saved = Path(temp_dir)
+            (saved / "slot0000").mkdir()
+            (saved / "bzm_p123_world").mkdir()
+            with mock.patch.object(
+                run_container_e2e, "saved_games_dir", return_value=saved,
+            ):
+                baseline = run_container_e2e.snapshot_new_game_slots(
+                    saved)
+                self.assertEqual({"slot0000"}, baseline)
+                (saved / "slot0001").mkdir()
+                self.assertEqual(
+                    1,
+                    run_container_e2e.cleanup_created_new_game_slots(
+                        saved, baseline),
+                )
+            self.assertTrue((saved / "slot0000").exists())
+            self.assertTrue((saved / "bzm_p123_world").exists())
+            self.assertFalse((saved / "slot0001").exists())
 
 
 class ReportComparisonTests(unittest.TestCase):
