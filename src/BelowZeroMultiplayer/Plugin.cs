@@ -360,6 +360,10 @@ namespace BelowZeroMultiplayer
                         CultureInfo.InvariantCulture, out parsedPort))
                     _serverPort = parsedPort;
                 _transport = "tcp";
+                string testTransport = Environment.GetEnvironmentVariable(
+                    "BZM_E2E_TRANSPORT");
+                if (testTransport == "kcp" || testTransport == "tcp")
+                    _transport = testTransport;
             }
 #endif
             Log.LogInfo("BZM: 服务器地址 = " + _serverHost + ":" + _serverPort + " 传输=" + _transport);

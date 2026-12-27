@@ -31,3 +31,5 @@
 18. **原版开始界面不能当作普通背景**：它叠在 ScreenSpaceOverlay UGUI 上，只提高 Canvas `sortingOrder` 无效。插件弹窗打开时必须暂存并隐藏原版主菜单与开场警告，关闭时恢复；同时用真实 `GraphicRaycaster` 点击和截图确认没有原版控件混入。
 19. **载具停靠按原版设施区分**：普通月池只收海蛟号主舱，停放前自动脱开车厢；海蛟号专用停靠坞才收整列带模块海蛟号。海蛟号对接模块只挂海虾号，雪狐号只使用雪狐停靠板。持久化停靠必须记录 `dock_bay`/`dock_type`，`docked` 权威只归主舱或海虾号，不能让模块共享同一状态；恢复时驾驶位保护不得拦截停靠字段，并需在进入 gameplay 后短暂重放以防原生存档初始化覆盖。
 20. **基地格坐标和恢复尺寸不能混用**：`Base.SetCell` 接收基地本地格坐标，只有几何快照输出才加 `cellOffset`。应用基地几何时按快照 `ShapeX/Y/Z` 调用 `SetSize`；不得把世界坐标 Bounds 再交给 `EnsureSize`，否则每次增量恢复都会错误扩高基地并影响控制室等原版组件生成。
+21. **目录 fsync 必须区分平台**：Windows 对目录句柄调用 `Sync()` 返回 `Access is denied`，checkpoint/协调者交接不能因此失败。文件必须先 flush/close 再做原子重命名；仅在 Windows 跳过不可用的目录 fsync，macOS/Linux 保留原语义，并必须用真实 Windows 进程复测备份恢复。
+22. **Windows 真实 Unity 必须在交互式桌面运行**。云助手后台会话不能拉起用户桌面 Unity；Steam 自定义参数确认和重启会产生 PID 空档，测试器要跟踪替代 PID 并给短暂消失留宽限，不能把测试器自己杀进程误报为游戏崩溃。

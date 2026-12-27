@@ -1,0 +1,57 @@
+{
+  "task": [
+    "REL-08",
+    "REL-09",
+    "REL-11",
+    "REL-12",
+    "FIN-02",
+    "FIN-03",
+    "FIN-05"
+  ],
+  "status": "passed",
+  "recorded_at": "2026-12-27T03:59:00Z",
+  "server": "8.148.11.139:7888",
+  "backup": {
+    "path": "/opt/bzm/backups/release-1.0.0-final-20261227T035900Z",
+    "old_server_sha256": "3822bd77d8d08b83647e71c5010029214f59642f255aebd794cbc6825bdc26a2",
+    "systemd_unit_sha256": "36a0960119ee4e518a0cd93b5b8d413af24ec659ac279bac17db0396871cecac",
+    "world_root_tar_sha256": "8d0fd372f763bc2019fa4b03eab330defb7115955a713483299589b8c30f8073",
+    "tar_integrity_checked": true,
+    "removed_test_worlds_moved_to_backup": 40
+  },
+  "deployed": {
+    "server_sha256": "d59c7c6d5217689b0bacc1bf2b6a711df40b9f660c12b543df55840c9e7a7566",
+    "server_bytes": 7057568,
+    "systemd_active": true,
+    "tcp_7888_listening": true,
+    "udp_kcp_7888_listening": true,
+    "log_world_root": "/srv/bzm/worlds",
+    "log_version": "1.0.0",
+    "log_network": "both",
+    "live_world_count_after_cleanup": 0
+  },
+  "public_smoke": {
+    "world_id": "world_1872318c80b6fdb1",
+    "created": true,
+    "imported": true,
+    "guest_joined": true,
+    "p2_machine_mutated": true,
+    "closed_before_restart": true,
+    "restored_after_restart": true,
+    "temporary_world_deleted": true
+  },
+  "final_artifacts": {
+    "production_plugin_sha256": "5a02567e6eb54db19da923d2b90cc292d7b869f82a100d6343b9d51a4cb131d7",
+    "server_macos_amd64_sha256": "2f5a539eff41ede52e8383b33df1e443dc457411437ffc042909b5fc7efd07ca",
+    "server_linux_amd64_sha256": "d59c7c6d5217689b0bacc1bf2b6a711df40b9f660c12b543df55840c9e7a7566",
+    "server_windows_amd64_sha256": "664d0fc2255273160018addf62c433854c483210f10f64e8eb8ee883a90440fc"
+  },
+  "final_macos_server_regression": {
+    "binary_sha256": "2f5a539eff41ede52e8383b33df1e443dc457411437ffc042909b5fc7efd07ca",
+    "ok": true,
+    "world_id": "world_944def01f60565c4",
+    "revision": 22,
+    "network": "both",
+    "backup_sha256": "b4193c4da6ab43163e40c849f7b2a5b5d38833224c20a8930f049b5a77d56e07"
+  }
+}

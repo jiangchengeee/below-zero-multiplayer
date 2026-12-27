@@ -21,10 +21,15 @@ from pathlib import Path
 from typing import Any
 
 from run_container_e2e import (
+    IS_WINDOWS,
     PLUGIN_BUILT,
     SERVER_DIR,
+    WindowsGameProcess,
+    default_game_dir,
     install_plugin,
+    list_game_pids,
     plugin_processes_running,
+    popen_kwargs,
     restore_plugin,
     run_checked,
     stop_process,
@@ -45,10 +50,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--timeout", type=float, default=90.0)
     parser.add_argument(
         "--game-dir",
-        default=str(
-            Path.home()
-            / "Library/Application Support/Steam/steamapps/common/SubnauticaZero"
-        ),
+        default=str(default_game_dir()),
     )
     return parser.parse_args()
 
@@ -92,26 +94,91 @@ def launch_game(
 
     log_path = role_dir / "game.log"
     log_file = log_path.open("wb")
+    command = [
+        str(game_dir / (
+            "SubnauticaZero.exe" if IS_WINDOWS else "run_bepinex.sh"
+        )),
+        "-screen-width",
+        "960",
+        "-screen-height",
+        "600",
+        "-screen-fullscreen",
+        "0",
+    ]
+    if IS_WINDOWS:
+        subprocess.run(
+            ["taskkill", "/IM", "steam.exe", "/F", "/T"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        time.sleep(1.0)
+        steam = (
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+            / "Steam" / "steam.exe"
+        )
+        if steam.is_file():
+            subprocess.Popen(
+                [str(steam), "-silent"],
+                cwd=steam.parent,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **popen_kwargs(),
+            )
+            time.sleep(8.0)
+    existing_game_pids = set(list_game_pids()) if IS_WINDOWS else set()
     process = subprocess.Popen(
-        [
-            str(game_dir / "run_bepinex.sh"),
-            "-screen-width",
-            "960",
-            "-screen-height",
-            "600",
-            "-screen-fullscreen",
-            "0",
-        ],
+        command,
         cwd=game_dir,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=log_file,
         stderr=subprocess.STDOUT,
-        start_new_session=True,
+        **popen_kwargs(),
     )
     process._bzm_log_file = log_file  # type: ignore[attr-defined]
     process._bzm_result = role_dir / "result-identity.json"  # type: ignore[attr-defined]
     process._bzm_log_path = log_path  # type: ignore[attr-defined]
+    if IS_WINDOWS:
+        deadline = time.monotonic() + 40.0
+        real_pid: int | None = None
+        candidate_since: dict[int, float] = {}
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            new_pids = {
+                pid for pid in list_game_pids()
+                if pid not in existing_game_pids
+            }
+            for pid in new_pids:
+                candidate_since.setdefault(pid, now)
+            for pid in list(candidate_since):
+                if pid not in new_pids:
+                    del candidate_since[pid]
+            stable_pids = [
+                pid for pid, since in candidate_since.items()
+                if now - since >= 2.0
+            ]
+            if stable_pids:
+                real_pid = max(stable_pids)
+                break
+            time.sleep(0.5)
+        if real_pid is None:
+            for pid in list_game_pids():
+                if pid not in existing_game_pids:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                    )
+            log_file.close()
+            raise RuntimeError(f"{label} 的实际 Unity 游戏进程没有出现")
+        log_file.close()
+        tracked = WindowsGameProcess(real_pid, log_file)
+        tracked._bzm_result = role_dir / "result-identity.json"  # type: ignore[attr-defined]
+        tracked._bzm_log_path = log_path  # type: ignore[attr-defined]
+        process = tracked
     print(f"启动 {label} pid={process.pid}", flush=True)
     return process
 
@@ -192,13 +259,19 @@ def main() -> int:
     reports: dict[str, Any] = {}
     try:
         if not args.skip_build:
-            server_binary = run_dir / "bzm-server"
+            server_binary = run_dir / (
+                "bzm-server.exe" if IS_WINDOWS else "bzm-server"
+            )
             run_checked(["go", "build", "-o", str(server_binary), "./cmd/bzm-server"],
                         SERVER_DIR)
             build_plugin(e2e=True)
         else:
-            server_binary = run_dir / "bzm-server"
-            built_server = SERVER_DIR / "bzm-server"
+            server_binary = run_dir / (
+                "bzm-server.exe" if IS_WINDOWS else "bzm-server"
+            )
+            built_server = SERVER_DIR / (
+                "bzm-server.exe" if IS_WINDOWS else "bzm-server"
+            )
             if not built_server.exists():
                 raise RuntimeError("--skip-build 需要先构建 server-go/bzm-server")
             shutil.copy2(built_server, server_binary)
@@ -213,7 +286,7 @@ def main() -> int:
             cwd=run_dir,
             stdout=server_log,
             stderr=subprocess.STDOUT,
-            start_new_session=True,
+            **popen_kwargs(),
         )
         server_process._bzm_log_file = server_log  # type: ignore[attr-defined]
         wait_port("127.0.0.1", port)

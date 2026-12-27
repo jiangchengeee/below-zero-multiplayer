@@ -138,6 +138,12 @@ def parse_args() -> argparse.Namespace:
         "--external-host", default="",
         help="使用已部署服务器而不是启动本地服务器，例如 8.148.11.139")
     parser.add_argument(
+        "--transport",
+        choices=("tcp", "kcp"),
+        default="tcp",
+        help="客户端传输方式；KCP 需要服务端以 both 或 kcp 监听",
+    )
+    parser.add_argument(
         "--game-dir",
         default=str(default_game_dir()),
     )
@@ -251,17 +257,32 @@ class WindowsGameProcess:
     def __init__(self, pid: int, log_file: Any):
         self.pid = pid
         self._bzm_log_file = log_file
+        self._last_seen_at = time.monotonic()
+        self._missing_grace_seconds = 90.0
 
     def poll(self) -> int | None:
-        return None if self.pid in list_game_pids() else 0
+        pids = list_game_pids()
+        if not pids:
+            if time.monotonic() - self._last_seen_at < self._missing_grace_seconds:
+                return None
+            return 0
+        self._last_seen_at = time.monotonic()
+        # Steam can show a custom-argument confirmation and replace the
+        # bootstrap process with the real Unity process after approval.
+        # Treat the role as alive while either generation is present and
+        # update the tracked PID for later cleanup.
+        if self.pid not in pids:
+            self.pid = max(pids)
+        return None
 
     def terminate(self) -> None:
-        subprocess.run(
-            ["taskkill", "/PID", str(self.pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+        for pid in list_game_pids() or [self.pid]:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
 
     kill = terminate
 
@@ -418,6 +439,7 @@ def launch_game(
         "BZM_E2E_SINGLE": "1" if args.single_client else "",
         "BZM_E2E_SERVER_HOST": server_host,
         "BZM_E2E_SERVER_PORT": str(port),
+        "BZM_E2E_TRANSPORT": args.transport,
     })
     if args.anonymous_identities:
         profile_role = "host" if role == "host" else "guest"
@@ -467,19 +489,38 @@ def launch_game(
     )
     process._bzm_log_file = stdout_file  # type: ignore[attr-defined]
     if IS_WINDOWS:
-        launcher_pid = process.pid
         deadline = time.monotonic() + 40.0
         real_pid: int | None = None
+        candidate_since: dict[int, float] = {}
         while time.monotonic() < deadline:
-            new_pids = [
+            now = time.monotonic()
+            new_pids = {
                 pid for pid in list_game_pids()
-                if pid not in existing_game_pids and pid != launcher_pid
+                if pid not in existing_game_pids
+            }
+            for pid in new_pids:
+                candidate_since.setdefault(pid, now)
+            for pid in list(candidate_since):
+                if pid not in new_pids:
+                    del candidate_since[pid]
+            stable_pids = [
+                pid for pid, since in candidate_since.items()
+                if now - since >= 2.0
             ]
-            if new_pids:
-                real_pid = max(new_pids)
+            if stable_pids:
+                real_pid = max(stable_pids)
                 break
             time.sleep(0.5)
         if real_pid is None:
+            for pid in list_game_pids():
+                if pid not in existing_game_pids:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                    )
+            stdout_file.close()
             raise RuntimeError(f"{role} 的实际 Unity 游戏进程没有出现")
         stdout_file.close()
         process = WindowsGameProcess(real_pid, stdout_file)
@@ -2296,7 +2337,11 @@ def main() -> int:
             print(f"使用外部服务器：{server_host}:{port}", flush=True)
         else:
             server_log = (run_dir / "server.log").open("wb")
-            server_command = [str(server_binary), "-port", str(port), "-net", "tcp"]
+            server_network = "both" if args.transport == "kcp" else "tcp"
+            server_command = [
+                str(server_binary), "-port", str(port),
+                "-net", server_network,
+            ]
             world_root = run_dir / "worlds"
             if persistent:
                 world_root.mkdir()
@@ -2348,6 +2393,7 @@ def main() -> int:
                 "scenario": args.scenario,
                 "role": args.role_only,
                 "server": f"{server_host}:{port}",
+                "transport": args.transport,
                 "report": report,
                 "run_dir": str(run_dir),
             }
@@ -2658,6 +2704,7 @@ def main() -> int:
             "actor": args.actor,
             "port": port,
             "server_host": server_host,
+            "transport": args.transport,
             "external_server": bool(args.external_host),
             "anonymous_identities": bool(args.anonymous_identities),
             "slot": args.slot,

@@ -16,6 +16,48 @@ def report(role, containers):
 
 
 class PlatformTests(unittest.TestCase):
+    def test_windows_process_follows_steam_relaunch_pid(self):
+        log_file = mock.MagicMock()
+        process = run_container_e2e.WindowsGameProcess(10, log_file)
+
+        with mock.patch.object(
+            run_container_e2e, "list_game_pids", return_value=[20],
+        ):
+            self.assertIsNone(process.poll())
+
+        self.assertEqual(20, process.pid)
+
+    def test_windows_process_tolerates_steam_relaunch_gap(self):
+        with mock.patch.object(
+            run_container_e2e.time, "monotonic", return_value=100.0,
+        ):
+            process = run_container_e2e.WindowsGameProcess(
+                10, mock.MagicMock())
+        with mock.patch.object(
+            run_container_e2e, "list_game_pids", return_value=[],
+        ), mock.patch.object(
+            run_container_e2e.time, "monotonic", return_value=189.0,
+        ):
+            self.assertIsNone(process.poll())
+        with mock.patch.object(
+            run_container_e2e, "list_game_pids", return_value=[],
+        ), mock.patch.object(
+            run_container_e2e.time, "monotonic", return_value=191.0,
+        ):
+            self.assertEqual(0, process.poll())
+
+    def test_windows_process_terminates_replacement_pid(self):
+        process = run_container_e2e.WindowsGameProcess(10, mock.MagicMock())
+
+        with mock.patch.object(
+            run_container_e2e, "list_game_pids", return_value=[20],
+        ), mock.patch.object(run_container_e2e.subprocess, "run") as run:
+            process.terminate()
+
+        command = run.call_args.args[0]
+        self.assertEqual("taskkill", command[0])
+        self.assertIn("20", command)
+
     def test_windows_stop_process_terminates_and_closes_log(self):
         process = mock.MagicMock()
         process.poll.return_value = None

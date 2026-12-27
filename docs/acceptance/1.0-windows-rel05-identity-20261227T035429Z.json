@@ -1,0 +1,49 @@
+{
+  "task": "REL-05",
+  "status": "passed",
+  "recorded_at": "2026-12-27T03:54:29Z",
+  "platform": "Windows Server 2022 Datacenter",
+  "summary_ok": true,
+  "summary_bytes": 8123,
+  "summary_sha256": "90f3dd7a671d7de986ec13c97d494c5d5c49870acab0108a550b62c7b2a2f6f9",
+  "identities": {
+    "first": "anon:28e6eceb57ab09cfb5faf435a5dc53f0",
+    "profile_player2": "anon:2f9f7c13709780b22a18dba12ebcab9a",
+    "recovered": "anon:e91b492f948a4e25d85b0ac448c4bfbf",
+    "recreated_after_delete": "anon:caec7761e9bdd24432278c9d198f29fd"
+  },
+  "cases": {
+    "create": {
+      "ok": true,
+      "identity_source": "local",
+      "identity_outcome": "Created"
+    },
+    "reload": {
+      "ok": true,
+      "identity_source": "local",
+      "identity_outcome": "Loaded",
+      "identity_unchanged": true,
+      "identity_file_bytes_unchanged": true
+    },
+    "profile": {
+      "ok": true,
+      "identity_source": "local",
+      "identity_outcome": "Created",
+      "distinct_from_default": true,
+      "default_file_unchanged": true
+    },
+    "recover": {
+      "ok": true,
+      "identity_source": "local",
+      "identity_outcome": "RecoveredFromCorruption",
+      "corrupt_backup_count": 1,
+      "backup_preserves_original_invalid_contents": true
+    },
+    "delete_create": {
+      "ok": true,
+      "identity_source": "local",
+      "identity_outcome": "Created",
+      "distinct_from_recovered": true
+    }
+  }
+}

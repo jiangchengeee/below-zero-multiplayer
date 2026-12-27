@@ -1,0 +1,47 @@
+{
+  "tasks": [
+    "REL-04",
+    "REL-10"
+  ],
+  "status": "passed",
+  "recorded_at": "2026-12-27T03:54:29Z",
+  "server": "8.148.11.139:7888",
+  "transport": "kcp",
+  "world_id": "world_7efc4f6af8e229fe",
+  "macos_host": {
+    "role": "host",
+    "summary_ok": true,
+    "report_ok": true,
+    "lease_denials": 0,
+    "summary_bytes": 141128,
+    "summary_sha256": "8641368d94d476ddb5e0bb1c7f150d7504414c37d41249790d966ba7e5b02d1c"
+  },
+  "windows_guest": {
+    "role": "guest",
+    "summary_ok": true,
+    "report_ok": true,
+    "e2e_plugin_sha256": "1509231024c390ee2031a0c1da55ccf95d2ed80feac3991a97780f11ed75d4bc",
+    "kcp_conv": 1579335438,
+    "initial_restore_revision": 213,
+    "initial_restore_entities": 720,
+    "entered_world": true,
+    "action": "move",
+    "action_result": "a69577e1-ebf1-4d08-bcc5-6aece961a9e8,11b331bf-e0bf-438d-823d-13d50bbdf66d,343bb3f3-0dee-402c-ab96-48bd255d8974",
+    "summary_bytes": 147707,
+    "summary_sha256": "cbdd8e4bcc4921b2b01e875e35a113f153b87536f98463257c195813c0303ddf"
+  },
+  "lease_notes": {
+    "non_owner_local_notifications_denied": 3,
+    "denied_entities": [
+      "baseruntime:78e711d4-c71b-415b-8f9b-35e7841982dc",
+      "worlditem:918084f4-a867-4663-8a14-9a41a54696a5"
+    ],
+    "automatic_resync": true,
+    "persistent_write_created": false
+  },
+  "authoritative_result": {
+    "target_item_persisted_in_container": "343bb3f3-0dee-402c-ab96-48bd255d8974",
+    "macos_host_final_ownership_matches_windows_guest": true,
+    "tcp_only_regression": false
+  }
+}

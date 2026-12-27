@@ -118,7 +118,8 @@ def main() -> int:
         "client_plugin": (
             ROOT / "src" / "BelowZeroMultiplayer" / "bin" / "Release"
             / "BelowZeroMultiplayer.dll"),
-        "server_macos_amd64": ROOT / "server-go" / "bzm-server",
+        "server_macos_amd64": (
+            ROOT / "server-go" / "bzm-server-darwin-amd64"),
         "server_linux_amd64": ROOT / "server-go" / "bzm-server-linux-amd64",
         "server_windows_amd64": (
             ROOT / "server-go" / "bzm-server-windows-amd64.exe"),
@@ -246,8 +247,8 @@ def main() -> int:
         ],
         "acceptance_index": "docs/acceptance/README.md",
         "scope_notes": [
-            "Windows implementation and cross-build remain in 1.0 scope; physical Windows acceptance is deferred until hardware is available.",
-            "See the compatibility matrix for verified and deferred combinations.",
+            "Windows Server 2022 host/server and Windows Unity client were verified on a real GPU instance, including macOS↔Windows TCP and public KCP.",
+            "See the compatibility matrix for verified platform combinations and explicit non-goals.",
         ],
     }
     output: Path = args.output.resolve()

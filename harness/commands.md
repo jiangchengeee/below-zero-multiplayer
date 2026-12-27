@@ -137,6 +137,26 @@ go test -race ./internal/server \
 
 `persistent-control-room` 只在用户提供的临时存档副本中使用创造模式样本，不能把正式存档改成创造模式。场景通过原版 `Base.SetCell` 放置 ControlRoom，并要求 host/guest/reopen 三端均有活动 `BaseControlRoom`、包含 `CellType 11` 的完整几何和一致的基地 runtime。验证后删除临时副本。
 
+Windows 实机：
+
+```powershell
+# 服务端：当前 Windows 二进制，TCP/KCP 同端口、重启与 ZIP 备份恢复
+C:\bzm\python\python.exe C:\bzm\repo\server\world_restart_e2e.py `
+  --binary C:\bzm\repo\server-go\bzm-server.exe --network both
+
+# 匿名身份：Windows 本地服务器，五段身份生命周期
+C:\bzm\python\python.exe C:\bzm\repo\tools\run_identity_e2e.py `
+  --skip-build --timeout 120
+
+# 跨平台 Unity：一端 --role-only host，另一端以返回的 world-id 运行 guest
+C:\bzm\python\python.exe C:\bzm\repo\tools\run_container_e2e.py `
+  --scenario persistent-world --external-host 8.148.11.139 `
+  --role-only host --transport kcp --settle 240 --after-action 60 `
+  --timeout 420 --skip-build
+```
+
+Windows Unity 必须在远程桌面的交互式 PowerShell 中启动；云助手只适合无界面服务端。Steam 自定义参数确认需要人工点“继续”，测试工具会跨重启 PID 跟踪并保留 90 秒消失宽限。主机与客机两侧 `summary.json` 都为 `ok=true` 后，还必须从服务端权威恢复确认目标写入已持久化；只看客户端动作返回字符串不够。
+
 失败时保留 `summary.json` 与必要的 `result-*.json`、`wait-*.txt` 到 `docs/acceptance/`；不要只保留终端输出。
 
 ## 服务端发布

@@ -1,0 +1,54 @@
+{
+  "task": "REL-02",
+  "status": "passed",
+  "recorded_at": "2026-12-27T03:54:29Z",
+  "platform": {
+    "os": "Windows Server 2022 Datacenter 64-bit",
+    "gpu": "NVIDIA A10-4Q",
+    "gpu_driver": "30.0.14.7404"
+  },
+  "tested_binary": {
+    "file": "bzm-server.exe",
+    "bytes": 7232000,
+    "sha256": "664d0fc2255273160018addf62c433854c483210f10f64e8eb8ee883a90440fc"
+  },
+  "defect_fixed": {
+    "symptom": "coordinator handoff checkpoint failed with sync checkpoints: Access is denied",
+    "cause": "Windows cannot perform portable directory fsync through os.File.Sync",
+    "fix": "flush and close files, atomically rename, and skip directory fsync only on Windows"
+  },
+  "listeners": {
+    "port": 7888,
+    "network": "both",
+    "tcp_listen": true,
+    "udp_listen": true,
+    "tcp_owner_pid": 2164,
+    "udp_owner_pid": 2164,
+    "log_confirmed_tcp_and_udp": true
+  },
+  "restart_and_backup": {
+    "world_id": "world_9c03ab04db1f5fd7",
+    "revision": 22,
+    "network": "both",
+    "backup_zip": "world-root-backup.zip",
+    "backup_sha256": "0f528ae9ef96b97a8b0ff351ec89b044df71e5e0dc7e096bd3ea463a598d2cc6",
+    "deleted_original_world_root_before_restore": true,
+    "restored_state_exactly_equal": true,
+    "covered": [
+      "create",
+      "base import and download",
+      "host and guest join",
+      "runtime, container, energy, base and ghost mutations",
+      "lease denial and coordinator handoff",
+      "close and real Windows process restart",
+      "ZIP backup, delete and restore",
+      "world reopen and materialized consistency"
+    ],
+    "raw_result_sha256": "4b35b1a138c2308281385fc67d70b160b41928cbe5a84e9248cbb8ff8958bd0e"
+  },
+  "source_regression": {
+    "go_test_race": true,
+    "go_vet": true,
+    "macos_restart_e2e_with_both": true
+  }
+}

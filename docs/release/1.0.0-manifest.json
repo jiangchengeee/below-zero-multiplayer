@@ -3,27 +3,27 @@
   "release": "1.0.0",
   "protocol_version": 1,
   "license": "GPL-3.0-only",
-  "generated_at": "2026-12-26T12:11:13+00:00",
+  "generated_at": "2026-12-27T04:00:20+00:00",
   "artifacts": {
     "client_plugin": {
       "file": "BelowZeroMultiplayer.dll",
       "bytes": 563200,
-      "sha256": "368422acf4b9a3bc39818f6ff5cf37bead829d462c130b473208f13754f42a0f"
+      "sha256": "5a02567e6eb54db19da923d2b90cc292d7b869f82a100d6343b9d51a4cb131d7"
     },
     "server_macos_amd64": {
       "file": "bzm-server-darwin-amd64",
       "bytes": 7114768,
-      "sha256": "0f3d78b169cddfaeb84df3fd3a9bfb3ef7dfbd57f14745286a8f98fad9aa9a56"
+      "sha256": "2f5a539eff41ede52e8383b33df1e443dc457411437ffc042909b5fc7efd07ca"
     },
     "server_linux_amd64": {
       "file": "bzm-server-linux-amd64",
       "bytes": 7057568,
-      "sha256": "3822bd77d8d08b83647e71c5010029214f59642f255aebd794cbc6825bdc26a2"
+      "sha256": "d59c7c6d5217689b0bacc1bf2b6a711df40b9f660c12b543df55840c9e7a7566"
     },
     "server_windows_amd64": {
       "file": "bzm-server-windows-amd64.exe",
-      "bytes": 7234560,
-      "sha256": "b9e749739ac4b3dd1af4f80527b9d857d0c02aad3449759b9f31f56b970f6655"
+      "bytes": 7232000,
+      "sha256": "664d0fc2255273160018addf62c433854c483210f10f64e8eb8ee883a90440fc"
     }
   },
   "distribution_files": {
@@ -36,30 +36,30 @@
       "sha256": "40a57e1b6e1a66df598ba5bf0f06ac988ffb76d4725a8eb428a394b4fe00747f"
     },
     "README.md": {
-      "bytes": 4710,
-      "sha256": "3a3014204d49b4319ed7050086da14dd2caa3793a30895ec1862c5e25a593651"
+      "bytes": 4757,
+      "sha256": "22cc50ef4b9d8bd20eceb5ed634f45f21ba4991b0babd115a5d1ffb5fdebe0c9"
     },
     "deploy/systemd/bzm-server.service": {
       "bytes": 314,
       "sha256": "36a0960119ee4e518a0cd93b5b8d413af24ec659ac279bac17db0396871cecac"
     },
     "docs/玩法与身份手册.md": {
-      "bytes": 5376,
-      "sha256": "93d33af23a29e2c1a9d611bb0d392ccceb2515a6ff79c9a802ef0b2255d1614d"
+      "bytes": 5408,
+      "sha256": "31fa9b21884d0eeb2fe07358b710e818d5605e7691dc6526a1e89e4ee983dc6d"
     },
     "docs/1.0兼容矩阵.md": {
-      "bytes": 3439,
-      "sha256": "ee9a65fd2a156670b3a6b34151b57b4ecc202d371f5f535e680df859b1b49e3d"
+      "bytes": 3565,
+      "sha256": "5c3c2666664c4f7f80c8bf9d93edc29ded1316b3909fd1dbdb575a783d728fb3"
     },
     "docs/1.0.0-release-notes.md": {
-      "bytes": 2790,
-      "sha256": "e8c67c2f8a795988c851c8dbb7db4be3b11ea8892cdabc32534d7301674ed312"
+      "bytes": 3297,
+      "sha256": "c8cf9351ad50af29ee8f64e9968437c82a1a53267d91d79e27d4586f90cd336c"
     }
   },
   "source_tree": {
-    "digest_sha256": "dcefebf318feab58951cc7ab743f9efd762e5aa8445d1042be0a8da6be4a123e",
-    "file_count": 323,
-    "uncompressed_bytes": 14211324,
+    "digest_sha256": "2c81dd19036a38a2316945841a492d1ad86cb179721b81cccd110c4f6ce14d3c",
+    "file_count": 334,
+    "uncompressed_bytes": 28426518,
     "excluded": [
       "build caches and binaries",
       "outputs/",
@@ -140,7 +140,7 @@
   ],
   "acceptance_index": "docs/acceptance/README.md",
   "scope_notes": [
-    "Windows implementation and cross-build remain in 1.0 scope; physical Windows acceptance is deferred until hardware is available.",
-    "See the compatibility matrix for verified and deferred combinations."
+    "Windows Server 2022 host/server and Windows Unity client were verified on a real GPU instance, including macOS↔Windows TCP and public KCP.",
+    "See the compatibility matrix for verified platform combinations and explicit non-goals."
   ]
 }

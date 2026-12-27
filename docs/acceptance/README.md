@@ -27,12 +27,26 @@
 | 载具停靠持久化修复与生产部署 | [1.0-dock-persistence-deploy-20261226T113716Z.json](1.0-dock-persistence-deploy-20261226T113716Z.json) |
 | 最终 UI 两档分辨率自动点击与 12 张截图 | [1.0-final-ui-click-20261226T081000Z.json](1.0-final-ui-click-20261226T081000Z.json) |
 | 最终全部非 Windows 可执行回归 | [1.0-final-nonwindows-regression-20261226T082929Z.json](1.0-final-nonwindows-regression-20261226T082929Z.json) |
+| Windows Server 2022 服务端生命周期、监听与备份恢复（REL-02） | [1.0-windows-rel02-server-20261227T035429Z.json](1.0-windows-rel02-server-20261227T035429Z.json) |
+| Windows Unity 主机与 Mac TCP 客机联机（REL-03） | [1.0-windows-rel03-unity-tcp-20261227T035429Z.json](1.0-windows-rel03-unity-tcp-20261227T035429Z.json) |
+| 公网 macOS↔Windows KCP 双端验证（REL-04/REL-10） | [1.0-windows-kcp-rel04-rel10-20261227T035429Z.json](1.0-windows-kcp-rel04-rel10-20261227T035429Z.json) |
+| Windows 匿名身份、profile 与损坏恢复（REL-05） | [1.0-windows-rel05-identity-20261227T035429Z.json](1.0-windows-rel05-identity-20261227T035429Z.json) |
+| 最终三平台产物、Linux 部署清理与公网冒烟 | [1.0.0-final-deploy-20261227T035900Z.json](1.0.0-final-deploy-20261227T035900Z.json) |
 | 条件验收：普通月池对接、控制室恢复与特殊容器 | [1.0-conditional-base-audit-20261226T113338Z.json](1.0-conditional-base-audit-20261226T113338Z.json)（GAM-12/13/16 全部通过） |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |
 | 1.0.0 三平台产物与依赖 manifest | [1.0.0-manifest.json](../release/1.0.0-manifest.json) |
 
 生产与 E2E 严格构建均为 0 警告；生产 DLL 禁止测试入口与环境覆盖，E2E 产物独立输出到 `src/BelowZeroMultiplayer/bin/E2E/`。
+
+### Windows 实机收口
+
+- Windows Server 2022、NVIDIA A10-4Q、驱动 `30.0.14.7404`。REL-02 发现并修复了目录 `Sync()` 在 Windows 上返回 `Access is denied` 的产品缺陷；文件本身先 flush/close，Windows 跳过不可用的目录 fsync，macOS/Linux 语义不变。
+- `world_2126ef6c0b500fc2`：真实 `bzm-server.exe` 完成 TCP/KCP 同端口监听、创建/导入/加入/修改、协调者交接、关世界、重启、ZIP 备份、删除原 world-root 后还原并再次打开；revision 22、容器/能源/基地/GHOST/玩家状态均与预期一致。
+- `world_e3908e0e4dd36a76`：Windows Unity host 真机创建并保持在线；Mac TCP guest 加入、移动物品并返回 `ok=true`。服务端恢复确认物品 UID `a69577e1-…` 最终位于目标容器 `343bb3f3-…`，源容器 `11b331bf-…` 不再包含它。
+- `world_7efc4f6af8e229fe`：Mac KCP host 与 Windows KCP guest 经公网服务端同时在线；Windows 客机恢复 revision 213，完成物品移动并返回 `ok=true`，Mac 主机与 Windows 客机最终容器归属一致，服务端权威恢复一致。3 个本地 `baseruntime/worlditem` 非 owner 通知被 lease 拒绝后自动回滚重同步，未形成持久写入，目标容器动作成功。
+- REL-05 五段结果均为 `ok=true`：`create=Created`、`reload=Loaded` 且字节不变、`profile=Created` 且身份不同、`recover=RecoveredFromCorruption` 且备份保留原损坏内容、`delete-create=Created` 且生成新身份。
+- Windows 上真实 Unity 由交互式桌面会话启动。云助手后台会话无法显示 GUI；Steam 自定义参数确认/重启造成的 PID 空档由测试工具宽限处理，不改变生产插件。
 
 ### 最终 UI 截图
 

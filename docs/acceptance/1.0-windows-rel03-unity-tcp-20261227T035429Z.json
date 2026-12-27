@@ -1,0 +1,40 @@
+{
+  "task": "REL-03",
+  "status": "passed",
+  "recorded_at": "2026-12-27T03:54:29Z",
+  "platform": {
+    "windows": "Windows Server 2022 Datacenter",
+    "macos_client": "Steam 1.22.53872",
+    "server": "8.148.11.139:7888",
+    "transport": "tcp"
+  },
+  "windows_unity_host": {
+    "unity": "2019.4.36f1",
+    "bepinex": "5.4.23.5",
+    "e2e_plugin_sha256": "1509231024c390ee2031a0c1da55ccf95d2ed80feac3991a97780f11ed75d4bc",
+    "gpu_renderer": "NVIDIA A10-4Q",
+    "role": "host",
+    "world_id": "world_e3908e0e4dd36a76",
+    "result_ok": true,
+    "result_bytes": 89090,
+    "result_sha256": "01bb6d6e684474e364b9be5d9781317e319a35bdc2423046b452c8623dabdcc7",
+    "real_world_ready": true
+  },
+  "macos_guest": {
+    "role": "guest",
+    "world_id": "world_e3908e0e4dd36a76",
+    "summary_ok": true,
+    "report_ok": true,
+    "action": "move",
+    "action_result": "a69577e1-ebf1-4d08-bcc5-6aece961a9e8,11b331bf-e0bf-438d-823d-13d50bbdf66d,343bb3f3-0dee-402c-ab96-48bd255d8974",
+    "lease_denials": 0,
+    "summary_bytes": 136206,
+    "summary_sha256": "c20330e1f4f32ba6fc9178b2fc9475bc9fecfd16cd04fdf80ee13bbea0d5bb48"
+  },
+  "authoritative_restore": {
+    "world_id": "world_e3908e0e4dd36a76",
+    "final_item_container": "343bb3f3-0dee-402c-ab96-48bd255d8974",
+    "source_container_no_longer_contains_item": true,
+    "destination_container_contains_item": true
+  }
+}

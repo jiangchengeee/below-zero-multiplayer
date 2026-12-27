@@ -1,0 +1,62 @@
+{
+  "release": "1.0.0",
+  "recorded_at": "2026-12-27T04:00:00Z",
+  "decision": "go",
+  "task_board": {
+    "total": 84,
+    "completed": 80,
+    "release_blockers_open": 0,
+    "non_blocking_deferred": [
+      "GAM-02",
+      "GAM-14",
+      "GAM-15",
+      "UX-04"
+    ]
+  },
+  "final_artifacts": {
+    "client_plugin": {
+      "bytes": 563200,
+      "sha256": "5a02567e6eb54db19da923d2b90cc292d7b869f82a100d6343b9d51a4cb131d7"
+    },
+    "server_macos_amd64": {
+      "bytes": 7114768,
+      "sha256": "2f5a539eff41ede52e8383b33df1e443dc457411437ffc042909b5fc7efd07ca"
+    },
+    "server_linux_amd64": {
+      "bytes": 7057568,
+      "sha256": "d59c7c6d5217689b0bacc1bf2b6a711df40b9f660c12b543df55840c9e7a7566"
+    },
+    "server_windows_amd64": {
+      "bytes": 7232000,
+      "sha256": "664d0fc2255273160018addf62c433854c483210f10f64e8eb8ee883a90440fc"
+    }
+  },
+  "verification": {
+    "go_test_race": true,
+    "go_vet": true,
+    "core_tests_passed": 38,
+    "tool_tests_passed": 17,
+    "production_build_warnings": 0,
+    "e2e_build_warnings": 0,
+    "release_surface_audit_ok": true,
+    "windows_server_rel02": "passed-final-artifact",
+    "windows_unity_rel03": "passed",
+    "macos_windows_kcp_rel04": "passed",
+    "windows_identity_rel05": "passed",
+    "public_kcp_rel10": "passed",
+    "linux_final_deploy_smoke": "passed",
+    "macos_final_binary_restart_backup": "passed",
+    "non_windows_regression": "1.0-final-nonwindows-regression-20261226T082929Z.json"
+  },
+  "evidence": [
+    "docs/acceptance/1.0-windows-rel02-server-20261227T035429Z.json",
+    "docs/acceptance/1.0-windows-rel03-unity-tcp-20261227T035429Z.json",
+    "docs/acceptance/1.0-windows-kcp-rel04-rel10-20261227T035429Z.json",
+    "docs/acceptance/1.0-windows-rel05-identity-20261227T035429Z.json",
+    "docs/acceptance/1.0.0-final-deploy-20261227T035900Z.json",
+    "docs/acceptance/1.0-release-surface-20261227T035641Z.json"
+  ],
+  "release_tag": "v1.0.0",
+  "release_url": "https://github.com/jiangchengeee/below-zero-multiplayer/releases/tag/v1.0.0",
+  "maintenance_backlog": "docs/maintenance-backlog.md"
+}

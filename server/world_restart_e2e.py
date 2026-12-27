@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import shutil
@@ -320,7 +321,13 @@ def choose_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def start_server(binary: Path, root: Path, port: int, log_path: Path) -> subprocess.Popen[bytes]:
+def start_server(
+    binary: Path,
+    root: Path,
+    port: int,
+    log_path: Path,
+    network: str = "tcp",
+) -> subprocess.Popen[bytes]:
     log_file = log_path.open("wb")
     process_kwargs: dict[str, Any]
     if IS_WINDOWS:
@@ -330,7 +337,8 @@ def start_server(binary: Path, root: Path, port: int, log_path: Path) -> subproc
     else:
         process_kwargs = {"start_new_session": True}
     process = subprocess.Popen(
-        [str(binary), "-net", "tcp", "-port", str(port), "-world-root", str(root)],
+        [str(binary), "-net", network, "-port", str(port),
+         "-world-root", str(root)],
         stdin=subprocess.DEVNULL,
         stdout=log_file,
         stderr=subprocess.STDOUT,
@@ -363,12 +371,18 @@ def stop_server(process: subprocess.Popen[bytes]) -> None:
     process._test_log.close()  # type: ignore[attr-defined]
 
 
-def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
+def run_scenario(
+    binary: Path,
+    work_dir: Path,
+    port: int,
+    network: str = "tcp",
+) -> dict[str, Any]:
     root = work_dir / "worlds"
     root.mkdir()
     host_identity = "anon:74f9c1a83bd47e2e9613a6f4d2e8c105"
     guest_identity = "anon:00000000000000000000000000000002"
-    server = start_server(binary, root, port, work_dir / "server-1.log")
+    server = start_server(
+        binary, root, port, work_dir / "server-1.log", network)
     host: WorldClient | None = None
     guest: WorldClient | None = None
     try:
@@ -611,7 +625,15 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
     if manifest["latest_revision"] != 22 or manifest["checkpoint_revision"] != 22:
         raise RuntimeError(f"unexpected manifest revisions: {manifest}")
 
-    server = start_server(binary, root, port, work_dir / "server-2.log")
+    backup_stem = work_dir / "world-root-backup"
+    backup_zip = Path(
+        shutil.make_archive(str(backup_stem), "zip", root_dir=root))
+    backup_sha256 = hashlib.sha256(backup_zip.read_bytes()).hexdigest()
+    shutil.rmtree(root)
+    shutil.unpack_archive(str(backup_zip), str(root))
+
+    server = start_server(
+        binary, root, port, work_dir / "server-2.log", network)
     reopened: WorldClient | None = None
     try:
         reopened = WorldClient(port=port, host="127.0.0.1", name="guest-again",
@@ -732,6 +754,9 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             "ok": True,
             "world_id": world_id,
             "revision": restored.revision,
+            "network": network,
+            "backup_zip": backup_zip.name,
+            "backup_sha256": backup_sha256,
             "restored": actual,
         }
     finally:
@@ -746,6 +771,12 @@ def main() -> int:
         "--binary",
         type=Path,
         help="直接测试预编译服务端；指定后跳过 go build",
+    )
+    parser.add_argument(
+        "--network",
+        choices=("tcp", "kcp", "both"),
+        default="tcp",
+        help="传给服务端的 -net 模式；协议检查仍走 TCP",
     )
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
@@ -762,7 +793,8 @@ def main() -> int:
                 cwd=SERVER_DIR, check=True)
         elif not binary.is_file():
             raise FileNotFoundError(f"找不到服务端二进制：{binary}")
-        result = run_scenario(binary, work_dir, choose_port())
+        result = run_scenario(
+            binary, work_dir, choose_port(), args.network)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     finally:

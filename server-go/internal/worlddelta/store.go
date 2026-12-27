@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -710,6 +711,13 @@ func writeAtomic(files fileSystem, path string, data []byte) error {
 }
 
 func syncDirectory(files fileSystem, path string) error {
+	// Windows does not expose a portable directory fsync through os.File:
+	// Sync on a directory handle fails with Access is denied. The checkpoint
+	// file itself is flushed and closed before the atomic rename, and the
+	// rename remains ordered by the filesystem.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	dir, err := files.Open(path)
 	if err != nil {
 		return err
