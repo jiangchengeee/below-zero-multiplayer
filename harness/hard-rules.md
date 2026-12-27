@@ -40,3 +40,4 @@
 27. **加入者出生不能复用假复活点**。`RESPAWN hasBed=0` 是剧情默认点，只能丢弃，不能传给 `MovePlayerToRespawnPoint`。下载同一存档后若加入者已在房主附近，必须保留游戏建立的 `currentInterior` 和出生状态，不能再强制 `SetPosition`/清室内状态；否则会从出生舱或海蛟号掉出去。
 28. **恢复期租约不能互相拖垮**。`baseruntime` 由当前协调者单独发布，跟随端不得观察本地原生变化后抢写；高频/大对象租约 TTL 必须覆盖低帧率恢复窗口（15 秒），超时只取消超时的 entity，不能清空其他 entity 的队列；迟到 grant 要立即 release。快捷栏绑定等异步重建物品完成后才能恢复，空槽用 `null` 而不是空 UID，避免恢复时 NullReference 和重同步风暴。
 29. **同一台 Mac 双开必须顺序启动**。两个 Unity 进程共享 `saved_DA4F` 运行态目录；必须在没有第二实例驻留主菜单时先启动房主、加载原存档并进入世界，再启动加入者。并发启动两个主菜单会让房主误落旧陆地坐标，即使 `slot0000` 与 `saved_DA4F` 文件本身完全正确。
+30. **未准备完的 World 必须完全不可发现**。公开大厅和精确 UID 搜索都只返回 `ACTIVE + base 完整 + runtime 存在 + 当前协调者已发送 INWORLD` 的 World；在此之前提前 `WORLD_JOIN` 必须返回 `room_not_ready`。客户端进入持久世界后先留 3 秒恢复稳定窗口再发 `INWORLD`。“我的房间”用独立 `WORLD_LIST "" mine` 管理查询，不受公开可见门槛影响。

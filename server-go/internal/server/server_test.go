@@ -246,7 +246,7 @@ func TestPersistentWorldManagementLifecycle(t *testing.T) {
 	}
 	srv.handleWorldList(client, proto.Message{
 		Type: proto.TypeWorldList,
-		Args: []string{""},
+		Args: []string{"", "mine"},
 	})
 	item := strings.Split(string(<-client.Send), " ")
 	if item[0] != "WORLD_ITEM" || item[1] != worldID || item[3] != "READY" {

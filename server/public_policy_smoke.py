@@ -44,12 +44,12 @@ def run(host: str, port: int) -> dict:
             raise RuntimeError(f"private create failed: {created}")
         private_id = created[1]
 
-        empty_ids = [row[1] for row in list_rooms(player)]
-        if public_id not in empty_ids or private_id in empty_ids:
-            raise RuntimeError("public/private lobby visibility mismatch")
-        exact = list_rooms(player, private_id)
-        if len(exact) != 1 or exact[0][1] != private_id or exact[0][13] != "":
-            raise RuntimeError(f"private exact UID search mismatch: {exact}")
+        if list_rooms(player):
+            raise RuntimeError("unprepared worlds leaked into the lobby")
+        for hidden_id in (public_id, private_id):
+            if list_rooms(player, hidden_id):
+                raise RuntimeError(
+                    f"unprepared world was found by exact UID: {hidden_id}")
 
         icon_b64 = base64.b64encode(
             (Path(__file__).resolve().parent.parent / "assets" / "bzm_newgame.jpg")
@@ -62,6 +62,17 @@ def run(host: str, port: int) -> dict:
         creator.send("WORLD_OPEN", public_id)
         if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
             raise RuntimeError("public open failed")
+        if list_rooms(player) or list_rooms(player, public_id):
+            raise RuntimeError("ACTIVE world became visible before host INWORLD")
+        player.send("WORLD_JOIN", public_id)
+        not_ready = player.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if not_ready != ["WORLD_ERROR", "join", "room_not_ready"]:
+            raise RuntimeError(f"early join was not rejected: {not_ready}")
+
+        creator.send("INWORLD")
+        empty_ids = [row[1] for row in list_rooms(player)]
+        if public_id not in empty_ids or private_id in empty_ids:
+            raise RuntimeError("ready public/private lobby visibility mismatch")
         detail_row = list_rooms(player, public_id)[0]
         if detail_row[15] != "1" or detail_row[16] != creator.identity \
                 or detail_row[17] != "生存  ·  17 小时 26 分钟  ·  Test" \
@@ -146,9 +157,10 @@ def run(host: str, port: int) -> dict:
             "port": port,
             "public_world": public_id,
             "private_world": private_id,
-            "public_visible_in_empty_lobby": True,
+            "unprepared_hidden_from_lobby_and_uid": True,
+            "early_join_rejected_until_inworld": True,
+            "public_visible_only_after_inworld": True,
             "private_hidden_in_empty_lobby": True,
-            "private_exact_uid_search": True,
             "detail_metadata_and_member_preview": True,
             "save_screenshot_preview": True,
             "apply_pending_approve_reject": True,

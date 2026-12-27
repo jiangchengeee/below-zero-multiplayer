@@ -824,9 +824,13 @@ namespace BelowZeroMultiplayer
                 return;
             }
 
-            // Always send one argument: empty lists public rooms, non-empty
-            // searches by exact World UID.
-            Sender("WORLD_LIST", new[] { (search ?? "").Trim() });
+            // Empty normal query lists public rooms; non-empty searches by
+            // exact UID. "mine" is the separate management view and includes
+            // offline/unready rooms owned or previously joined by this player.
+            if (forMyRooms)
+                Sender("WORLD_LIST", new[] { "", "mine" });
+            else
+                Sender("WORLD_LIST", new[] { (search ?? "").Trim() });
         }
 
         private void DoCreateRoom()

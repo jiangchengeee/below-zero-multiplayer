@@ -86,7 +86,7 @@ var clientMessageShapes = map[string]clientShape{
 	TypeWorldBatch:  exactArgs(1, 0),
 
 	TypeWorldCreate:          rangeArgs(2, 4, 0, 1),
-	TypeWorldList:            rangeArgs(0, 1),
+	TypeWorldList:            rangeArgs(0, 2),
 	TypeWorldOpen:            exactArgs(1, 0),
 	TypeWorldJoin:            exactArgs(1, 0),
 	TypeWorldClose:           exactArgs(1, 0),

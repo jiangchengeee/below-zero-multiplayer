@@ -134,6 +134,7 @@ func TestLegitimateOptionalEmptyArgumentsRemainAllowed(t *testing.T) {
 		{Type: TypeHello, Args: []string{"Legacy", ""}},
 		{Type: TypeHand, Args: []string{""}},
 		{Type: TypeRoomList, Args: []string{""}},
+		{Type: TypeWorldList, Args: []string{"", "mine"}},
 		{Type: TypeRoomCreate, Args: []string{"", "4", "open", "1", "", ""}},
 		{
 			Type: TypeContSync,

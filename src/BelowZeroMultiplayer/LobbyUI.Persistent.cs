@@ -911,6 +911,9 @@ namespace BelowZeroMultiplayer
                     return Loc.T("你还不是这个房间的成员，请先加入", "You are not a member of this room yet");
                 case "not_ready":
                     return Loc.T("房间还没有可用的基础存档", "The room has no base save yet");
+                case "room_not_ready":
+                    return Loc.T("房间还在准备中，请等房主进入世界后再加入",
+                        "The room is still preparing; wait until the host enters the world");
                 case "not_coordinator":
                     return Loc.T("只有当前协调者可以保存并关闭房间", "Only the current coordinator can close the room");
                 case "session_full":

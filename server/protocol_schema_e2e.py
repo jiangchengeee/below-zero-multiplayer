@@ -115,7 +115,13 @@ def main() -> int:
         if response != ["WORLD_LIST_END"]:
             raise RuntimeError(f"world list response: {response}")
 
-        connection.send("WORLD_LIST", "one", "two")
+        connection.send("WORLD_LIST", "", "mine")
+        response = read_until(connection, {"WORLD_LIST_END", "ERROR"})
+        cases.append({"name": "world-list-my-rooms", "response": response})
+        if response != ["WORLD_LIST_END"]:
+            raise RuntimeError(f"my rooms list response: {response}")
+
+        connection.send("WORLD_LIST", "one", "two", "three")
         response = read_until(connection, {"ERROR"})
         cases.append({"name": "world-list-too-many-args", "response": response})
         if response != ["ERROR", "protocol_invalid"]:

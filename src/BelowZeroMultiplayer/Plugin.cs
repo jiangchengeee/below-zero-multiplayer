@@ -903,6 +903,9 @@ namespace BelowZeroMultiplayer
             if (_ui.IsInWorldSession && !_worldRestoreReady) return;
             if (Player.main == null || WaitScreen.IsWaiting) return;
             if (_spawnNearHost) return;   // 出生传送还没做完
+            if (_ui.IsInWorldSession
+                && Time.unscaledTime - _worldRestoreLoadedAt < 3f)
+                return; // 给初始 baseline/拓扑/物品恢复留出稳定窗口
             _inWorldAnnounced = true;
             _net.Send("INWORLD");
             _containerReplication.RequestPublish(0.25f);

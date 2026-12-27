@@ -60,6 +60,14 @@ func TestWorldCreateListApplicationAndApprovalHandlers(t *testing.T) {
 		t.Fatalf("creator open = %v", opened)
 	}
 
+	// ACTIVE is still not discoverable before the host sends INWORLD.
+	srv.handleWorldList(applicant, proto.Message{Args: []string{""}})
+	assertNextMessage(t, applicant, proto.TypeWorldListEnd)
+	srv.handleWorldJoin(applicant, proto.Message{Args: []string{worldID}})
+	assertNextMessage(t, applicant, "WORLD_ERROR join room_not_ready")
+
+	// The host's real gameplay-ready signal opens the room to discovery/join.
+	srv.inWorld[creator] = true
 	srv.handleWorldList(applicant, proto.Message{Args: []string{""}})
 	item := strings.Split(string(<-applicant.Send), " ")
 	if len(item) != 21 || item[0] != proto.TypeWorldItem ||
@@ -115,7 +123,7 @@ func TestWorldCreateListApplicationAndApprovalHandlers(t *testing.T) {
 	}
 }
 
-func TestLobbyFiltersOfflineWorldsButExactSearchStillFindsThem(t *testing.T) {
+func TestLobbyAndExactSearchHideWorldUntilHostInWorld(t *testing.T) {
 	srv, manager := newPolicyServer(t)
 	creatorID, _ := identity.SteamID64("76561199684221131")
 	viewerID, _ := identity.SteamID64("76561199684221132")
@@ -129,15 +137,16 @@ func TestLobbyFiltersOfflineWorldsButExactSearchStillFindsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := manager.ImportBase(creatorID, record.ID,
+		bytes.NewReader([]byte("base")),
+		world.BaseFile{Path: "gameinfo.json", Size: 4}); err != nil {
+		t.Fatal(err)
+	}
 
 	srv.handleWorldList(viewer, proto.Message{Args: []string{""}})
 	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
 
 	srv.handleWorldList(viewer, proto.Message{Args: []string{record.ID}})
-	item := strings.Split(string(<-viewer.Send), " ")
-	if item[0] != proto.TypeWorldItem || item[1] != record.ID {
-		t.Fatalf("exact search for offline world = %v", item)
-	}
 	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
 
 	creator := &hub.Client{
@@ -145,11 +154,32 @@ func TestLobbyFiltersOfflineWorldsButExactSearchStillFindsThem(t *testing.T) {
 		Send: make(chan []byte, 8),
 	}
 	srv.clients[2] = creator
+	srv.handleWorldOpen(creator, proto.Message{Args: []string{record.ID}})
+	assertSessionMessage(t, creator, "")
+
+	// Connected/active are not enough: both list and exact UID search remain
+	// empty until the host has completed load/spawn and sent INWORLD.
 	srv.handleWorldList(viewer, proto.Message{Args: []string{""}})
-	item = strings.Split(string(<-viewer.Send), " ")
+	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
+	srv.handleWorldList(viewer, proto.Message{Args: []string{record.ID}})
+	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
+	srv.handleWorldJoin(viewer, proto.Message{Args: []string{record.ID}})
+	assertNextMessage(t, viewer, "WORLD_ERROR join room_not_ready")
+
+	srv.inWorld[creator] = true
+	srv.handleWorldList(viewer, proto.Message{Args: []string{""}})
+	item := strings.Split(string(<-viewer.Send), " ")
 	if item[0] != proto.TypeWorldItem || item[1] != record.ID ||
-		item[2] != "Offline%20public" || item[20] != "creator" {
-		t.Fatalf("online world lobby item = %v", item)
+		item[2] != "Offline%20public" ||
+		item[3] != "ACTIVE" || item[20] != "creator" {
+		t.Fatalf("ready world lobby item = %v", item)
+	}
+	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
+
+	srv.handleWorldList(viewer, proto.Message{Args: []string{record.ID}})
+	searched := strings.Split(string(<-viewer.Send), " ")
+	if searched[0] != proto.TypeWorldItem || searched[1] != record.ID {
+		t.Fatalf("ready world exact search = %v", searched)
 	}
 	assertNextMessage(t, viewer, proto.TypeWorldListEnd)
 }

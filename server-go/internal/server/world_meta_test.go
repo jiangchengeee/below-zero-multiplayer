@@ -64,7 +64,7 @@ func TestWorldImportMetaAndIconPreview(t *testing.T) {
 		world.BaseFile{Path: "gameinfo.json", Size: 4}); err != nil {
 		t.Fatal(err)
 	}
-	srv.handleWorldList(creator, proto.Message{Args: []string{""}})
+	srv.handleWorldList(creator, proto.Message{Args: []string{"", "mine"}})
 	item, err := proto.Parse(string(<-creator.Send))
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestLegacyBaseBackfillsSavePresentation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv.handleWorldList(creator, proto.Message{Args: []string{""}})
+	srv.handleWorldList(creator, proto.Message{Args: []string{"", "mine"}})
 	item, err := proto.Parse(string(<-creator.Send))
 	if err != nil {
 		t.Fatal(err)

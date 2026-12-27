@@ -299,7 +299,12 @@ func (f *worldSessionFixture) openAndRead(
 	} else {
 		f.server.handleWorldOpen(client, msg)
 	}
-	return assertSessionMessage(t, client, "")
+	response := assertSessionMessage(t, client, "")
+	// Most session fixtures model the normal post-INWORLD path. Discovery and
+	// join-gating tests explicitly remove this marker before exercising the
+	// preparation window.
+	f.server.inWorld[client] = true
+	return response
 }
 
 func assertSessionMessage(t *testing.T, client *hub.Client, want string) proto.Message {

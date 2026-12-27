@@ -1248,10 +1248,24 @@ func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 	if len(msg.Args) > 0 {
 		query = msg.Arg(0)
 	}
-	records, err := s.worlds.ListLobby(actor, query)
+	mine := len(msg.Args) > 1 && msg.Arg(1) == "mine"
+	if len(msg.Args) > 1 && !mine {
+		s.worldError(c, "list", "invalid_policy")
+		return
+	}
+	var records []world.Record
+	var err error
+	if mine {
+		records, err = s.worlds.ListFor(actor)
+	} else {
+		records, err = s.worlds.ListLobby(actor, query)
+	}
 	for _, record := range records {
 		record = s.ensureLegacySaveMeta(record)
-		if query == "" && !s.worldHasOnlineMember(record) {
+		if !mine && !s.worldReadyForDiscovery(record) {
+			continue
+		}
+		if !mine && query == "" && !s.worldHasOnlineMember(record) {
 			continue
 		}
 		creator := 0
@@ -1298,6 +1312,26 @@ func (s *Server) handleWorldList(c *hub.Client, msg proto.Message) {
 	}
 }
 
+// worldReadyForDiscovery keeps a World out of the lobby and exact-UID search
+// until all host preparation is complete. ACTIVE alone is too early: the
+// manifest becomes active before the host uploads/loads the save, restores
+// materialized state, spawns, and sends INWORLD.
+func (s *Server) worldReadyForDiscovery(record world.Record) bool {
+	if record.Status != world.StatusActive || record.BaseSaveID == "" ||
+		len(record.BaseFiles) == 0 {
+		return false
+	}
+	runtimeRoom, ok := s.worldRuntime.get(record.ID)
+	if !ok || runtimeRoom == nil {
+		return false
+	}
+	host, ok := s.clientOf(runtimeRoom.HostID)
+	if !ok || host == nil || host.Room != runtimeRoom {
+		return false
+	}
+	return s.inWorld[host]
+}
+
 func (s *Server) handleWorldOpen(c *hub.Client, msg proto.Message) {
 	s.openWorldSession(c, msg.Arg(0), false)
 }
@@ -1325,6 +1359,15 @@ func (s *Server) openWorldSession(c *hub.Client, worldID string, join bool) {
 		return
 	}
 	if join {
+		readyRecord, readyErr := s.worlds.Get(worldID)
+		if readyErr != nil {
+			s.worldError(c, "join", worldErrorCode(readyErr))
+			return
+		}
+		if !s.worldReadyForDiscovery(readyRecord) {
+			s.worldError(c, "join", "room_not_ready")
+			return
+		}
 		record, pending, err := s.worlds.RequestJoin(actor, worldID)
 		if err != nil {
 			s.worldError(c, "join", worldErrorCode(err))
