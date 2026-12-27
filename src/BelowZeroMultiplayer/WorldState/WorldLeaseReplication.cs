@@ -17,8 +17,14 @@ namespace BelowZeroMultiplayer.WorldState
         private const string Granted = "LEASE_GRANTED";
         private const string Denied = "LEASE_DENIED";
         private const string Transient = "transient";
-        private const int LeaseTtlMs = 3000;
-        private const double RequestTimeout = 5.0;
+        // World restoration and KCP catch-up can keep Unity below 10 FPS for
+        // several seconds. A 3 second lease can expire after LEASE_GRANTED
+        // but before the queued entity mutation reaches the server, producing
+        // false "not_owned" responses and whole-world resync storms. Server
+        // disconnect cleanup releases transient leases; 15 seconds only
+        // bounds a live but wedged writer.
+        private const int LeaseTtlMs = 15000;
+        private const double RequestTimeout = 10.0;
 
         private sealed class Mutation
         {
@@ -121,7 +127,12 @@ namespace BelowZeroMultiplayer.WorldState
 
             Request request = _requests[expired];
             string entity = request.Mutation.Entity;
-            ResetSession();
+            // Cancel only the timed-out entity. Clearing every in-flight
+            // lease here discarded unrelated topology/container mutations and
+            // left their owning subsystems permanently marked pending.
+            _requests.Remove(expired);
+            _inFlight.Remove(entity);
+            _queues.Remove(entity);
             Plugin.Log.LogWarning("BZM-LEASE 超时，重新同步世界: " + entity);
             _plugin.RequestMaterializedWorldResync();
         }
@@ -168,7 +179,12 @@ namespace BelowZeroMultiplayer.WorldState
         {
             Request request;
             if (!_requests.TryGetValue(msg.Arg(0), out request))
+            {
+                // A late grant after timeout must not hold the server lease
+                // for the full TTL and block another client from writing.
+                _plugin.SendWorldState(Release, msg.Arg(1));
                 return true;
+            }
             _requests.Remove(msg.Arg(0));
             string entity = msg.Arg(1);
             if (!string.Equals(entity, request.Mutation.Entity, StringComparison.Ordinal))

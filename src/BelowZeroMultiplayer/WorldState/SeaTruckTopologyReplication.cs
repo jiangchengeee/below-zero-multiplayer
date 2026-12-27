@@ -86,6 +86,13 @@ namespace BelowZeroMultiplayer.WorldState
 
         public void OnRestoreComplete()
         {
+            // MarkWorldRestoreComplete resets the shared lease queues. Any
+            // topology proposal in flight before this restore is no longer
+            // tracked, so clear its pending latch and publish from fresh
+            // materialized state on the next tick.
+            _pending = false;
+            _pendingLocal = null;
+            _hasPendingLocal = false;
             _restoreComplete = true;
             _timer = 0f;
         }

@@ -48,6 +48,7 @@ namespace BelowZeroMultiplayer.WorldState
         private int _applying;
         private int _pendingSpawns;
         private string[] _quickBindings = new string[0];
+        private bool _quickBindingsDirty;
 
         public UnityPlayerStateWorld(Plugin plugin)
         {
@@ -169,13 +170,14 @@ namespace BelowZeroMultiplayer.WorldState
                 ReconcileEquipment(inventory, snapshot.Equipment);
                 _quickBindings = new string[Math.Max(0,
                     inventory.quickSlots != null ? inventory.quickSlots.GetSlotCount() : 0)];
-                for (int i = 0; i < _quickBindings.Length; i++) _quickBindings[i] = "";
                 foreach (KeyValuePair<int, string> pair in snapshot.QuickSlots)
                 {
-                    if (pair.Key >= 0 && pair.Key < _quickBindings.Length)
+                    if (pair.Key >= 0 && pair.Key < _quickBindings.Length
+                        && !string.IsNullOrEmpty(pair.Value))
                         _quickBindings[pair.Key] = pair.Value;
                 }
-                RestoreQuickBindings(inventory);
+                _quickBindingsDirty = true;
+                TryRestoreQuickBindings(inventory);
                 ApplyVitals(snapshot);
             }
             finally
@@ -305,6 +307,7 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 if (go != null) UnityEngine.Object.Destroy(go);
                 _pendingSpawns--;
+                TryRestoreQuickBindings(Inventory.main);
                 yield break;
             }
             UniqueIdentifier ui = go.GetComponent<UniqueIdentifier>();
@@ -325,13 +328,14 @@ namespace BelowZeroMultiplayer.WorldState
                 {
                     InstallInInventory(inventory.container, pickupable);
                 }
-                RestoreQuickBindings(inventory);
             }
             _pendingSpawns--;
+            TryRestoreQuickBindings(inventory);
         }
 
-        private void RestoreQuickBindings(Inventory inventory)
+        private void TryRestoreQuickBindings(Inventory inventory)
         {
+            if (!_quickBindingsDirty || _pendingSpawns > 0) return;
             try
             {
                 if (inventory != null && inventory.quickSlots != null
@@ -348,9 +352,14 @@ namespace BelowZeroMultiplayer.WorldState
                     if (notify != null)
                         notify.Invoke(inventory.quickSlots, null);
                 }
+                _quickBindingsDirty = false;
             }
             catch (Exception e)
             {
+                // A snapshot can legitimately bind a slot to an item that the
+                // native restore rejected. Do not retry that incomplete table
+                // for every later reconstructed item.
+                _quickBindingsDirty = false;
                 Plugin.Log.LogWarning("BZM-PLAYER 恢复快捷栏失败: " + e.Message);
             }
         }

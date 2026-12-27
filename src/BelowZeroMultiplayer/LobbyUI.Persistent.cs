@@ -56,6 +56,8 @@ namespace BelowZeroMultiplayer
         private volatile int _worldDownloadTotal;
         private volatile int _worldDownloadReceived;
         private volatile string _worldDownloadError;
+        private volatile bool _worldDownloadRetryRequested;
+        private int _worldDownloadAttempts;
         private string _worldSessionId;
         private int _worldCoordinatorPid;
         private int _pendingWorldCoordinatorPid;
@@ -490,6 +492,8 @@ namespace BelowZeroMultiplayer
             _worldDownloadSizes.Clear();
             _worldDownloadReceived = 0;
             _worldDownloadError = null;
+            _worldDownloadRetryRequested = false;
+            _worldDownloadAttempts = 0;
             _hint.text = Loc.T("正在准备房间存档…", "Preparing room save…");
             if (Sender != null) Sender("WORLD_DOWNLOAD_REQ", new[] { worldID });
         }
@@ -519,6 +523,8 @@ namespace BelowZeroMultiplayer
             _pendingWorldCoordinatorPid = 0;
             _worldReadySlot = null;
             _downloadedWorldID = null;
+            _worldDownloadRetryRequested = false;
+            _worldDownloadAttempts = 0;
             _pendingWorldRestoreID = null;
             _worldRestoreRevision = 0;
             _worldResyncInFlight = false;
@@ -789,6 +795,16 @@ namespace BelowZeroMultiplayer
                     Loc.T("正在下载存档… {0}%", "Downloading save… {0}%"),
                     percent);
             }
+            if (_worldDownloadRetryRequested && !_worldDownloading && Sender != null)
+            {
+                _worldDownloadRetryRequested = false;
+                _worldDownloadPaths.Clear();
+                _worldDownloadSizes.Clear();
+                _worldDownloadReceived = 0;
+                _hint.text = Loc.T("存档下载不完整，正在重试…",
+                    "Save download was incomplete; retrying…");
+                Sender("WORLD_DOWNLOAD_REQ", new[] { _worldDownloadID });
+            }
             if (_worldDownloadError != null)
             {
                 _hint.text = _worldDownloadError;
@@ -800,6 +816,7 @@ namespace BelowZeroMultiplayer
         {
             if (_worldDownloading || _worldDownloadPaths.Count != fileCount) return;
             _worldDownloading = true;
+            _worldDownloadAttempts++;
             _worldDownloadTotal = Math.Max(1, total);
             _worldDownloadReceived = 0;
             string worldID = _worldDownloadID;
@@ -855,11 +872,15 @@ namespace BelowZeroMultiplayer
                     _downloadedWorldHostPid = _pendingWorldCoordinatorPid;
                     _worldReadySlot = slot;
                     _pendingWorldRestoreID = worldID;
+                _worldDownloadRetryRequested = false;
                 }
                 catch (Exception e)
                 {
                     _worldDownloadError = "Room download failed: " + e.Message;
                     Plugin.Log.LogWarning("BZM: World 下载失败: " + e);
+                if (_worldDownloadAttempts < 3
+                    && !string.IsNullOrEmpty(_worldDownloadID))
+                    _worldDownloadRetryRequested = true;
                 }
                 finally { _worldDownloading = false; }
             });
