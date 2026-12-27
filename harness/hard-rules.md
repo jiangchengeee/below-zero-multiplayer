@@ -25,7 +25,7 @@
 
 13. **生产与测试编译期隔离**。生产固定 `BzmE2E=false`，不得携带 `BZM_E2E_*`、测试 driver、ForTest 操作或测试文件日志；Unity 测试统一构建 `bin/E2E` 并临时安装、结束后恢复。
 14. **真实 E2E 必须验证据**：等待双方 ready barrier；检查 Harmony 挂载日志、协议错误、结果 JSON 和清理状态。慢加载/超时只能记失败，不能推断门控成功。发布前必须至少走一次正式客户端主菜单 `Ctrl+R` 路径，不能只测持久 World E2E。
-15. **同机多开使用进程隔离槽和独立 identity/profile**；测试清理只碰可确定属于已退出测试进程的 `bzm_p<pid>_*`，不能动正常存档或活进程目录。`persistent-newgame` 由原版入口生成的 `slotNNNN` 必须记录运行前基线，并在测试进程结束后只删除本轮新增的槽位；任何运行前已有的 `slot*`/`saved_*` 都不能动，否则零分钟测试档会污染正式创建列表并冒充“已有存档续玩”。
+15. **同机多开使用进程隔离槽和独立 identity/profile**；测试清理只碰可确定属于已退出测试进程的 `bzm_p<pid>_*`，不能动正常存档或活进程目录。`persistent-newgame` 由原版入口生成的 `slotNNNN` 必须记录运行前基线，并在测试进程结束后只删除本轮新增的槽位；任何运行前已有的 `slot*`/`saved_*` 都不能动，否则零分钟测试档会污染正式创建列表并冒充“已有存档续玩”。`saved_DA4F` 即使与 `slot0000` 逐字节相同，也是游戏使用的当前玩家运行态目录；删掉后导入 `slot0000` 会丢失运行时载具/位置，回退到旧陆地出生点。
 16. **部署先备份后替换**：备份 binary、unit 和 world-root；停止 systemd → 替换 → 启动 → 核对 active、hash、TCP/KCP 监听和日志中的 `-world-root`。
 17. **`INWORLD` 是 live durable 投递边界**。未 `INWORLD` 的成员不接收持续字段增量；进入世界时从服务器当前 materialized 状态补发，客户端进入 gameplay 后按帧限量应用。presence 与 simulation ownership 属于元数据，仍需在加载期同步，不能一起延后。
 18. **原版开始界面不能当作普通背景**：它叠在 ScreenSpaceOverlay UGUI 上，只提高 Canvas `sortingOrder` 无效。插件弹窗打开时必须暂存并隐藏原版主菜单与开场警告，关闭时恢复；同时用真实 `GraphicRaycaster` 点击和截图确认没有原版控件混入。
