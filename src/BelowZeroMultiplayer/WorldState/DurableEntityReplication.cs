@@ -169,6 +169,7 @@ namespace BelowZeroMultiplayer.WorldState
             bool owns = _simulations.CanAuthor(
                 observation.Kind + ":" + observation.Uid);
             if (observation.Kind == "basemachine" && !owns) return null;
+            if (observation.Kind == "creature" && !owns) return null;
             // Base runtime fields are driven by every client's local Unity
             // scene, not by a per-entity simulation owner. Treat the World
             // coordinator as their authority; otherwise a joining follower

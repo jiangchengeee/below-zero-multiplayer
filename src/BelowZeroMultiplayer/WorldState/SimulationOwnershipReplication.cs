@@ -47,6 +47,7 @@ namespace BelowZeroMultiplayer.WorldState
             public bool IsRenewal;
             public bool Exclusive;
             public bool Interactive;
+            public bool Sent;
             public double SentAt;
             public Action Granted;
             public Action<string> Denied;
@@ -120,6 +121,7 @@ namespace BelowZeroMultiplayer.WorldState
         {
             if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldRestoreReady)
                 return;
+            FlushDeferredInteractive();
             _updateTimer += Time.unscaledDeltaTime;
             if (_updateTimer < 0.5f) return;
             _updateTimer = 0f;
@@ -218,6 +220,7 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 Entity = entity,
                 Exclusive = true,
+                Sent = true,
                 SentAt = Time.unscaledTime,
             };
             _pendingEntities.Add(entity);
@@ -236,11 +239,6 @@ namespace BelowZeroMultiplayer.WorldState
         {
             if (string.IsNullOrEmpty(uid)) return true;
             if (!_plugin.IsPersistentWorldSession) return true;
-            if (!_plugin.IsWorldRestoreReady)
-            {
-                InvokeDenied(onDenied, "restore_not_ready");
-                return false;
-            }
 
             string entity = "vehicle:" + uid;
             Owner owner;
@@ -285,13 +283,15 @@ namespace BelowZeroMultiplayer.WorldState
                 Entity = entity,
                 Exclusive = true,
                 Interactive = true,
+                Sent = _plugin.IsWorldRestoreReady,
                 SentAt = Time.unscaledTime,
                 Granted = onGranted,
                 Denied = onDenied,
             };
             _pendingEntities.Add(entity);
-            _plugin.SendWorldState(Acquire, requestId, entity,
-                "exclusive", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
+            if (_plugin.IsWorldRestoreReady)
+                _plugin.SendWorldState(Acquire, requestId, entity,
+                    "exclusive", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
             return false;
         }
 
@@ -527,6 +527,7 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 Entity = entity,
                 Exclusive = exclusive,
+                Sent = true,
                 SentAt = Time.unscaledTime,
             };
             _pendingEntities.Add(entity);
@@ -542,6 +543,7 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 Entity = entity,
                 IsRenewal = true,
+                Sent = true,
                 SentAt = Time.unscaledTime,
             };
             _pendingEntities.Add(entity);
@@ -732,6 +734,23 @@ namespace BelowZeroMultiplayer.WorldState
                 _retryAfter[request.Entity] =
                     Time.unscaledTime + RetrySeconds;
                 InvokeDenied(request.Denied, "timeout");
+            }
+        }
+
+        private void FlushDeferredInteractive()
+        {
+            if (!_plugin.IsWorldRestoreReady) return;
+            foreach (KeyValuePair<string, Request> pair in _requests)
+            {
+                Request request = pair.Value;
+                if (request == null || request.Sent || request.IsRenewal
+                    || !request.Exclusive || !request.Interactive)
+                    continue;
+                request.Sent = true;
+                request.SentAt = Time.unscaledTime;
+                _plugin.SendWorldState(Acquire, pair.Key, request.Entity,
+                    "exclusive",
+                    LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
             }
         }
 

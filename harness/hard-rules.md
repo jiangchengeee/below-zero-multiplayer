@@ -41,3 +41,4 @@
 28. **恢复期租约不能互相拖垮**。`baseruntime` 由当前协调者单独发布，跟随端不得观察本地原生变化后抢写；高频/大对象租约 TTL 必须覆盖低帧率恢复窗口（15 秒），超时只取消超时的 entity，不能清空其他 entity 的队列；迟到 grant 要立即 release。快捷栏绑定等异步重建物品完成后才能恢复，空槽用 `null` 而不是空 UID，避免恢复时 NullReference 和重同步风暴。
 29. **同一台 Mac 双开必须顺序启动**。两个 Unity 进程共享 `saved_DA4F` 运行态目录；必须在没有第二实例驻留主菜单时先启动房主、加载原存档并进入世界，再启动加入者。并发启动两个主菜单会让房主误落旧陆地坐标，即使 `slot0000` 与 `saved_DA4F` 文件本身完全正确。
 30. **未准备完的 World 必须完全不可发现**。公开大厅和精确 UID 搜索都只返回 `ACTIVE + base 完整 + runtime 存在 + 当前协调者已发送 INWORLD` 的 World；在此之前提前 `WORLD_JOIN` 必须返回 `room_not_ready`。客户端进入持久世界后先留 3 秒恢复稳定窗口再发 `INWORLD`。“我的房间”用独立 `WORLD_LIST "" mine` 管理查询，不受公开可见门槛影响。
+31. **恢复阻塞只能影响当前对象**。非 simulation owner 不得写生物的任一持久字段，避免双方为同一 `creature:<uid>` 抢世界租约并触发整世界恢复；同步期间点击驾驶应排队，`restore_ready` 后自动发送，不要求玩家重复点击。快捷栏只绑定 inventory/equipment 中确实存在的 UID，并在异步重建结束后恢复。

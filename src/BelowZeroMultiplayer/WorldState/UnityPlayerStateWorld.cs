@@ -341,6 +341,17 @@ namespace BelowZeroMultiplayer.WorldState
                 if (inventory != null && inventory.quickSlots != null
                     && _quickBindings.Length == inventory.quickSlots.GetSlotCount())
                 {
+                    // RestoreBinding dereferences the bound InventoryItem.
+                    // Drop entries whose reconstructed item was rejected or
+                    // is still absent instead of letting native code throw
+                    // NullReferenceException for the whole binding table.
+                    for (int i = 0; i < _quickBindings.Length; i++)
+                    {
+                        string uid = _quickBindings[i];
+                        if (string.IsNullOrEmpty(uid)) continue;
+                        if (!InventoryContainsUid(inventory, uid))
+                            _quickBindings[i] = null;
+                    }
                     inventory.quickSlots.RestoreBinding(_quickBindings);
                     System.Reflection.MethodInfo notify =
                         inventory.quickSlots.GetType().GetMethod(
@@ -360,8 +371,27 @@ namespace BelowZeroMultiplayer.WorldState
                 // native restore rejected. Do not retry that incomplete table
                 // for every later reconstructed item.
                 _quickBindingsDirty = false;
-                Plugin.Log.LogWarning("BZM-PLAYER 恢复快捷栏失败: " + e.Message);
+                Plugin.Log.LogWarning("BZM-PLAYER 恢复快捷栏失败: " + e);
             }
+        }
+
+        private static bool InventoryContainsUid(Inventory inventory, string uid)
+        {
+            if (inventory == null || string.IsNullOrEmpty(uid)) return false;
+            if (inventory.container != null
+                && FindInContainer(inventory.container, uid) != null)
+                return true;
+            if (inventory.equipment == null) return false;
+            Dictionary<string, InventoryItem>.Enumerator slots =
+                inventory.equipment.GetEquipment();
+            while (slots.MoveNext())
+            {
+                InventoryItem item = slots.Current.Value;
+                if (item != null && item.item != null
+                    && UnityContainerWorld.ItemUid(item.item) == uid)
+                    return true;
+            }
+            return false;
         }
 
         private static void ApplyVitals(PlayerStateSnapshot snapshot)
