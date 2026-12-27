@@ -31,6 +31,64 @@ namespace BelowZeroMultiplayer
 
 namespace BelowZeroMultiplayer
 {
+    /// <summary>
+    /// Only the native undock lifecycle may turn a previously attached
+    /// vehicle into an idle gravity body. A transient docking-reference loss
+    /// must not let it drift away.
+    /// </summary>
+    [HarmonyPatch(typeof(Dockable), "OnUndockingComplete")]
+    internal static class DockableUndockBoundaryPatch
+    {
+        static void Postfix(Dockable __instance)
+        {
+            WorldState.VehicleLocalPhysicsGate
+                .NotifyIntentionalUndock(__instance);
+        }
+    }
+
+    /// <summary>
+    /// SeaTruckDockingBay's explicit eject/enter hand actions bypass
+    /// OnUndockingComplete. Mark only those user actions as intentional.
+    /// Generic SetDocked(null) also happens during load and must not make a
+    /// persisted docked vehicle fall.
+    /// </summary>
+    internal static class SeaTruckDockActionBoundary
+    {
+        private static readonly FieldInfo DockedObject =
+            AccessTools.Field(
+                typeof(SeaTruckDockingBay), "dockedObject");
+
+        public static void Mark(SeaTruckDockingBay bay)
+        {
+            if (bay == null || DockedObject == null) return;
+            Dockable dockable = DockedObject.GetValue(bay) as Dockable;
+            if (dockable != null)
+                WorldState.VehicleLocalPhysicsGate
+                    .NotifyIntentionalUndock(dockable);
+        }
+    }
+
+    [HarmonyPatch(typeof(SeaTruckDockingBay), "OnClickEjectDocked")]
+    internal static class SeaTruckDockEjectBoundaryPatch
+    {
+        static void Prefix(SeaTruckDockingBay __instance)
+        {
+            SeaTruckDockActionBoundary.Mark(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(SeaTruckDockingBay), "OnClickExosuit")]
+    internal static class SeaTruckDockEnterBoundaryPatch
+    {
+        static void Prefix(SeaTruckDockingBay __instance)
+        {
+            SeaTruckDockActionBoundary.Mark(__instance);
+        }
+    }
+}
+
+namespace BelowZeroMultiplayer
+{
     internal static class VehicleEntryPatchSupport
     {
         private static float _lastDeniedAt = -999f;

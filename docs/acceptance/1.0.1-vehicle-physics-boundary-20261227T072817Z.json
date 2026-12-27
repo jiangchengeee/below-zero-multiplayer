@@ -1,0 +1,13 @@
+{
+  "protocol_version": 3,
+  "ok": true,
+  "docked": {
+    "drift_m": 0.0000432005,
+    "uid": "54003be8-b0a2-4928-968a-d57b5af19828",
+    "debug": "uid=54003be8-b0a2-4928-968a-d57b5af19828;parent=align;local=(0.000, 0.000, 0.000);world=(-156.943, -7.211, -484.327);isDocked=True;serializedDocked=True;kinematic=True;forces=0/24"
+  },
+  "detached": {
+    "action_result": "seaTruck_idle=0.000|exosuit=54003be8-b0a2-4928-968a-d57b5af19828|drop=0.869",
+    "debug": "uid=54003be8-b0a2-4928-968a-d57b5af19828;parent=SerializerEmptyGameObject;local=(-153.323, -6.243, -467.630);world=(-153.323, -6.243, -467.630);isDocked=False;serializedDocked=True;kinematic=False;forces=24/24"
+  }
+}

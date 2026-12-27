@@ -38,7 +38,10 @@
 | 1.0.1 服务端审计：协议 v3 普通持久世界三端恢复 | [1.0.1-server-audit-persistent-world-20261227T060349Z.json](1.0.1-server-audit-persistent-world-20261227T060349Z.json) |
 | 1.0.1 服务端审计：原版驾驶入口最终回归 | [1.0.1-server-audit-vehicle-entry-20261227T060349Z.json](1.0.1-server-audit-vehicle-entry-20261227T060349Z.json) |
 | 1.0.1 服务端审计：海蛟号乘客与拓扑最终回归 | [1.0.1-server-audit-seatruck-passenger-20261227T060349Z.json](1.0.1-server-audit-seatruck-passenger-20261227T060349Z.json) |
-| 1.0.1 服务端审计后生产/测试发布面 | [1.0-release-surface-20261227T060616Z.json](1.0-release-surface-20261227T060616Z.json) |
+| 1.0.1 海虾号停靠父节点、物理冻结与主动脱离下沉 | [1.0.1-vehicle-physics-boundary-20261227T072817Z.json](1.0.1-vehicle-physics-boundary-20261227T072817Z.json) |
+| 1.0.1 UI 自动点击与无重叠：960×600 | [1.0.1-ui-click-960x600-20261227T070115Z.json](1.0.1-ui-click-960x600-20261227T070115Z.json) |
+| 1.0.1 UI 自动点击与无重叠：1280×720 | [1.0.1-ui-click-1280x720-20261227T070115Z.json](1.0.1-ui-click-1280x720-20261227T070115Z.json) |
+| 1.0.1 载具物理修复后生产/测试发布面 | [1.0-release-surface-20261227T073023Z.json](1.0-release-surface-20261227T073023Z.json) |
 | 条件验收：普通月池对接、控制室恢复与特殊容器 | [1.0-conditional-base-audit-20261226T113338Z.json](1.0-conditional-base-audit-20261226T113338Z.json)（GAM-12/13/16 全部通过） |
 | 公开仓库卫生 | [1.0-public-repo-hygiene-20261225T193300Z.json](1.0-public-repo-hygiene-20261225T193300Z.json) |
 | GPL-3.0 许可证与第三方声明 | [1.0-gpl-license-20261226T020811Z.json](1.0-gpl-license-20261226T020811Z.json) |

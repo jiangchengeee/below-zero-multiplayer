@@ -23,6 +23,7 @@ namespace BelowZeroMultiplayer
         private WorldRuntimeReplication _worldRuntimeReplication;
         private WorldLeaseReplication _worldLeaseReplication;
         private SimulationOwnershipReplication _simulationOwnership;
+        private VehicleLocalPhysicsGate _vehiclePhysicsGate;
         private SeaTruckTopologyReplication _seaTruckTopology;
 #if BZM_E2E
         private WorldStateTestDriver _worldStateTestDriver;
@@ -949,7 +950,87 @@ namespace BelowZeroMultiplayer
             return IsWorldCoordinator;
         }
 
+        internal bool CanPublishVehicleEntity(string uid)
+        {
+            return _simulationOwnership != null
+                && _simulationOwnership.CanPublishVehicleEntity(uid);
+        }
+
+        internal bool IsVehicleRemotelyDriven(string uid)
+        {
+            return _simulationOwnership != null
+                && _simulationOwnership.IsVehicleRemotelyDriven(uid);
+        }
+
 #if BZM_E2E
+        internal string UndockExosuitForTest()
+        {
+            Exosuit[] suits = UnityEngine.Object.FindObjectsOfType<Exosuit>();
+            for (int i = 0; i < suits.Length; i++)
+            {
+                Exosuit suit = suits[i];
+                if (suit == null) continue;
+                UniqueIdentifier ui = suit.GetComponent<UniqueIdentifier>();
+                Dockable dock = FindOwnedDockable(ui);
+                if (ui == null || dock == null || !dock.isDocked) continue;
+                try
+                {
+                    System.Reflection.FieldInfo bayField =
+                        typeof(Dockable).GetField(
+                            "bay",
+                            System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.NonPublic);
+                    VehicleDockingBay bay =
+                        bayField != null
+                            ? bayField.GetValue(dock) as VehicleDockingBay
+                            : null;
+                    if (bay != null)
+                    {
+                        bay.SetVehicleUndocked();
+                        return ui.Id;
+                    }
+                    // Some representative saves use a non-VehicleDockingBay
+                    // IDockingBay implementation. Release the Dockable state
+                    // directly and place the suit in open water so this test
+                    // validates gravity, not a platform collider.
+                    System.Reflection.MethodInfo setter =
+                        typeof(Dockable).GetMethod(
+                            "SetDocked",
+                            System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.Public
+                            | System.Reflection.BindingFlags.NonPublic);
+                    if (setter == null || setter.GetParameters().Length != 2
+                        || Player.main == null)
+                        return "";
+                    Type dockType = setter.GetParameters()[1].ParameterType;
+                    setter.Invoke(dock, new object[]
+                    {
+                        null, Enum.ToObject(dockType, 0),
+                    });
+                    WorldState.VehicleLocalPhysicsGate
+                        .NotifyIntentionalUndock(dock);
+                    UnityEngine.Vector3 target =
+                        Player.main.transform.position
+                        + UnityEngine.Vector3.up * 2f;
+                    Rigidbody body = dock.rb != null
+                        ? dock.rb : suit.GetComponent<Rigidbody>();
+                    if (body != null)
+                    {
+                        body.position = target;
+                        body.velocity = UnityEngine.Vector3.zero;
+                        body.angularVelocity = UnityEngine.Vector3.zero;
+                    }
+                    suit.transform.position = target;
+                    return ui.Id;
+                }
+                catch
+                {
+                    return "";
+                }
+            }
+            return "";
+        }
+
         internal int VehicleEntryDenialCountForTest
         {
             get

@@ -109,6 +109,14 @@ namespace BelowZeroMultiplayer.WorldState
         private double _vehicleEntryAt;
         private double _vehicleEntryDrivingAt;
         private int _vehicleEntryDenialsBefore;
+        private Dictionary<string, UnityEngine.Vector3>
+            _vehicleIdleStart;
+        private float _vehicleIdleDrift;
+        private string _vehicleDriftUid = "";
+        private int _vehiclePhysicsStage;
+        private string _vehiclePhysicsUid = "";
+        private float _vehiclePhysicsStartY;
+        private double _vehiclePhysicsAt;
         private int _conditionalBaseStage;
         private double _conditionalBaseStageAt;
         private Base _conditionalBase;
@@ -224,7 +232,13 @@ namespace BelowZeroMultiplayer.WorldState
                     if (_scenario == "persistent-machine-takeover"
                         && _role == "guest")
                         afterAction = Math.Min(afterAction, 3.0);
-                    if (now - _phaseAt >= afterAction) Advance(Phase.Done);
+                    if (now - _phaseAt >= afterAction)
+                    {
+                        if (_vehicleIdleStart != null)
+                            _vehicleIdleDrift = CaptureVehicleDrift(
+                                _vehicleIdleStart);
+                        Advance(Phase.Done);
+                    }
                     break;
             }
         }
@@ -729,6 +743,8 @@ namespace BelowZeroMultiplayer.WorldState
                             || _action == "creaturemissingtarget")
                         && _actionActor == "both")))
             {
+                if (_scenario == "persistent-world")
+                    _vehicleIdleStart = CaptureVehiclePositions();
                 Advance(Phase.AfterAction);
                 return;
             }
@@ -939,6 +955,11 @@ namespace BelowZeroMultiplayer.WorldState
             if (_action == "vehicleentrydeny")
             {
                 TickVehicleEntryDeny();
+                return;
+            }
+            if (_action == "vehiclerestingphysics")
+            {
+                TickVehicleRestingPhysics();
                 return;
             }
             if (_action == "baseconditional")
@@ -1796,6 +1817,73 @@ namespace BelowZeroMultiplayer.WorldState
             Advance(Phase.AfterAction);
         }
 
+        private void TickVehicleRestingPhysics()
+        {
+            double now = Plugin.Clock.Elapsed.TotalSeconds;
+            if (_vehiclePhysicsStage == 0)
+            {
+                _vehicleIdleStart = CaptureVehiclePositions();
+                _vehiclePhysicsAt = now;
+                _vehiclePhysicsStage = 1;
+                return;
+            }
+            if (_vehiclePhysicsStage == 1)
+            {
+                if (now - _vehiclePhysicsAt < 3.0) return;
+                _vehicleIdleDrift = CaptureVehicleDrift(
+                    _vehicleIdleStart);
+                if (_vehicleIdleDrift > 0.5f)
+                {
+                    Fail("停靠/无人静置场景的海蛟号发生漂移 "
+                        + _vehicleIdleDrift.ToString("F2",
+                            CultureInfo.InvariantCulture)
+                        + " uid=" + _vehicleDriftUid);
+                    return;
+                }
+                _vehiclePhysicsUid =
+                    _plugin.UndockExosuitForTest();
+                UniqueIdentifier dockedUi;
+                if (string.IsNullOrEmpty(_vehiclePhysicsUid)
+                    || !UniqueIdentifier.TryGetIdentifier(
+                        _vehiclePhysicsUid, out dockedUi)
+                    || dockedUi == null)
+                {
+                    Fail("没有找到可脱离月池的海虾号");
+                    return;
+                }
+                _vehiclePhysicsStartY =
+                    dockedUi.transform.position.y;
+                _vehiclePhysicsAt = now;
+                _vehiclePhysicsStage = 2;
+                return;
+            }
+            if (_vehiclePhysicsStage != 2) return;
+            if (now - _vehiclePhysicsAt < 5.0) return;
+            UniqueIdentifier fallingUi;
+            if (!UniqueIdentifier.TryGetIdentifier(
+                    _vehiclePhysicsUid, out fallingUi)
+                || fallingUi == null)
+            {
+                Fail("脱离后的海虾号对象消失");
+                return;
+            }
+            float drop = _vehiclePhysicsStartY
+                - fallingUi.transform.position.y;
+            _actionResult = "seaTruck_idle="
+                + _vehicleIdleDrift.ToString("F3",
+                    CultureInfo.InvariantCulture)
+                + "|exosuit=" + _vehiclePhysicsUid
+                + "|drop=" + drop.ToString("F3",
+                    CultureInfo.InvariantCulture);
+            if (drop < 0.2f)
+            {
+                Fail("脱离后的无人海虾号没有受重力下沉: "
+                    + drop.ToString("F3", CultureInfo.InvariantCulture));
+                return;
+            }
+            Advance(Phase.AfterAction);
+        }
+
         private void Advance(Phase phase)
         {
             _phase = phase;
@@ -1846,6 +1934,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-seatruck-fault"
                     || _scenario == "persistent-seatruck-passenger"
                     || _scenario == "persistent-vehicle-entry"
+                    || _scenario == "persistent-idle-physics"
                     || _scenario == "persistent-machines"
                     || _scenario == "persistent-machine-conflict"
                     || _scenario == "persistent-machine-takeover"
@@ -1946,6 +2035,13 @@ namespace BelowZeroMultiplayer.WorldState
             json.Append("  \"lease_denials\": ").Append(_plugin.LeaseDenialCountForTest).Append(",\n");
             json.Append("  \"vehicle_entry_denials\": ")
                 .Append(_plugin.VehicleEntryDenialCountForTest).Append(",\n");
+            json.Append("  \"vehicle_idle_drift\": ")
+                .Append(_vehicleIdleDrift.ToString("R",
+                    CultureInfo.InvariantCulture)).Append(",\n");
+            json.Append("  \"vehicle_idle_drift_uid\": ")
+                .Append(Quote(_vehicleDriftUid)).Append(",\n");
+            json.Append("  \"vehicle_exosuit_debug\": ")
+                .Append(Quote(CaptureExosuitDebug())).Append(",\n");
             json.Append("  \"identity\": ")
                 .Append(Quote(_plugin.NetworkPlayerIdentity)).Append(",\n");
             json.Append("  \"display_name\": ")
@@ -2289,6 +2385,128 @@ namespace BelowZeroMultiplayer.WorldState
             File.WriteAllText(temp, contents, new UTF8Encoding(false));
             if (File.Exists(path)) File.Delete(path);
             File.Move(temp, path);
+        }
+
+        private static Dictionary<string, UnityEngine.Vector3>
+            CaptureVehiclePositions()
+        {
+            Dictionary<string, UnityEngine.Vector3> result =
+                new Dictionary<string, UnityEngine.Vector3>(
+                    StringComparer.Ordinal);
+            SeaTruckSegment[] segments =
+                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            for (int i = 0; i < segments.Length; i++)
+            {
+                SeaTruckSegment segment = segments[i];
+                if (segment == null) continue;
+                string uid = Plugin.UidOf(segment.transform);
+                if (!string.IsNullOrEmpty(uid))
+                    result[uid] = segment.transform.position;
+            }
+            Exosuit[] suits =
+                UnityEngine.Object.FindObjectsOfType<Exosuit>();
+            for (int i = 0; i < suits.Length; i++)
+            {
+                if (suits[i] == null) continue;
+                string uid = Plugin.UidOf(suits[i].transform);
+                if (!string.IsNullOrEmpty(uid))
+                    result[uid] = suits[i].transform.position;
+            }
+            Hoverbike[] bikes =
+                UnityEngine.Object.FindObjectsOfType<Hoverbike>();
+            for (int i = 0; i < bikes.Length; i++)
+            {
+                if (bikes[i] == null) continue;
+                string uid = Plugin.UidOf(bikes[i].transform);
+                if (!string.IsNullOrEmpty(uid))
+                    result[uid] = bikes[i].transform.position;
+            }
+            return result;
+        }
+
+        private float CaptureVehicleDrift(
+            Dictionary<string, UnityEngine.Vector3> start)
+        {
+            if (start == null || start.Count == 0) return 0f;
+            float maximum = 0f;
+            SeaTruckSegment[] segments =
+                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            for (int i = 0; i < segments.Length; i++)
+            {
+                SeaTruckSegment segment = segments[i];
+                if (segment == null) continue;
+                string uid = Plugin.UidOf(segment.transform);
+                UnityEngine.Vector3 previous;
+                if (!start.TryGetValue(uid, out previous)) continue;
+                float distance = UnityEngine.Vector3.Distance(
+                    previous, segment.transform.position);
+                if (distance > maximum)
+                {
+                    maximum = distance;
+                    _vehicleDriftUid = uid;
+                }
+            }
+            Exosuit[] suits =
+                UnityEngine.Object.FindObjectsOfType<Exosuit>();
+            for (int i = 0; i < suits.Length; i++)
+            {
+                if (suits[i] == null) continue;
+                string uid = Plugin.UidOf(suits[i].transform);
+                UnityEngine.Vector3 previous;
+                if (!start.TryGetValue(uid, out previous)) continue;
+                float distance = UnityEngine.Vector3.Distance(
+                    previous, suits[i].transform.position);
+                if (distance > maximum)
+                {
+                    maximum = distance;
+                    _vehicleDriftUid = uid;
+                }
+            }
+            Hoverbike[] bikes =
+                UnityEngine.Object.FindObjectsOfType<Hoverbike>();
+            for (int i = 0; i < bikes.Length; i++)
+            {
+                if (bikes[i] == null) continue;
+                string uid = Plugin.UidOf(bikes[i].transform);
+                UnityEngine.Vector3 previous;
+                if (!start.TryGetValue(uid, out previous)) continue;
+                float distance = UnityEngine.Vector3.Distance(
+                    previous, bikes[i].transform.position);
+                if (distance > maximum)
+                {
+                    maximum = distance;
+                    _vehicleDriftUid = uid;
+                }
+            }
+            return maximum;
+        }
+
+        private static string CaptureExosuitDebug()
+        {
+            Exosuit[] suits =
+                UnityEngine.Object.FindObjectsOfType<Exosuit>();
+            if (suits == null || suits.Length == 0) return "";
+            Exosuit suit = suits[0];
+            UniqueIdentifier ui = suit.GetComponent<UniqueIdentifier>();
+            Dockable dock = suit.GetComponentInParent<Dockable>();
+            Rigidbody body = suit.GetComponent<Rigidbody>();
+            WorldForces[] forces =
+                suit.GetComponentsInChildren<WorldForces>(true);
+            int enabledForces = 0;
+            for (int i = 0; i < forces.Length; i++)
+                if (forces[i] != null && forces[i].enabled)
+                    enabledForces++;
+            UnityEngine.Vector3 local = suit.transform.localPosition;
+            UnityEngine.Vector3 world = suit.transform.position;
+            return "uid=" + (ui != null ? ui.Id : "")
+                + ";parent=" + (suit.transform.parent != null
+                    ? suit.transform.parent.name : "")
+                + ";local=" + local.ToString("F3")
+                + ";world=" + world.ToString("F3")
+                + ";isDocked=" + (dock != null && dock.isDocked)
+                + ";serializedDocked=" + (dock != null && dock.docked)
+                + ";kinematic=" + (body != null && body.isKinematic)
+                + ";forces=" + enabledForces + "/" + forces.Length;
         }
 
         private static string ReadTextIfExists(string path)

@@ -324,6 +324,7 @@ namespace BelowZeroMultiplayer
             _seaTruckTopology =
                 new SeaTruckTopologyReplication(this, _worldLeaseReplication);
             _simulationOwnership = new SimulationOwnershipReplication(this);
+            _vehiclePhysicsGate = new VehicleLocalPhysicsGate(this);
             _containerReplication = new ContainerReplication(this, _worldLeaseReplication);
             _energyReplication = new EnergyReplication(
                 this, _worldLeaseReplication);
@@ -914,6 +915,8 @@ namespace BelowZeroMultiplayer
                     _instance._seaTruckTopology.ResetSession();
                 if (_instance._simulationOwnership != null)
                     _instance._simulationOwnership.ResetSession();
+                if (_instance._vehiclePhysicsGate != null)
+                    _instance._vehiclePhysicsGate.ResetSession();
                 WorldState.Patches.BaseMachineActivity.ResetSession();
                 if (_instance._energyReplication != null)
                     _instance._energyReplication.ResetSession();
@@ -1462,6 +1465,7 @@ namespace BelowZeroMultiplayer
             _worldLeaseReplication.Update();
             _seaTruckTopology.Update();
             _simulationOwnership.Update();
+            _vehiclePhysicsGate.Update();
             _energyReplication.Update();
             _baseReplication.Update();
             _durableEntityReplication.Update();
@@ -2257,6 +2261,7 @@ namespace BelowZeroMultiplayer
                         _worldLeaseReplication.ResetSession();
                         _seaTruckTopology.ResetSession();
                         _simulationOwnership.ResetSession();
+                        _vehiclePhysicsGate.ResetSession();
                         WorldState.Patches.BaseMachineActivity.ResetSession();
                         _baseReplication.ResetSession();
                         _durableEntityReplication.ResetSession();

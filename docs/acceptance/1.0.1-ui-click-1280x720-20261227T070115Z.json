@@ -1,0 +1,7 @@
+﻿{
+  "ok": true,
+  "error": "",
+  "steps": ["open ok", "wait_button ok: 创建房间", "check_layout ok", "click ok: 我的房间 -> 我的房间", "wait_text ok: 我创建的", "check_layout ok", "close ok"],
+  "screen": "1280x720",
+  "scene": "PreStartScreen"
+}

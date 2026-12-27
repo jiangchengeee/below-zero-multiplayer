@@ -156,15 +156,10 @@ namespace BelowZeroMultiplayer.WorldState
             if (string.IsNullOrEmpty(entity)) return true;
             if (!_plugin.IsPersistentWorldSession) return true;
             if (!_plugin.IsWorldRestoreReady) return false;
-            if (HasActiveLocalOwner(entity)) return true;
-            if (!_plugin.IsWorldCoordinator) return false;
-
-            // Compatibility for rolling upgrades and the gap before the first
-            // SIM_CHANGED: the coordinator may exercise the legacy fallback
-            // only while no live remote owner is known.
-            Owner owner;
-            return !_owners.TryGetValue(entity, out owner)
-                || !IsOwnerActive(entity, owner) || owner.PlayerId == 0;
+            // Match the server exactly. A coordinator may not publish AI,
+            // machine or vehicle fields until it has acquired this entity's
+            // simulation ownership through the normal request path.
+            return HasActiveLocalOwner(entity);
         }
 
         public bool CanPublishVehicleEntity(string uid)
@@ -177,6 +172,22 @@ namespace BelowZeroMultiplayer.WorldState
             return _owners.TryGetValue(entity, out owner)
                 && owner != null
                 && owner.PlayerId == _plugin.NetworkPlayerId
+                && string.Equals(owner.Kind, "exclusive",
+                    StringComparison.Ordinal)
+                && IsOwnerActive(entity, owner);
+        }
+
+        public bool IsVehicleRemotelyDriven(string uid)
+        {
+            if (string.IsNullOrEmpty(uid)
+                || !_plugin.IsPersistentWorldSession)
+                return false;
+            string entity = "vehicle:" + uid;
+            Owner owner;
+            return _owners.TryGetValue(entity, out owner)
+                && owner != null
+                && owner.PlayerId != 0
+                && owner.PlayerId != _plugin.NetworkPlayerId
                 && string.Equals(owner.Kind, "exclusive",
                     StringComparison.Ordinal)
                 && IsOwnerActive(entity, owner);

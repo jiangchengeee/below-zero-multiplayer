@@ -193,6 +193,47 @@ class ReportComparisonTests(unittest.TestCase):
         self.assertTrue(
             any("不足 13.5 秒" in error for error in errors))
 
+    def idle_physics_reports(self):
+        host = {
+            "ok": True,
+            "action_result": (
+                "seaTruck_idle=0.000|exosuit=exo-1|drop=1.250"
+            ),
+        }
+        guest = {
+            "ok": True,
+            "durable_entities": [{
+                "kind": "vehicle",
+                "uid": "exo-1",
+                "fields": {"docked": "0"},
+            }],
+        }
+        reopen = {
+            "ok": True,
+            "durable_entities": [{
+                "kind": "vehicle",
+                "uid": "exo-1",
+                "fields": {"docked": "0"},
+            }],
+        }
+        return host, guest, reopen
+
+    def test_idle_physics_requires_stable_truck_and_sinking_exosuit(self):
+        host, guest, reopen = self.idle_physics_reports()
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_idle_physics_acceptance(
+                host, guest, reopen),
+        )
+        host["action_result"] = (
+            "seaTruck_idle=0.800|exosuit=exo-1|drop=1.250"
+        )
+        guest["durable_entities"][0]["fields"]["docked"] = "1"
+        errors = run_container_e2e.compare_idle_physics_acceptance(
+            host, guest, reopen)
+        self.assertTrue(any("静置漂移" in error for error in errors))
+        self.assertTrue(any("docked=0" in error for error in errors))
+
     def test_identical_containers_pass(self):
         containers = [{
             "uid": "box",

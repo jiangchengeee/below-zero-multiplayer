@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "recorded_at": "2026-12-27T06:06:16.191620+00:00",
+  "recorded_at": "2026-12-27T07:30:23.560394+00:00",
   "strict_build": {
     "treat_warnings_as_errors": true,
     "production_warnings": 0,
@@ -13,7 +13,7 @@
       "BZM_UI_PREVIEW": 1,
       "WorldStateTestDriver": 6,
       "UiClickTestDriver": 6,
-      "ForTest": 226,
+      "ForTest": 228,
       "CaptureDebug": 17,
       "HoldForTest": 2,
       "DebugAdvanceTime": 2,
@@ -27,7 +27,7 @@
       "BZM_UI_PREVIEW": 1,
       "WorldStateTestDriver": 6,
       "UiClickTestDriver": 6,
-      "ForTest": 226,
+      "ForTest": 228,
       "CaptureDebug": 17,
       "HoldForTest": 2,
       "DebugAdvanceTime": 2,
@@ -41,16 +41,16 @@
   "production": {
     "ok": true,
     "artifact": "production-release",
-    "bytes": 570880,
-    "sha256": "f916fab084b5cacf1ed77bd1c9871adceb32b6c692b48ce34bd1322081553fb0",
+    "bytes": 576000,
+    "sha256": "b2a49409747988427382014967eaa92cb451385956da168bca4bd2927097f93c",
     "forbidden_present": [],
     "required_missing": []
   },
   "e2e": {
     "ok": true,
     "artifact": "e2e-release",
-    "bytes": 655360,
-    "sha256": "0d6ab7f8ee6ea446a202cf7a67d92d79eae2df6d4280df3c5184b44fbd3e0438",
+    "bytes": 664576,
+    "sha256": "b244ee37cfb7b969c8ea34765ba818865fd4a98f0af725d6fee4c288a4d2f028",
     "forbidden_present": [],
     "required_missing": []
   }

@@ -73,6 +73,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-conflict", "persistent-playerstate", "persistent-ai",
     "persistent-seatruck", "persistent-seatruck-fault",
     "persistent-seatruck-passenger", "persistent-vehicle-entry",
+    "persistent-idle-physics",
     "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
     "persistent-machine-runtime", "persistent-machine-complete",
@@ -96,6 +97,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-seatruck", "persistent-seatruck-fault",
             "persistent-seatruck-passenger",
             "persistent-vehicle-entry",
+            "persistent-idle-physics",
             "persistent-machines",
             "persistent-machine-conflict", "persistent-machine-takeover",
             "persistent-machine-runtime",
@@ -376,6 +378,11 @@ def launch_game(
             else "none"
         )
         action_actor = role
+    elif args.scenario == "persistent-idle-physics":
+        action = (
+            "vehiclerestingphysics" if role == "host" else "none"
+        )
+        action_actor = "host"
     elif args.scenario == "persistent-machines":
         if args.single_client:
             action = "machinecraft" if role == "host" else "none"
@@ -1075,6 +1082,37 @@ def compare_vehicle_entry_acceptance(
         elif local_drivers:
             errors.append(
                 f"{role} 没有驾驶却取得载具模拟权: {local_drivers[:5]}")
+    return errors
+
+
+def compare_idle_physics_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    errors: list[str] = []
+    if host is None or guest is None or reopen is None:
+        return ["静止/脱离物理验收缺少 host/guest/reopen 报告"]
+    raw = str(host.get("action_result", ""))
+    match = re.fullmatch(
+        r"seaTruck_idle=([0-9.]+)\|exosuit=([^|]+)\|drop=([0-9.]+)",
+        raw,
+    )
+    if match is None:
+        return errors + [f"静止/脱离物理结果格式无效: {raw!r}"]
+    idle = float(match.group(1))
+    uid = match.group(2)
+    drop = float(match.group(3))
+    if idle > 0.5:
+        errors.append(f"无人海蛟号静置漂移 {idle:.3f} 米")
+    if drop < 0.2:
+        errors.append(f"脱离后的无人海虾号下沉不足: {drop:.3f} 米")
+    for role, report in (("guest", guest), ("reopen", reopen)):
+        fields = durable_entity_fields(report).get(
+            "vehicle:" + uid, {})
+        if fields.get("docked") != "0":
+            errors.append(
+                f"{role} 未收到海虾号脱离后的 docked=0: {fields}")
     return errors
 
 
@@ -2760,6 +2798,20 @@ def main() -> int:
                     if args.scenario == "persistent-vehicle-entry":
                         errors.extend(compare_vehicle_entry_acceptance(
                             host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-idle-physics":
+                        errors.extend(compare_idle_physics_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-world":
+                        for role, report in (
+                            ("host", host_report),
+                            ("guest", guest_report),
+                            ("reopen", reopen_report),
+                        ):
+                            drift = float(
+                                (report or {}).get("vehicle_idle_drift", 0.0))
+                            if drift > 0.5:
+                                errors.append(
+                                    f"{role} 无人载具在静置期间漂移 {drift:.2f} 米")
                     if args.scenario == "persistent-conditional-base":
                         errors.extend(compare_conditional_base_acceptance(
                             host_report, guest_report, reopen_report))
