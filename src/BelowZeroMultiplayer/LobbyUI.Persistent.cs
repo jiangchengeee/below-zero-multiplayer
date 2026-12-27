@@ -522,6 +522,11 @@ namespace BelowZeroMultiplayer
             _pendingWorldRestoreID = null;
             _worldRestoreRevision = 0;
             _worldResyncInFlight = false;
+            // A finished room must not leave the previous room's save selected
+            // for the next Create Room click. Require an explicit fresh choice;
+            // otherwise “New Game” can silently reuse the old imported save.
+            _saveSlot = "";
+            _saveSlotChosen = false;
             if (!string.IsNullOrEmpty(session) && _roomId == session)
                 ResetRoomState();
             Plugin.ResetWorldAnnounce();

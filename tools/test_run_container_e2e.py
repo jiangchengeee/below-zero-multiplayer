@@ -134,6 +134,24 @@ class ReportComparisonTests(unittest.TestCase):
             host, guest, reopen)
         self.assertTrue(any("取得了载具模拟权" in e for e in errors))
 
+    def test_spawn_acceptance_allows_nearby_players_on_same_surface(self):
+        host = {"player_position": [-176.9, -5.9, -489.1]}
+        guest = {"player_position": [-177.4, -5.9, -489.2]}
+        reopen = {"player_position": [-176.9, -5.9, -489.1]}
+        self.assertEqual(
+            [],
+            run_container_e2e.compare_spawn_acceptance(
+                host, guest, reopen),
+        )
+
+    def test_spawn_acceptance_rejects_story_checkpoint_teleport(self):
+        host = {"player_position": [-300.5, 18.7, 250.7]}
+        guest = {"player_position": [-176.9, -20.7, -489.1]}
+        reopen = {"player_position": [-300.5, 16.9, 250.7]}
+        errors = run_container_e2e.compare_spawn_acceptance(
+            host, guest, reopen)
+        self.assertTrue(any("guest 出生点离房主" in error for error in errors))
+
     def vehicle_entry_reports(self):
         return (
             {

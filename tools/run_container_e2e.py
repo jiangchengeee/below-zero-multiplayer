@@ -15,6 +15,7 @@ import argparse
 import base64
 import csv
 import json
+import math
 import os
 import re
 import shutil
@@ -1082,6 +1083,53 @@ def compare_vehicle_entry_acceptance(
         elif local_drivers:
             errors.append(
                 f"{role} 没有驾驶却取得载具模拟权: {local_drivers[:5]}")
+    return errors
+
+
+def compare_spawn_acceptance(
+    host: dict[str, Any] | None,
+    guest: dict[str, Any] | None,
+    reopen: dict[str, Any] | None,
+) -> list[str]:
+    """Reject a guest/reopen spawn that fell away from the host's start.
+
+    The game's new-game start is on land while an imported save may start in
+    water, so the absolute coordinates are save-specific. The multiplayer
+    invariant is that every entrant lands at the same saved start position
+    instead of being sent to an unrelated story checkpoint and dropping out.
+    """
+    errors: list[str] = []
+    reports = {"host": host, "guest": guest, "reopen": reopen}
+    positions: dict[str, list[float]] = {}
+    for role, report in reports.items():
+        raw = (report or {}).get("player_position")
+        if not isinstance(raw, list) or len(raw) != 3:
+            errors.append(f"{role} 缺少出生坐标")
+            continue
+        try:
+            position = [float(raw[0]), float(raw[1]), float(raw[2])]
+        except (TypeError, ValueError):
+            errors.append(f"{role} 出生坐标不是数字")
+            continue
+        if not all(math.isfinite(value) for value in position):
+            errors.append(f"{role} 出生坐标包含非有限值")
+            continue
+        positions[role] = position
+    host_position = positions.get("host")
+    if host_position is None:
+        return errors
+    for role in ("guest", "reopen"):
+        position = positions.get(role)
+        if position is None:
+            continue
+        distance = math.sqrt(sum(
+            (position[index] - host_position[index]) ** 2
+            for index in range(3)
+        ))
+        if distance > 10.0:
+            errors.append(
+                f"{role} 出生点离房主 {distance:.2f} 米，疑似被传送到错误位置"
+            )
     return errors
 
 
@@ -2800,6 +2848,12 @@ def main() -> int:
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-idle-physics":
                         errors.extend(compare_idle_physics_acceptance(
+                            host_report, guest_report, reopen_report))
+                    if args.scenario in {
+                        "persistent-world",
+                        "persistent-newgame",
+                    }:
+                        errors.extend(compare_spawn_acceptance(
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-world":
                         for role, report in (

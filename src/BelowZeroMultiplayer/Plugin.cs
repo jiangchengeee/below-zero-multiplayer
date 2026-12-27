@@ -793,9 +793,18 @@ namespace BelowZeroMultiplayer
 
         private void OnRespawn(NetMessage msg)
         {
-            if (msg.Args.Length < 4) return;
+            if (msg.Args.Length < 5) return;
             int id = msg.IntArg(0);
             if (_net != null && id == _net.PlayerId) return;
+            // GetRespawnPosition() 在没有床/复活舱时会返回剧情检查点。
+            // PollRespawnPoint() 已用第 4 个参数明确区分，不能把 hasBed=0
+            // 的点写进“房主床位”缓存，否则加入者会被传到固定的海面检查点。
+            if (msg.Arg(4) != "1")
+            {
+                _remoteRespawn.Remove(id);
+                _remoteRespawnAt.Remove(id);
+                return;
+            }
             _remoteRespawn[id] = new Vector3(PF(msg.Arg(1)), PF(msg.Arg(2)), PF(msg.Arg(3)));
             _remoteRespawnAt[id] = Time.unscaledTime;
         }

@@ -42,6 +42,22 @@ namespace BelowZeroMultiplayer
             Snapshot s = rp.Snapshots[rp.Snapshots.Count - 1];
             if (Clock.Elapsed.TotalSeconds - s.Time > 3.0) return;   // 房主的位置太旧了，等下一个包
 
+            // 下载的是房主的基础存档。新游戏或刚读档时，双方本来就在
+            // 同一个出生舱/海蛟号位置附近；此时必须保留游戏自己建立的
+            // currentInterior 和出生状态。无条件 SetPosition + 清 interior
+            // 会把加入者从舱内/车内扔到外面，表现为出生后一直下坠。
+            if ((p.transform.position - s.Pos).sqrMagnitude <= 16f)
+            {
+                _spawnNearHost = false;
+                if (!_spawnNearHostLogged)
+                {
+                    _spawnNearHostLogged = true;
+                    Diag("加入者已在房主附近，保留原版出生状态 "
+                        + p.transform.position.ToString("F1"));
+                }
+                return;
+            }
+
             Quaternion rot = Quaternion.Euler(0f, s.Yaw, 0f);
             Vector3 target = s.Pos + rot * new Vector3(1.2f, 0f, -1.2f);
 

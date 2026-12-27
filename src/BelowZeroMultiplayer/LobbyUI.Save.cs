@@ -54,7 +54,11 @@ namespace BelowZeroMultiplayer
 
             if (!_saveSlotChosen)
             {
-                _saveSlot = slots.Length > 0 ? slots[0] : "";   // 第一次：默认选第一个存档
+                // "Create room" should continue an existing save by default.
+                // New Game starts at a different story location and must be a
+                // deliberate choice, never the fallback for an unfinished form.
+                _saveSlot = slots.Length > 0 ? slots[0] : "";
+                _saveSlotChosen = true;
             }
             else if (!string.IsNullOrEmpty(_saveSlot) && Array.IndexOf(slots, _saveSlot) < 0)
             {
@@ -172,9 +176,6 @@ namespace BelowZeroMultiplayer
             }
             _savePickTextures.Clear();
 
-            // 新游戏
-            AddPickRow("", Loc.T("新游戏", "New Game"), Loc.T("从零开始一个全新的世界", "Start a brand new world from scratch"), null);
-
             string[] slots = SaveFiles.ListSlots();
             for (int i = 0; i < slots.Length; i++)
             {
@@ -192,12 +193,17 @@ namespace BelowZeroMultiplayer
                 }
                 AddPickRow(slot, title, desc, shot);
             }
+
+            // Keep continuation as the normal first choice. New Game is
+            // intentionally last and must be clicked explicitly.
+            AddPickRow("", Loc.T("新游戏（从零开始）", "New Game (start from scratch)"),
+                Loc.T("重置剧情、物品和世界进度", "Reset story, inventory, and world progress"), null);
         }
 
         private void AddPickRow(string slot, string title, string desc, Texture2D shot)
         {
             string s = slot;
-            bool selected = _saveSlot == slot;
+            bool selected = _saveSlotChosen && _saveSlot == slot;
 
             GameObject row = new GameObject("PickRow");
             row.transform.SetParent(_savePickContent, false);
