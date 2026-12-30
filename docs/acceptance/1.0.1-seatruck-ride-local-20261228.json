@@ -1,0 +1,208 @@
+{
+  "scope": "Local v4 KCP, scripted Unity motion with native seat interaction. Multiple development builds. Does not test physical steering, collisions or separate machines.",
+  "raw": "~/Library/Logs/BelowZeroMultiplayer/bzm-ride.fkgRsQKp",
+  "unity": [
+    {
+      "run": "bzm-e2e-l_5jpk4x",
+      "sha256": "830acddae913266ee6444b6e7599fee545cd918152adabe1705bcbccac3aba84",
+      "scenario": "persistent-seatruck-ride",
+      "original_ok": true,
+      "errors": [],
+      "host": [
+        -202.00914,
+        -5.85614347,
+        -488.4187
+      ],
+      "guest": [
+        -201.120819,
+        -5.88207,
+        -488.410553
+      ],
+      "reopen": [
+        -176.907257,
+        -5.93163824,
+        -489.1172
+      ],
+      "reopen_spawns": 0
+    },
+    {
+      "run": "bzm-e2e-x5yw49_7",
+      "sha256": "563d0fbfedc030e3fd3b58e90bb0aee06fcdd0ff8ccee93eab3474379af3045a",
+      "scenario": "persistent-seatruck-ride",
+      "original_ok": false,
+      "errors": [
+        "容器 5250ad71-01ef-4da3-9a6d-9afc2aaedf5d 内容不一致"
+      ],
+      "host": [
+        -305.121216,
+        -5.882072,
+        -488.410126
+      ],
+      "guest": [
+        -305.12088,
+        -5.88207245,
+        -488.410645
+      ],
+      "reopen": [
+        -176.90834,
+        -5.93160629,
+        -489.117432
+      ],
+      "reopen_spawns": 0
+    },
+    {
+      "run": "bzm-e2e-0e72yfi_",
+      "sha256": "1f2b1aea76ebb5dd55bc0c27fa4ddf403924daba40342440058baa8a56261c19",
+      "scenario": "persistent-seatruck-ride",
+      "original_ok": true,
+      "errors": [],
+      "host": [
+        -305.1209,
+        -5.882077,
+        -488.4104
+      ],
+      "guest": [
+        -305.120941,
+        -5.88207,
+        -488.4106
+      ],
+      "reopen": [
+        -176.908249,
+        -5.93160868,
+        -489.117462
+      ],
+      "reopen_spawns": 2,
+      "recheck": "Failed the later duplicate salt check. Parked pose missing despite original pass."
+    },
+    {
+      "run": "bzm-e2e-qw_2g3za",
+      "sha256": "e27c25fd0e26693eac9f1a8b1b668782942bea6a9e65a61610cdfa514fcb6938",
+      "scenario": "persistent-seatruck-ride",
+      "original_ok": true,
+      "errors": [],
+      "host": [
+        -305.1214,
+        -5.88207054,
+        -488.4107
+      ],
+      "guest": [
+        -305.12085,
+        -5.8820734,
+        -488.410553
+      ],
+      "reopen": [
+        -304.909515,
+        -5.892221,
+        -488.680084
+      ],
+      "legs": [
+        "driver=guest role=guest moved=64.00 turn=20.00 drift=0.34 inside=True visible=True sawPilot=False",
+        "driver=guest role=host moved=64.00 turn=20.00 drift=0.00 inside=True visible=True sawPilot=True",
+        "driver=host role=guest moved=64.00 turn=20.00 drift=0.00 inside=True visible=True sawPilot=True",
+        "driver=host role=host moved=64.00 turn=20.00 drift=0.34 inside=True visible=True sawPilot=False"
+      ],
+      "parked": "positionError=0.000 rotationError=0.000 inside=True",
+      "reopen_spawns": 0,
+      "checkpoint_recheck": "pass"
+    },
+    {
+      "run": "bzm-e2e-spmq6v8m",
+      "sha256": "53df80924ab9c2f885f65a3647e205cf6a7c61627c293481e9302cb35c3ffc2f",
+      "scenario": "persistent-seatruck-ride",
+      "original_ok": true,
+      "errors": [],
+      "host": [
+        -305.120667,
+        -5.882079,
+        -488.4105
+      ],
+      "guest": [
+        -305.1209,
+        -5.882071,
+        -488.4106
+      ],
+      "reopen": [
+        -305.236145,
+        -5.608703,
+        -488.543427
+      ],
+      "legs": [
+        "driver=guest role=guest moved=64.00 turn=20.00 drift=0.34 inside=True visible=True sawPilot=False",
+        "driver=guest role=host moved=64.00 turn=20.00 drift=0.00 inside=True visible=True sawPilot=True",
+        "driver=host role=guest moved=64.00 turn=20.00 drift=0.00 inside=True visible=True sawPilot=True",
+        "driver=host role=host moved=64.00 turn=20.00 drift=0.34 inside=True visible=True sawPilot=False"
+      ],
+      "parked": "positionError=0.425 rotationError=1.588 inside=True",
+      "reopen_spawns": 1,
+      "checkpoint_recheck": "pass"
+    },
+    {
+      "run": "bzm-e2e-916kygpi",
+      "sha256": "c7f353d6badf31e900018f6b81c26fafcded3ab3ef1732a0b544d16974376827",
+      "scenario": "persistent-ai",
+      "original_ok": true,
+      "errors": [],
+      "host": [
+        -176.909592,
+        -5.89210653,
+        -489.117767
+      ],
+      "guest": [
+        -177.39444,
+        -5.96621227,
+        -489.23645
+      ],
+      "reopen": [
+        -176.9068,
+        -5.931652,
+        -489.117065
+      ],
+      "reopen_spawns": 1
+    }
+  ],
+  "checks": [
+    "Go:0",
+    "protocol_version:0",
+    "protocol_schema:0",
+    "world_restart:0",
+    "world_lifecycle:0",
+    "world_members:0",
+    "world_spatial:0",
+    "world_reconnect:0",
+    "world_concurrency:0",
+    "world_active_set_p2:0",
+    "world_fault:0",
+    "world_load:0",
+    "world_cycle:0"
+  ],
+  "production_sha256": "040810556c6d71d6df68d66f9420386ca248aa28311b903e6ef1f0115ec9caf4",
+  "server_sha256": "7583a3dfed7ae391371ebed304dc28934d0676b5ccb419df927efdfa29b1994c",
+  "base_commit": "4b7d7e1",
+  "dotnet_tests": 41,
+  "python_tests": 30,
+  "kcp_fault_runs": 5,
+  "cycles_per_run": 100,
+  "failed_soak": "20 min, w3-c1 final creature mismatch 0.73 != 0.77. Reproduced with two writes and restore, now covered by TestRestoreIncludesBufferedCreaturePatch and TestRestoreFlushFailureRetainsPendingState.",
+  "limitations": "Unity runs precede server restore flush and battery source checks. No public or dual-device test. Scripted vehicle trajectory. Original ride 1-3 did not assert parked pose.",
+  "soak_after_restore_fix_before_source_lease_check": {
+    "ok": true,
+    "duration_seconds": 1202.993,
+    "worlds": 4,
+    "connections": 16,
+    "messages_sent": 338592,
+    "messages_per_second": 281.5,
+    "samples": 2121,
+    "sha256": "c359430ca0acd8e6f2d7d0c6077a6cff71278916f85beacd8d68e3868df6cddb",
+    "rss_mib": {
+      "average": 17.91,
+      "peak": 18.39,
+      "budget": 64.0
+    },
+    "cpu_percent": {
+      "average": 6.16,
+      "peak": 12.3,
+      "budget": 30.0
+    },
+    "fault_counts": 1021
+  }
+}

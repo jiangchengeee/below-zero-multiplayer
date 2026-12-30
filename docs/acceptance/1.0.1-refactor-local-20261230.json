@@ -1,0 +1,462 @@
+{
+  "scope": "Local v4 client refactor. Same Mac, isolated game copy and local servers. Staged runs predate the final test-only guard. No deployment.",
+  "base_commit": "4b7d7e1fcc03cd6e9af92bcf6ba2f289af3255e9",
+  "working_tree": true,
+  "archive": "bzm-R.NZ6Vvc7E",
+  "before": {
+    "production": "aa894f4c3fc431be2520a258b0002a4041e59767532c26f89acd8efc8cb176ac",
+    "e2e": "be7704b5a553249e94d95fdd40977d95794f3eddaf4aac0548bdd47ed137e6a2",
+    "strict_build": {
+      "treat_warnings_as_errors": true,
+      "production_warnings": 0,
+      "e2e_warnings": 0
+    },
+    "source_guard": true
+  },
+  "after": {
+    "production": "124a4f8e36de0e1a0cd136934e4338a2fa15906c1b4b7d2aa84f62c087d2e482",
+    "e2e": "58757c8f933b8aac0043454c6a967220e973c7898bf6e2542e652a95f7d21f8a",
+    "strict_build": {
+      "treat_warnings_as_errors": true,
+      "production_warnings": 0,
+      "e2e_warnings": 0
+    },
+    "source_guard": true
+  },
+  "core_tests_passed": 44,
+  "baseline_passed": [
+    "go",
+    "server-tests",
+    "tools-tests",
+    "protocol_version",
+    "protocol_schema",
+    "world_lifecycle",
+    "world_members",
+    "world_spatial",
+    "world_restart",
+    "world_reconnect",
+    "world_concurrency",
+    "world_active_set_p2",
+    "world_load"
+  ],
+  "server": {
+    "cycle": {
+      "ok": true,
+      "cycles": 100,
+      "restarts": 10
+    },
+    "fault": {
+      "ok": true
+    },
+    "soak_with_faults": {
+      "ok": true,
+      "duration_seconds": 1203.09,
+      "worlds": 4,
+      "connections": 16,
+      "messages_sent": 343660
+    }
+  },
+  "identity": {
+    "ok": true,
+    "profiles_tested_reports": 5,
+    "summary_sha256": "df4730a7b5978d9842c47a7d6bea8b310f5ad13baf5e26f66adf5c40c9472541"
+  },
+  "ride_sample": {
+    "ride-host-report-guest": "driver=host role=guest moved=36.69 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=20.5 remoteMotionMs=212.6 walk=0.58 vertical=0.00",
+    "ride-guest-report-host": "driver=guest role=host moved=36.70 turn=0.00 drift=1.69 start=(0.1, 0.0, 0.9) end=(0.1, -0.1, -0.7) inside=True visible=True sawPilot=True native=True reactionMs=37.7 remoteMotionMs=291.1 walk=1.68 vertical=0.09",
+    "joint-host": "gap=0.0000",
+    "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True"
+  },
+  "staged": [
+    {
+      "label": "R2",
+      "scenario": "persistent-idle-physics",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "ae33df1f3be044ea86f30b2b1dd18d5b6e5a910fb24c26ef1a45383627eca567",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "d417c86328d3a8dda927ec3600847000509cf858301ac80dac89f16bb26be0cd",
+      "unity-host_sha256": "27a21270738bc512f6c26498a513c3aff019eb026dbcf363d6080bdd1d06daf1",
+      "unity-reopen_sha256": "71aa99e98298f8479d6baad68e2e493c82e60fd4783ed5421d00c100659920f3"
+    },
+    {
+      "label": "R3",
+      "scenario": "persistent-machines",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "98e19f259a6c1df6e6006350ce3dd1919466407c30f724aff49e4e26ddfb47a7",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "7f97074c974fc0ff8e9247d6c18a9156b2ee624c0c510ac237a6044f1ba9e727",
+      "unity-host_sha256": "11cd789f8d7e0140ba23384a8f8373cbca779091cf41749ff78889ca0bad21b5",
+      "unity-reopen_sha256": "8e1d0a4a19504a31adce074dddebaae29b75cc08116e240757759b9e95729cf7"
+    },
+    {
+      "label": "R4",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "07f78dbc1d5afb27bc2dacc712b82fc785bddde180198aa1b36ec773cdf01ec7",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "bf46775a20503f0b6bec809bc199017221e653e81bc775142ec7de21a207af64",
+      "unity-host_sha256": "64b77a91a2303d707ce421cca35da84c792b3bf34e2a255d86fb021066c6093a",
+      "unity-reopen_sha256": "26c94b1b0dbd373d6f90868b43cc94b02450eb70426a2bd8b71b5d1f6179bdc7"
+    },
+    {
+      "label": "R5",
+      "scenario": "persistent-conditional-base",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "e35d8d4cacda10edcd489cddb5e3674b693024a75349788287e41376bec78d33",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "5e1d92dcea71012ee5a4d490f4e32d5f4fa256e3f96e9edaa6b87886726b2498",
+      "unity-host_sha256": "f6ff4a882fad2251913b1115f0f3b38985a45a3180202f4d72739d69026fcb7b",
+      "unity-reopen_sha256": "c2d44eed37d71daa76b1fd6791d21e72b7079874635b896b821c999e2a85c3cd"
+    },
+    {
+      "label": "R6",
+      "scenario": "persistent-conflict",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "a92af65781c1169b96f765f831a7fdaa268b32f8af1c220034a617630a7c3f9d",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "8bb51d508f4e896d83fd417b80923357b67698368f5c8c16dcc21b12ddf28698",
+      "unity-host_sha256": "ac72f5c03107423785cfc29abd1263ae3c1dd82540e98fea24b005a6fd3b4b5e",
+      "unity-reopen_sha256": "f9fc031b680e6a68757d51528d5c16f979f93e333b223dc2084d2009189d0db8"
+    },
+    {
+      "label": "R7",
+      "scenario": "persistent-resync-storm",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "1c7c573cdc367d9b9a3a052137eabdb8831adc875a8758bd1ce358db9bf27e25",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "8448bda024ad7e148985426872e08c49d00642d3744362a6367b61acff2e336e",
+      "unity-host_sha256": "aa9699981a55d24747f15c32685e6a11f32115d313c62f3bcb647d2f2a9d8a52",
+      "unity-reopen_sha256": "2013a25976abce354044c2bc5184d20258b037c0ce614db472a1459456d69c3d"
+    },
+    {
+      "label": "R8",
+      "scenario": "persistent-handoff",
+      "transport": "kcp",
+      "summary_sha256": "f4806924367e071056fc45d4eb47b0fce41a221724696bec1bec7fe4698fc892",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "335428b1701a35fb758b1b3df6c83e353181a56de5b1d0ee03dce42ac82dba1a",
+      "unity-host_sha256": "2c370a78a086fb59bcee1670b32224be6e93b0af070c559cc326f0ef979a184b",
+      "unity-reopen_sha256": "a5e611b314c311da60e5ad83c116754fbbcf9a3b255a9f1f1d9690aab0f89be4",
+      "legacy_runner_ok": true,
+      "handoff_verified": false,
+      "limitation": "No coordinator transition in server or guest logs before shutdown. Excluded from handoff acceptance."
+    }
+  ],
+  "final": [
+    {
+      "label": "final-world",
+      "scenario": "persistent-world",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "25635ce2b4c8345ae871eca55f635275d370b890d59adb1aabb0fec7e9f5a837",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "ca68663ee3751a29bbfc196157b52c6dae6ef69af4a44589234b7ddf4c5524ff",
+      "unity-host_sha256": "801be3b856615609202a44f7b37c29ac483ffd6baf23ecaaed9bd9b99ab8c437",
+      "unity-reopen_sha256": "9b89d9ca430ace8c957d63157bd134a37b349c40d6acd97b7d64c6ba5e42f78c"
+    },
+    {
+      "label": "final-player",
+      "scenario": "persistent-playerstate",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "6ca897ebbcd6d3ccf5d2014a84aeedddc5a1b1ab868a986a2c1ad246f9deb930",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "d026435d52f061ece5d1eb1470ecaa256c99bfdb16e255befd053c04dace1ffe",
+      "unity-host_sha256": "fb8530530e0c576d5181bc24cc2d4d2fe05cbdf3ecaee081044a97c02b829476",
+      "unity-reopen_sha256": "7df670a6dc4946d5c93455c99acbb281889e09cd9503bc0ee47a2f6f2548fa5b"
+    },
+    {
+      "label": "final-ai",
+      "scenario": "persistent-ai",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "9a7d264ab6dd4152dc72394f67a8ef5e73fd0eada64c8d90c0fd26bf96aada61",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "4c8e1969436064b0d971756c9df39f397f648484ae4c56c547e10dbe0af3f852",
+      "unity-host_sha256": "aee769240382d65bde61c05bbfcf445dc4e9718070223e1d7585ba99e8ed9959",
+      "unity-reopen_sha256": "4d2dde6e64ef5f4c12c886974f5227c220491a3273da71263284780fed09dc60"
+    },
+    {
+      "label": "final-topology",
+      "scenario": "persistent-seatruck",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "64756294ddcf9a7e1e14c53ffc9fffae639b2a0247848205c72ce9e049eb228b",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "ca246aacd878146cc3fdd5028eab5fbe0cb5ab151b336f375a3fe8cd1999d29e",
+      "unity-host_sha256": "fabec19d620c86f2039eda4ed9b236b5151229dcee9145c47d9ea90b206e02bb",
+      "unity-reopen_sha256": "482421c77427ba0b95724898b2ea2e51c1dc46678a5a6275ce24444964d39ae1"
+    },
+    {
+      "label": "final-entry",
+      "scenario": "persistent-vehicle-entry",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "c78b552524f3b927186c1128932ecb2f7f3e95fdb333e0f5978a8d9636b9ab81",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "e876a31fb8fab94d2ed73dd3206a6e1b1782cde051cea86364bb38293919ef94",
+      "unity-host_sha256": "3269b3fc645c431965cc3bdba1b16d98bb253df43abc791313a72134bc1319d7",
+      "unity-reopen_sha256": "c7df720a8e5355c8794b32443ad790f9bfc43ddfc2fd7c97eca43725cee16c73"
+    },
+    {
+      "label": "final-passenger",
+      "scenario": "persistent-seatruck-passenger",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "74b6e1b6e74d8149d62bfc9ffbed8352450a468c40ec50f8896d6e26acfa12c5",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "1795bb3b77ffb0f889d37b6bb31a76297ba404bd2246d37fbbf9a51c06fab399",
+      "unity-host_sha256": "1ea46fa1b5aab7b23b3528de33dae886e6f7e0e5c8cfe533f110ec1eded5f93a",
+      "unity-reopen_sha256": "766755f61198aae7a0ff4bda47c52ea61c9709ba4973320e0f1dc9684e39a1ee"
+    },
+    {
+      "label": "final-ride",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "363ae563a5eb91bd301e91ab776bcf97aea4840a30810d2457fbb77fe9395ad6",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "8b93fed74fb3d2acd296f21482dd46f0236dbc9f698e17c83f13b5a9df6a4549",
+      "unity-host_sha256": "37351d65e5dfba10f97b8e8d4dbb8dde6d13da1dda548b3a7e3185d3442dc866",
+      "unity-reopen_sha256": "6c2a419a5504e880d4d09c31a54027f1338fda309bbee874e11073bc23ae2f46"
+    },
+    {
+      "label": "final-anim",
+      "scenario": "persistent-machines",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "15da97fbbe7e03a0d3e8560dc4e9f01c19f8c25c67ccf3a67eb233c22aa5dcd6",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "a9cbe561c41cfbfb09c103197749a9ada3ef2fe31de349b369a83648cc059460",
+      "unity-host_sha256": "57306ffa848553ff667ee84f8619f3eece281bb406f58c18f820673d672acf66",
+      "unity-reopen_sha256": "ba0cb79876605c4f50cfdfcc76fbf7a43b57bdbaf9d2c41563ba3efc61024501"
+    },
+    {
+      "label": "final-base",
+      "scenario": "persistent-conditional-base",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "9b16345a0c724e0fe2867e8606c4fa6e660445f35d59ef4e487460ec9ce5ff1d",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "0680c46bc64d6f3ccb3775328c9bca6468f2279a54448de79979b72d2d4ae70d",
+      "unity-host_sha256": "516a6d8ecab4fcc4ed6d0affc4018a04d1614c09baf9705804b03308a5860994",
+      "unity-reopen_sha256": "25970f743464ba91616fd64ce003c454af06e736af9f949d291a385fa9d5e620"
+    },
+    {
+      "label": "final-idle",
+      "scenario": "persistent-idle-physics",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "8089edfb93a31b4a035d92ac38b3133a3a78ebef42508823e97707edcc62edb2",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "63f4f735e1cd37dfa3a209512c488702e09fba0063f411adea6b9bde124e41bd",
+      "unity-host_sha256": "b2ffcc8914c47bc385385d9c27f89e576353dc7ec394fe78abbb3d236b4e5392",
+      "unity-reopen_sha256": "6eec6809c47ab99e96ddf1a7c643e8055413c95973e910340abcf7f06a255703"
+    },
+    {
+      "label": "final-conflict",
+      "scenario": "persistent-conflict",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "bfcf593632cb68de09a298f24e23d4a8fdb2de73ea56ff3389b82014cd1e44fc",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "b94fcd4e784424d7b7593c60ed0174ed4817d02e831ef9d6ee6156fb8c3ca04f",
+      "unity-host_sha256": "97f6343ab1ad2b00d6e6015c3c4b12e3e426c2520464b7ba44dc561ff44a9ed2",
+      "unity-reopen_sha256": "e5b06643e50d926e16ec4fa99b2bd6fe6a4ed2cf9f5b1625e6c498c02e22ef21"
+    },
+    {
+      "label": "final-resync",
+      "scenario": "persistent-resync-storm",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "8058a6dbd375bc0b08bd31d2b8a9407c116ef237f869027a70d4f0b982bf8be2",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "f6f2580165e5be310992f32738cccee73a5ac9764e25e88a372283db209aa162",
+      "unity-host_sha256": "ce76f92184aa8eeb9659cf85fee3bc3db66490a0d5ebc6576f9568db66a583c3",
+      "unity-reopen_sha256": "50986974cb9df5c398119abda65ac27ef38533da487a137fe754f96a93dd4f1a"
+    },
+    {
+      "label": "tcp-conflict",
+      "scenario": "persistent-conflict",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "ebd2a85309a9600d16b6c9f9b998b272202a17e2c920c65310ad8d3380626efb",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "caf2933cf11af804dcb8bd88c52317daabb5392703a32bb8da3c302a5bffbb65",
+      "unity-host_sha256": "04e983c279911e0ec1dd45bdaf598bf675e6db53487fd388fe8d6b59749ec2b1",
+      "unity-reopen_sha256": "34058c6f8d446a49902962737ae230f81b6a0fe6db9bdd5a48a27c830420f626"
+    },
+    {
+      "label": "tcp-storm",
+      "scenario": "persistent-resync-storm",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "f3d3f5db4aee313573ee3edd7f830dc0024cdd99b2c903e3877ec02a97148d87",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "84e57602d24dc679f6ec2a22ea49ee22cbd95fe6ff15ab8966181897c5bf4598",
+      "unity-host_sha256": "7e687a3264b6985aca060c2b3a902bc05c99383284b6c7be6960636153a82ffe",
+      "unity-reopen_sha256": "7efe72d08d8b5354a1794e654bf6ec9848cb175acf57db68bd712b1956461cbc"
+    },
+    {
+      "label": "final-anon",
+      "scenario": "persistent-newgame",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "98b8d0d10cb76555d4fa38fbdbbadab6201fc69b065758a3d003c886af4a1c44",
+      "server_sha256": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "unity-guest_sha256": "e4bc768eae6db162d96635b7514ccc3ed9c44437bc96855dbd1d3fe7754b14cd",
+      "unity-host_sha256": "59624ba34371fcf7de861a400a0859cc68d1866fe53ce28c8f8e47b43ab8d698",
+      "unity-reopen_sha256": "0022810f88b3ca7eed6f728c81f9949a1f20dfabe143e48b3c41a66bbcb17238",
+      "anonymous_identities": true
+    }
+  ],
+  "attempts_excluded": [
+    "tcp-storm interrupted on user request",
+    "tcp-storm host exited during startup. Cause unconfirmed, fresh isolated retry passed.",
+    "Initial source guard failed on PluginTestBridge. Added BZM_E2E guard and reran before final tests."
+  ],
+  "server_handoff_fix": {
+    "scope": "Mid-snapshot handoff verified in Go. The original Unity runner did not wait for a transition. See 1.0.1-handoff-local-20261230.json.",
+    "baseline_passed": [
+      "go",
+      "server-tests",
+      "tools-tests",
+      "protocol_version",
+      "protocol_schema",
+      "world_lifecycle",
+      "world_members",
+      "world_spatial",
+      "world_restart",
+      "world_reconnect",
+      "world_concurrency",
+      "world_active_set_p2",
+      "world_load"
+    ],
+    "unity": [
+      {
+        "label": "switch",
+        "scenario": "persistent-handoff",
+        "transport": "kcp",
+        "summary_sha256": "583e50d5c3baf84f1da3eadf477072c8245c4a81d7fd05446e70eb0b95594c35",
+        "server_sha256": "497145db0a590931fc7f3cd94198a2a39af847c5afcd803a5954c7b5e470770b",
+        "unity-guest_sha256": "5a81a06274f4ae58d7971bd40bda8dc7abdb83b8cfbcc57cc785b4c539ce2b21",
+        "unity-host_sha256": "5c45561c50055e7b7985df264a8807012eee51021a38c0b615f072292fd9bd52",
+        "unity-reopen_sha256": "ad8cc6cb78630414a69b08d0d3a8f9ee930d8b5a4933207f28c0b8306af714b6",
+        "legacy_runner_ok": true,
+        "handoff_verified": false,
+        "limitation": "No coordinator transition in server or guest logs before shutdown. Excluded from handoff acceptance."
+      },
+      {
+        "label": "contention",
+        "scenario": "persistent-conflict",
+        "transport": "tcp",
+        "ok": true,
+        "summary_sha256": "cc87b16669c43bca0376205dcfe7cd4daadff6fe3f4de0b3e5aebea04c6cf6b9",
+        "server_sha256": "497145db0a590931fc7f3cd94198a2a39af847c5afcd803a5954c7b5e470770b",
+        "unity-guest_sha256": "e5e3617e8de2a41774848c349c4d022f6103f46b9d780ad2c06c802664d4d2f6",
+        "unity-host_sha256": "d44a91295a0a6336df7894ae2e38f145619302fa826c910e65d51bf2c1f9939b",
+        "unity-reopen_sha256": "d132016723a256b371fd1ac7f8f875146f3efa1e497df1954517c4a119f209e8"
+      },
+      {
+        "label": "storm",
+        "scenario": "persistent-resync-storm",
+        "transport": "tcp",
+        "ok": true,
+        "summary_sha256": "be35734bbccf50dc150edc320026fd2b0805ddfc9c1358cc13ff0835bd44d385",
+        "server_sha256": "497145db0a590931fc7f3cd94198a2a39af847c5afcd803a5954c7b5e470770b",
+        "unity-guest_sha256": "14a13728953f18c1022e3b5edc48938a7d424bae56af5bd15f0f26e6fc195964",
+        "unity-host_sha256": "565b911d368ed3b3782a4bdc598497f57dbc9e0c412ee85375c845a3cdec0b4c",
+        "unity-reopen_sha256": "ff4202c7fd95d1e5290f238076411e285548a894f9be1cbd1c01a47c93236438"
+      },
+      {
+        "label": "world",
+        "scenario": "persistent-world",
+        "transport": "kcp",
+        "ok": true,
+        "summary_sha256": "a094425b7702a6fa329f213a696f10b78f34e0adaf14c91703d229abb29a9d5f",
+        "server_sha256": "497145db0a590931fc7f3cd94198a2a39af847c5afcd803a5954c7b5e470770b",
+        "unity-guest_sha256": "c73eb63e420d09066a6d97603db86f4cbdd6f90f02f365d373615fd7d43054bc",
+        "unity-host_sha256": "dc04c4085a3aff9583458f288f4a4ce5755cf7a2462cd050cecbf5876cd028b4",
+        "unity-reopen_sha256": "b81f774ad7d21cd901d15faa177bd4ab6cd214d5cbd4065d2adadf7b36e75cfe"
+      },
+      {
+        "label": "player",
+        "scenario": "persistent-playerstate",
+        "transport": "kcp",
+        "ok": true,
+        "summary_sha256": "0872278b7a6cb92c7ff5af96b8b10ef85668f16e310163468a2025b2b808a0cb",
+        "server_sha256": "497145db0a590931fc7f3cd94198a2a39af847c5afcd803a5954c7b5e470770b",
+        "unity-guest_sha256": "dfd295c24384139037a7307853dd156f62854b6eb07e22eb4ac9abdfa63bee28",
+        "unity-host_sha256": "cf3e08aff913983cae148d98bf099a6f1d503bbffd217d24321ff885d7fab95b",
+        "unity-reopen_sha256": "80cb82b82296a36b187e19f1e4ab30200ef859e082a389ab68a5fce4858affe9"
+      },
+      {
+        "label": "ai",
+        "scenario": "persistent-ai",
+        "transport": "kcp",
+        "ok": true,
+        "summary_sha256": "27a38c0376ff17522d785ae6426de1cecebd5dd3295a7209294c65a8ed3544be",
+        "server_sha256": "497145db0a590931fc7f3cd94198a2a39af847c5afcd803a5954c7b5e470770b",
+        "unity-guest_sha256": "5c892de5aa6a160300c6a7de2517d09652c56efe2e07cb789b39ec49d060c088",
+        "unity-host_sha256": "e40b41a12376e0443a1c7431ea0090511cda599653fd3113d15a2e50c053c097",
+        "unity-reopen_sha256": "2b4f4df4fd1ec0720c5bf00f6068dd626e658bc82383fd0c907445644a640245"
+      },
+      {
+        "label": "topology",
+        "scenario": "persistent-seatruck",
+        "transport": "kcp",
+        "ok": true,
+        "summary_sha256": "1a8623f6d2d31b5f49c60fc9d1ef1032295d7db8694c58fcc3cf91e392f5eb13",
+        "server_sha256": "497145db0a590931fc7f3cd94198a2a39af847c5afcd803a5954c7b5e470770b",
+        "unity-guest_sha256": "419434d0921e6eda548437ac1794aa223aa8572f6d0f59d683627ea7ef70d012",
+        "unity-host_sha256": "c9295f4ac621ddfa6d86725d212765780bb5bf80ce25e70e699d0285da9b517f",
+        "unity-reopen_sha256": "4d11f7ce74144b41aeb6aaaea013ad8d0b715c53f1bfde14f8cccce367061b88"
+      },
+      {
+        "label": "ride",
+        "scenario": "persistent-seatruck-ride",
+        "transport": "kcp",
+        "ok": true,
+        "summary_sha256": "6351aeb451f196b1d801a393f2583dfdde79c4a897cf1ebef7e09b09610b2756",
+        "server_sha256": "497145db0a590931fc7f3cd94198a2a39af847c5afcd803a5954c7b5e470770b",
+        "unity-guest_sha256": "7f9c0732d5b0779be5c7d70ded6ba28a513273e44bbeba330faf8d1c40b3c7ab",
+        "unity-host_sha256": "d7facbf65dae9fd1d06e43cc12b9625d0ce28cb8f6cd799f1758415cf61e8b27",
+        "unity-reopen_sha256": "3007cb48f659ab9c70234fddf7d32b527a06adc518ee8980e38881f82c0c6faf"
+      }
+    ],
+    "cycle": {
+      "ok": true,
+      "cycles": 100,
+      "restarts": 10
+    },
+    "fault": {
+      "ok": true
+    },
+    "soak_with_faults": {
+      "ok": true,
+      "duration_seconds": 1203.065,
+      "worlds": 4,
+      "connections": 16,
+      "messages_sent": 340456
+    },
+    "focused": [
+      "TestHandoffDuringSnapshots",
+      "TestBatteryTransferRespectsActiveSourceLease",
+      "TestBatterySourceChecksSessionAndExpiry"
+    ],
+    "race_repetitions": 5,
+    "logs": {
+      "focused": "43c22fd79d8e01d74d174a1f7f399b501c23f6ca19ac574025ca6cbed235b8fe",
+      "motion": "7c662835de379a0224360aa1f67650437d4d499cc4b0917961b9d8bbf8f1779f",
+      "sync": "240b7865bd2b48e1f984d068f876ffea01247ec6240d1c77e31b67d66e9bb955",
+      "go": "e3f5968480d587f3d963f86998894caf26fb0288eb9ad95c7c871687a9179f24",
+      "soak": "13cf31e98646e128a988a9a3eb16f4d3526226e33c0c018790cf03b38b8f0ca0"
+    }
+  }
+}

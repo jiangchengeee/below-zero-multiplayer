@@ -41,19 +41,24 @@ namespace BelowZeroMultiplayer.WorldState
             _warned.Clear();
         }
 
-        public List<SyncEnergySlot> CaptureLoadedSlots()
+        // Both recovery and snapshot publication must see the same slots,
+        // including disabled tools stored in a shared container.
+        private Dictionary<string, EnergyTarget>.ValueCollection LoadedTargets()
         {
-            Dictionary<string, EnergyTarget> unique =
-                new Dictionary<string, EnergyTarget>(StringComparer.Ordinal);
-            EnergyMixin[] mixins = Resources.FindObjectsOfTypeAll<EnergyMixin>();
-            for (int i = 0; i < mixins.Length; i++)
+            var unique = new Dictionary<string, EnergyTarget>(StringComparer.Ordinal);
+            foreach (var mixin in Resources.FindObjectsOfTypeAll<EnergyMixin>())
             {
-                EnergyMixin mixin = mixins[i];
                 EnergyTarget target = Describe(mixin);
                 if (target != null) unique[target.Key] = target;
             }
-            List<SyncEnergySlot> result = new List<SyncEnergySlot>(unique.Count);
-            foreach (EnergyTarget target in unique.Values) result.Add(ReadSlot(target));
+            return unique.Values;
+        }
+
+        public List<SyncEnergySlot> CaptureLoadedSlots()
+        {
+            var targets = LoadedTargets();
+            List<SyncEnergySlot> result = new List<SyncEnergySlot>(targets.Count);
+            foreach (EnergyTarget target in targets) result.Add(ReadSlot(target));
             result.Sort(delegate(SyncEnergySlot a, SyncEnergySlot b)
             {
                 return string.CompareOrdinal(a.Key, b.Key);
@@ -63,16 +68,9 @@ namespace BelowZeroMultiplayer.WorldState
 
         internal List<WorldEntityPosition> CaptureEntityPositions()
         {
-            Dictionary<string, EnergyTarget> unique =
-                new Dictionary<string, EnergyTarget>(StringComparer.Ordinal);
-            EnergyMixin[] mixins = Resources.FindObjectsOfTypeAll<EnergyMixin>();
-            for (int i = 0; i < mixins.Length; i++)
-            {
-                EnergyTarget target = Describe(mixins[i]);
-                if (target != null) unique[target.Key] = target;
-            }
-            List<WorldEntityPosition> result = new List<WorldEntityPosition>(unique.Count);
-            foreach (EnergyTarget target in unique.Values)
+            var targets = LoadedTargets();
+            List<WorldEntityPosition> result = new List<WorldEntityPosition>(targets.Count);
+            foreach (EnergyTarget target in targets)
             {
                 result.Add(new WorldEntityPosition
                 {
@@ -159,7 +157,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (current != null)
                 RunApplying(delegate { target.Mixin.RemoveBattery(); });
 
-            Pickupable pickupable = Plugin.FindPickupableByUid(desired.Slot.BatteryUid);
+            Pickupable pickupable = WorldItems.FindPickupableByUid(desired.Slot.BatteryUid);
             if (pickupable != null)
             {
                 Install(target, pickupable, desired);

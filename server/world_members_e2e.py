@@ -53,8 +53,11 @@ def create_world(
     return created[1]
 
 
-def lobby(client: WorldClient, query: str = "") -> list[list[str]]:
-    client.send("WORLD_LIST", query)
+def lobby(client: WorldClient, query: str = "", *, mine: bool = False) -> list[list[str]]:
+    if mine:
+        client.send("WORLD_LIST", "", "mine")
+    else:
+        client.send("WORLD_LIST", query)
     items: list[list[str]] = []
     while True:
         message = client.wait_for({"WORLD_ITEM", "WORLD_LIST_END", "WORLD_ERROR"})
@@ -63,6 +66,23 @@ def lobby(client: WorldClient, query: str = "") -> list[list[str]]:
         if message[0] == "WORLD_LIST_END":
             return items
         items.append(message)
+
+
+def check_private_search(creator: WorldClient, outsider: WorldClient, world_id: str) -> None:
+    creator.send("WORLD_OPEN", world_id)
+    if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
+        raise RuntimeError("private world open failed")
+    creator.restore_and_enter(world_id)
+    if any(row[1] == world_id for row in lobby(outsider)):
+        raise RuntimeError("ready private world leaked into public lobby")
+    rows = lobby(outsider, world_id)
+    if len(rows) != 1 or rows[0][1] != world_id or rows[0][13] != "":
+        raise RuntimeError(f"ready private exact search mismatch: {rows}")
+    creator.send("WORLD_CLOSE", world_id)
+    if creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})[0] != "WORLD_CLOSED":
+        raise RuntimeError("private world close failed")
+    if lobby(outsider, world_id):
+        raise RuntimeError("offline private world visible by UID")
 
 
 def members(
@@ -88,10 +108,10 @@ def members(
 def leave_and_wait(client: WorldClient) -> None:
     client.send("ROOM_LEAVE")
     client.send("ROOM_INFO")
-    client.wait_for(
-        {"ROOM_INFO_END", "ERROR", "ROOM_DISSOLVED"},
-        predicate=lambda item: item[0] != "ERROR" or item[1] == "room_not_joined",
-    )
+    # ROOM_DISSOLVED can arrive before the reply to ROOM_INFO.
+    reply = client.wait_for({"ROOM_INFO_END", "ERROR"})
+    if reply != ["ERROR", "room_not_joined"]:
+        raise RuntimeError(f"{client.name}: still in room after leave: {reply}")
 
 
 def wait_update(client: WorldClient, world_id: str, target: str, role: str) -> None:
@@ -124,23 +144,33 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
 
         public_id = create_world(creator, "Policy Public", 4, "apply", True)
         private_id = create_world(creator, "Policy Private", 4, "open", False)
+        if lobby(second) or lobby(second, public_id) or lobby(second, private_id):
+            raise RuntimeError("unprepared worlds are discoverable")
+        own_ids = {row[1] for row in lobby(creator, mine=True)}
+        if own_ids != {public_id, private_id}:
+            raise RuntimeError(f"creator management list mismatch: {own_ids}")
+        upload_base(creator, private_id, port, b"private-e2e-base")
+        check_private_search(creator, second, private_id)
         upload_base(creator, public_id, port, b"policy-e2e-base")
         creator.send("WORLD_OPEN", public_id)
         opened = creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
         if opened[0] != "WORLD_OPENED":
             raise RuntimeError(f"open failed: {opened}")
 
+        if lobby(second) or lobby(second, public_id):
+            raise RuntimeError("active world visible before coordinator INWORLD")
+        second.send("WORLD_JOIN", public_id)
+        early = second.wait_for({"WORLD_JOIN_PENDING", "WORLD_OPENED", "WORLD_ERROR"})
+        if early != ["WORLD_ERROR", "join", "room_not_ready"]:
+            raise RuntimeError(f"early join should fail before approval: {early}")
+        creator.restore_and_enter(public_id)
         visible = lobby(second)
         visible_ids = [item[1] for item in visible]
         if public_id not in visible_ids or private_id in visible_ids:
             raise RuntimeError(f"public lobby visibility mismatch: {visible_ids}")
-        exact_private = lobby(second, private_id)
-        if len(exact_private) != 1 or exact_private[0][1] != private_id \
-                or exact_private[0][13] != "":
-            raise RuntimeError(f"private exact search mismatch: {exact_private}")
         if lobby(second, "world_missing1234"):
             raise RuntimeError("missing exact UID returned lobby rows")
-        own_ids = [item[1] for item in lobby(creator)]
+        own_ids = [item[1] for item in lobby(creator, mine=True)]
         if public_id not in own_ids or private_id not in own_ids:
             raise RuntimeError(f"creator cannot see own private world: {own_ids}")
         public_item = next(item for item in visible if item[1] == public_id)
@@ -225,6 +255,7 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         creator.send("WORLD_OPEN", direct_id)
         if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
             raise RuntimeError("direct world open failed")
+        creator.restore_and_enter(direct_id)
         second.send("WORLD_JOIN", direct_id)
         if second.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
             raise RuntimeError("direct join did not become a member immediately")
@@ -269,13 +300,9 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         third = connect(port, "third-2", "third")
         reopened = [creator, first, second, third]
 
-        restarted_lobby = lobby(second)
-        restarted_ids = [item[1] for item in restarted_lobby]
-        if public_id not in restarted_ids or private_id in restarted_ids:
-            raise RuntimeError(f"persisted public/private lobby mismatch: {restarted_ids}")
-        private_exact = lobby(second, private_id)
-        if len(private_exact) != 1 or private_exact[0][1] != private_id:
-            raise RuntimeError(f"persisted exact search mismatch: {private_exact}")
+        if lobby(second) or lobby(second, public_id) or lobby(second, private_id):
+            raise RuntimeError("offline worlds are discoverable after restart")
+        check_private_search(creator, second, private_id)
 
         persisted_members, persisted_applications = members(creator, public_id)
         if persisted_members != {
@@ -289,6 +316,9 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
         creator.send("WORLD_OPEN", public_id)
         if creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})[0] != "WORLD_OPENED":
             raise RuntimeError("persisted apply world reopen failed")
+        creator.restore_and_enter(public_id)
+        if [row[1] for row in lobby(second)] != [public_id]:
+            raise RuntimeError("reopened public world missing after INWORLD")
         creator.send("WORLD_MEMBER_APPROVE", public_id, IDENTITIES["third"])
         accepted = creator.wait_for({"WORLD_APPLICANT_DECIDED", "WORLD_ERROR"})
         if accepted[0] != "WORLD_APPLICANT_DECIDED" or accepted[3] != "accepted":
@@ -308,6 +338,9 @@ def run_scenario(binary: Path, work_dir: Path, port: int) -> dict[str, Any]:
             "world_id": public_id,
             "private_world_id": private_id,
             "direct_world_id": direct_id,
+            "hidden_before_inworld": True,
+            "early_join_rejected": True,
+            "mine_includes_unprepared": True,
             "public_lobby_visible": True,
             "private_lobby_hidden": True,
             "exact_uid_search": True,

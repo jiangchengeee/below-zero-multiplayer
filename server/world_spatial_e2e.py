@@ -17,7 +17,6 @@ from world_restart_e2e import (
     SERVER_DIR,
     WorldClient,
     choose_port,
-    collect_restore,
     start_server,
     stop_server,
     upload_base,
@@ -38,17 +37,13 @@ def create_members(port: int) -> tuple[str, list[WorldClient]]:
         raise RuntimeError(f"create failed: {created}")
     world_id = created[1]
     upload_base(host, world_id, port, b"spatial-routing")
-    host.send("WORLD_OPEN", world_id)
-    host.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-    for client in clients[1:]:
-        client.send("WORLD_JOIN", world_id)
-        joined = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-        if joined[0] == "WORLD_ERROR":
-            raise RuntimeError(f"join failed: {joined}")
     for index, client in enumerate(clients):
+        client.send("WORLD_OPEN" if index == 0 else "WORLD_JOIN", world_id)
+        opened = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
+        if opened[0] != "WORLD_OPENED":
+            raise RuntimeError(f"{client.name}: world entry failed: {opened}")
         client.send("POS", client.player_id, str(index * 500), "0", "0", "0")
-        client.send("WORLD_RESTORE_REQ", world_id)
-        collect_restore(client, world_id)
+        client.restore_and_enter(world_id)
     return world_id, clients
 
 

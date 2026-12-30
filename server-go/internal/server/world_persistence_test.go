@@ -273,3 +273,144 @@ func TestGracefulShutdownFreezesAndCheckpointsActiveWorld(t *testing.T) {
 		t.Fatalf("message dispatched during shutdown: revision=%d", record.LatestRevision)
 	}
 }
+
+func TestCloseCheckpointFailurePreservesSessionForRetry(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.server.handleWorldState(f.host, proto.Message{Type: proto.TypeWorldSet, Args: []string{"time", "cycle", "33"}})
+	drainSessionMessages(f.host)
+	dir := filepath.Join(f.manager.Store().WorldDir(f.record.ID), "checkpoints")
+	if err := os.Rename(dir, dir+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	closeMsg := proto.Message{Args: []string{f.record.ID}}
+	f.server.handleWorldClose(f.host, closeMsg)
+	assertSessionMessage(t, f.host, "WORLD_ERROR close state_write_failed")
+	record, err := f.manager.Get(f.record.ID)
+	if err != nil || record.Status != world.StatusActive || !f.server.worldPersistence.isActive(f.record.ID) || record.CheckpointRevision != 0 {
+		t.Fatalf("failed save discarded live session: %#v %v", record, err)
+	}
+	if err := os.Rename(dir+".saved", dir); err != nil {
+		t.Fatal(err)
+	}
+	f.server.handleWorldClose(f.host, closeMsg)
+	assertSessionMessage(t, f.host, "WORLD_CLOSED "+f.record.ID+" OFFLINE 1")
+}
+
+func TestPointRepairReturnsOnlyRequestedContainer(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.markRestored(t, f.host)
+	state := f.server.worldPersistence.active[f.record.ID]
+	state.containers["box"] = map[string]persistedContainerItem{"a": {ItemUID: "a", TechType: 42}}
+	state.containers["other"] = map[string]persistedContainerItem{}
+	msg := proto.Message{Type: proto.TypeWorldRepairReq, Args: []string{f.record.ID, "container:box"}}
+	if err := proto.ValidateClientMessage(msg); err != nil {
+		t.Fatal(err)
+	}
+	f.server.handleWorldRepair(f.host, msg)
+	assertSessionMessage(t, f.host, "WORLD_RESTORE_CONTAINER "+f.record.ID+" 0 box 0 1 a 42 ")
+	if len(f.host.Send) != 0 {
+		t.Fatal("unrelated messages in point repair")
+	}
+	msg.Args[1] = "worlditem:missing"
+	f.server.handleWorldRepair(f.host, msg)
+	assertSessionMessage(t, f.host, "WORLD_ERROR repair state_unavailable")
+	msg.Args[0] = "other"
+	f.server.handleWorldRepair(f.host, msg)
+	assertSessionMessage(t, f.host, "WORLD_ERROR repair not_in_session")
+}
+
+func TestLateGrantReleaseDoesNotCancelNewRequest(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	for _, id := range []string{"first", "next"} {
+		f.acquireLease(t, f.host, id, "container:box")
+	}
+	for _, id := range []string{"first", "next"} {
+		msg := proto.Message{Type: proto.TypeLeaseRelease, Args: []string{"container:box", id}}
+		if err := proto.ValidateClientMessage(msg); err != nil {
+			t.Fatal(err)
+		}
+		f.server.handleLeaseRelease(f.host, msg)
+		owner := f.server.worldLeases.OwnerPlayerID(scopedLeaseEntity(f.record.ID, "container:box"))
+		if (id == "first" && owner != f.host.PlayerID) || (id == "next" && owner != 0) {
+			t.Fatalf("release %s owner=%d", id, owner)
+		}
+	}
+}
+
+func TestCloseFailureDoesNotAcknowledgeUncommittedData(t *testing.T) {
+	for _, failure := range []string{"flush", "manifest", "shutdown"} {
+		t.Run(failure, func(t *testing.T) {
+			f := newWorldSessionFixture(t)
+			f.openAndRead(t, f.host, false)
+			state := f.server.worldPersistence.active[f.record.ID]
+			dir := f.manager.Store().WorldDir(f.record.ID)
+			switch failure {
+			case "flush":
+				entity := durableEntityKey("creature", "pending")
+				state.durableDirty[entity] = dirtyDurableEntity{Entity: entity, Actor: f.creator, State: persistedDurableEntity{Kind: "creature", UID: "pending", Present: true, Fields: map[string]string{"health": "0.5"}}}
+				if err := state.store.Close(); err != nil {
+					t.Fatal(err)
+				}
+			case "manifest":
+				if err := os.Rename(filepath.Join(dir, "manifest.json"), filepath.Join(dir, "saved.json")); err != nil {
+					t.Fatal(err)
+				}
+			case "shutdown":
+				if err := os.Rename(filepath.Join(dir, "checkpoints"), filepath.Join(dir, "saved")); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.server.Shutdown(); err == nil {
+					t.Fatal("shutdown concealed checkpoint error")
+				}
+				if err := f.server.Shutdown(); err == nil {
+					t.Fatal("repeated shutdown hid the outstanding checkpoint error")
+				}
+				if err := os.Rename(filepath.Join(dir, "saved"), filepath.Join(dir, "checkpoints")); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.server.Shutdown(); err != nil || f.server.worldPersistence.isActive(f.record.ID) {
+					t.Fatalf("shutdown did not complete after recovery: %v", err)
+				}
+				return
+			}
+			f.server.handleWorldClose(f.host, proto.Message{Args: []string{f.record.ID}})
+			assertSessionMessage(t, f.host, "WORLD_ERROR close state_write_failed")
+			if !f.server.worldPersistence.isActive(f.record.ID) || (failure == "flush" && len(state.durableDirty) != 1) {
+				t.Fatal("discarded unsaved session")
+			}
+		})
+	}
+}
+
+func TestRepairPrivateItemIsScopedToRequester(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	st := f.server.worldPersistence.active[f.record.ID]
+	st.durableEntities["entity:worlditem:ore"] = persistedDurableEntity{Kind: "worlditem", UID: "ore", SchemaVersion: 1}
+	own := newPlayerState([]byte("1\nINV\tore\t42\n"))
+	st.playerStates[playerStateEntity(f.creator)] = own
+	req := proto.Message{Type: proto.TypeWorldRepairReq, Args: []string{f.record.ID, "worlditem:ore", "inventory"}}
+	if err := proto.ValidateClientMessage(req); err != nil {
+		t.Fatal(err)
+	}
+	f.server.handleWorldRepair(f.host, req)
+	msg := assertSessionMessage(t, f.host, "")
+	if msg.Type != proto.TypeWorldRestorePlayerState || msg.Arg(3) != own.Payload || msg.Arg(4) != "ore" {
+		t.Fatal("invalid scoped reply")
+	}
+	if msg = assertSessionMessage(t, f.host, ""); msg.Type != proto.TypeWorldRestoreEntity || msg.Arg(3) != "ore" || msg.Arg(4) != "0" {
+		t.Fatal("missing tombstone")
+	}
+	if len(f.member.Send) > 0 {
+		t.Fatal("private repair leaked")
+	}
+	req.Args[1] = "container:box"
+	f.server.handleWorldRepair(f.host, req)
+	assertSessionMessage(t, f.host, "WORLD_ERROR repair invalid_entity_kind")
+}

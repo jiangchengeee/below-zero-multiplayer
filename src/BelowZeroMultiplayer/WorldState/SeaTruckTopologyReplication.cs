@@ -114,7 +114,7 @@ namespace BelowZeroMultiplayer.WorldState
 
         public void Update()
         {
-            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldGameplayReady
+            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldRestoreReady || WaitScreen.IsWaiting
                 || !_restoreComplete || _world.IsApplying)
                 return;
             _timer += Time.unscaledDeltaTime;
@@ -136,7 +136,7 @@ namespace BelowZeroMultiplayer.WorldState
 
             if (_pending) return;
 
-            if (_hasPendingLocal)
+            if (_hasPendingLocal && _plugin.IsWorldGameplayReady)
             {
                 SeaTruckTopologyState intent = _pendingLocal;
                 _pendingLocal = null;
@@ -161,6 +161,7 @@ namespace BelowZeroMultiplayer.WorldState
 
             if (!_hasAuthoritative)
             {
+                if (!_plugin.IsWorldGameplayReady) return;
                 // The first topology snapshot is the durable baseline, so
                 // only the current coordinator may publish it. A follower
                 // merely downloaded the same base save and must wait for the
@@ -351,7 +352,7 @@ namespace BelowZeroMultiplayer.WorldState
             _desired = null;
             _pendingLocal = null;
             _hasPendingLocal = false;
-            _plugin.RequestMaterializedWorldResync();
+            _plugin.RequestMaterializedWorldResync("topology");
         }
     }
 }

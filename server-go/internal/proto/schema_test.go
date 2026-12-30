@@ -22,7 +22,7 @@ func TestClientSchemaCoversEveryInboundDispatchType(t *testing.T) {
 		TypeWorldDelete, TypeWorldRestore,
 		TypeWorldImportBegin, TypeWorldImportFile, TypeWorldImportMeta,
 		TypeWorldImportReady, TypeWorldDownloadReq, TypeWorldIconReq,
-		TypeWorldRestoreReq, TypeWorldMembersReq,
+		TypeWorldRestoreReq, TypeWorldRepairReq, TypeCreaturePatch, TypeWorldMembersReq,
 		TypeWorldMemberKick, TypeWorldMemberApprove, TypeWorldMemberReject,
 		TypeLeaseAcquire, TypeLeaseRenew, TypeLeaseRelease,
 		TypeSimAcquire, TypeSimRenew, TypeSimRelease,

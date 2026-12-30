@@ -1,0 +1,45 @@
+{
+  "production_sha256": "8ac483d6c58bc593ef895cc4bc9d674674399cc5108e9f5188f469418c962cf2",
+  "scope": "Local KCP. Controlled motion during guest load. Initial baseline parked before guest loading. No public deployment.",
+  "runs": [
+    {
+      "run": "bzm-e2e-kzmviwuo",
+      "label": "red",
+      "ok": true,
+      "errors": [],
+      "summary_sha256": "e3466fa08ce73dff29a98eccc32fec9c830c066e9cd95cbf29121abcd6f6a5d0",
+      "late-host": "start=(-176.3, -5.9, -488.9) cab=(-240.3, -5.9, -488.9) bed=(-241.5, -5.8, -489.0)",
+      "late-guest": "inside=True distance=0.64 bed=0.57 player=(-241.4, -5.9, -489.2) cab=(-240.8, -6.0, -489.0)",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "spawn": []
+    },
+    {
+      "run": "bzm-e2e-56mgzr3_",
+      "label": "fault",
+      "ok": true,
+      "errors": [],
+      "summary_sha256": "673a8f5269166c5bbeb7a9a4f667880090a0351f16e9667d29e5ddfbbd557009",
+      "late-host": "start=(-176.3, -5.9, -488.9) cab=(-240.3, -5.9, -488.9) bed=(-241.5, -5.8, -489.0)",
+      "stale-cabin": "player=(-176.3, -6.0, -488.9) cab=(-240.3, -6.0, -488.9) inside=True underwater=False",
+      "late-guest": "inside=True distance=1.15 bed=0.07 underwater=False player=(-241.5, -5.9, -489.0) cab=(-240.3, -5.9, -488.9)",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "spawn": [
+        "进场校正 uid=4b21582c-ecfc-49f7-bd94-cacf07e78edb from=(-176.3, -6.4, -488.9) bed=(-241.5, -5.9, -489.0)",
+        "进场核对通过 uid=4b21582c-ecfc-49f7-bd94-cacf07e78edb distance=0.07 corrections=1"
+      ]
+    },
+    {
+      "run": "bzm-e2e-l87g8a67",
+      "label": "natural",
+      "ok": true,
+      "errors": [],
+      "summary_sha256": "1879f70b24668ddd5a18a31bd7452d35aeb4f1e15f2c6a1baf87d1ac33ffbd17",
+      "late-host": "start=(-176.3, -5.9, -488.9) cab=(-240.3, -5.9, -488.9) bed=(-241.5, -5.8, -489.0)",
+      "late-guest": "inside=True distance=0.64 bed=0.56 underwater=False player=(-240.9, -5.9, -489.1) cab=(-240.3, -5.9, -488.9)",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "spawn": [
+        "进场核对通过 uid=4b21582c-ecfc-49f7-bd94-cacf07e78edb distance=0.56 corrections=0"
+      ]
+    }
+  ]
+}

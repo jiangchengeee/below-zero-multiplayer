@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import errno
 import json
 import math
 import os
@@ -73,7 +74,7 @@ PERSISTENT_SCENARIOS = frozenset({
     "persistent-world", "persistent-newgame", "persistent-handoff",
     "persistent-conflict", "persistent-playerstate", "persistent-ai",
     "persistent-seatruck", "persistent-seatruck-fault",
-    "persistent-seatruck-passenger", "persistent-vehicle-entry",
+    "persistent-seatruck-passenger", "persistent-vehicle-entry", "persistent-seatruck-ride",
     "persistent-idle-physics",
     "persistent-machines",
     "persistent-machine-conflict", "persistent-machine-takeover",
@@ -97,7 +98,7 @@ def parse_args() -> argparse.Namespace:
             "persistent-conflict", "persistent-playerstate", "persistent-ai",
             "persistent-seatruck", "persistent-seatruck-fault",
             "persistent-seatruck-passenger",
-            "persistent-vehicle-entry",
+            "persistent-vehicle-entry", "persistent-seatruck-ride",
             "persistent-idle-physics",
             "persistent-machines",
             "persistent-machine-conflict", "persistent-machine-takeover",
@@ -117,6 +118,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=0, help="0 = 自动选择空闲端口")
     parser.add_argument("--timeout", type=float, default=900.0, help="等待两份结果的秒数")
     parser.add_argument("--settle", type=float, default=6.0, help="双方进世界后的静置秒数")
+    parser.add_argument("--handoff-loot", nargs="?", choices=("race", "guest-lease"), const="race",
+                        help="换主前双端争抢同一件钛，核对背包、地面和容器")
+    parser.add_argument("--third-picker", action="store_true", help="再启动一个独立 Unity 客机共同争抢")
+    parser.add_argument("--interrupt-snapshot", action="store_true",
+                        help="在客机容器与电池操作被暂存时终止原协调者")
     parser.add_argument("--after-action", type=float, default=4.0)
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument(
@@ -152,7 +158,51 @@ def parse_args() -> argparse.Namespace:
         "--game-dir",
         default=str(default_game_dir()),
     )
+    parser.add_argument("--machine-animation", action="store_true",
+                        help="Verify machine Animator states on the second client")
+    parser.add_argument("--inject-module-gap", action="store_true", help="换驾时注入 4.85 米车厢间隙")
+    parser.add_argument("--race-loot", action="store_true", help="双端同时拾取死亡掉落物，核对单一物主")
+    parser.add_argument("--death-loss", action="store_true", help="仅在隔离双端乘车测试中验证真实死亡和掉物")
+    parser.add_argument("--solo-launch", action="store_true", help="客机在水面建造独立主舱，经舱口申请驾驶权")
+    parser.add_argument("--build-vehicle", action="store_true", help="双端新造主舱和储物车厢后换驾并重开")
+    parser.add_argument("--ride-seconds", type=int, choices=range(4, 31), default=4, help="Seconds of native engine input per leg")
+    parser.add_argument("--ride-rounds", type=int, choices=range(1, 5), default=1,
+                        help="原版驾驶轮数，每轮房主和客机各开一程")
+    parser.add_argument("--tilt-exit", action="store_true", help="核对第二程大倾角离座入水并保存双端画面")
+    parser.add_argument("--return-leg", action="store_true", help="第二程使用倒车输入沿原路返回")
+    parser.add_argument("--native-ride", action="store_true",
+                        help="使用游戏原生移动输入测试驾驶、舱内走动、出舱和换驾")
+    parser.add_argument("--inject-stale-cabin", action="store_true",
+                        help="模拟迟加入时海蛟号已恢复但乘客仍在旧坐标")
     args = parser.parse_args()
+    if args.inject_module_gap and not args.build_vehicle:
+        parser.error("--inject-module-gap requires --build-vehicle")
+    if args.race_loot and not args.death_loss:
+        parser.error("--race-loot requires --death-loss")
+    if (args.death_loss or args.inject_module_gap) and (not args.native_ride or args.external_host or args.role_only or args.scenario != "persistent-seatruck-ride"):
+        parser.error("--death-loss/--inject-module-gap require isolated two-client native ride")
+    if args.solo_launch and not args.build_vehicle:
+        parser.error("--solo-launch requires --build-vehicle")
+    if args.build_vehicle and (args.scenario != "persistent-seatruck-ride" or args.role_only or args.external_host):
+        parser.error("--build-vehicle requires isolated two-client persistent-seatruck-ride")
+    if args.third_picker and not args.handoff_loot:
+        parser.error("--third-picker requires --handoff-loot")
+    if args.handoff_loot and (not args.interrupt_snapshot or args.kill_server):
+        parser.error("--handoff-loot requires --interrupt-snapshot and graceful server restart")
+    if args.interrupt_snapshot and (args.scenario != "persistent-handoff"
+                                    or args.actor != "guest" or args.role_only or args.external_host):
+        parser.error("--interrupt-snapshot requires local persistent-handoff with guest actor")
+    if args.machine_animation and (args.scenario != "persistent-machines" or args.role_only):
+        parser.error("--machine-animation requires two clients and persistent-machines")
+    if args.ride_rounds > 1 and (not args.native_ride or args.tilt_exit or args.role_only):
+        parser.error("--ride-rounds requires two native drivers and normal in-cabin exits")
+    if args.tilt_exit and (not args.native_ride or args.return_leg or args.ride_seconds != 30
+                           or not args.build_vehicle or args.external_host or args.role_only or args.kill_server):
+        parser.error("--tilt-exit requires local forward --build-vehicle --native-ride --ride-seconds 30")
+    if (args.ride_seconds != 4 or args.return_leg) and not args.native_ride:
+        parser.error("--ride-seconds and --return-leg require --native-ride")
+    if (args.native_ride or args.inject_stale_cabin) and args.scenario != "persistent-seatruck-ride":
+        parser.error("--native-ride 和 --inject-stale-cabin 仅适用于 persistent-seatruck-ride")
     # Internal launch flag only; the public two-client orchestrator always
     # launches guest. Dedicated single-host tools can construct their own args.
     args.single_client = args.role_only is not None
@@ -180,12 +230,24 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def choose_port(requested: int) -> int:
+def choose_port(requested: int, *, udp: bool = False) -> int:
     if requested:
         return requested
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+    # Match the Go listener's wildcard bind. KCP shares the TCP port number.
+    for _ in range(10):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("", 0))
+            port = sock.getsockname()[1]
+            if udp:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                    try:
+                        probe.bind(("", port))
+                    except OSError as exc:
+                        if exc.errno == errno.EADDRINUSE:
+                            continue
+                        raise
+            return port
+    raise RuntimeError("没有找到 TCP 和 UDP 均可用的测试端口")
 
 
 def wait_port(host: str, port: int, timeout: float = 8.0) -> None:
@@ -349,6 +411,8 @@ def launch_game(
             "-screen-height", "600",
             "-screen-fullscreen", "0",
         ]
+    if not IS_WINDOWS:
+        command.extend(["-logFile", str(run_dir / f"unity-{role}.log")])
     if not launcher.exists():
         raise RuntimeError(f"找不到游戏启动器 {launcher}")
 
@@ -372,6 +436,9 @@ def launch_game(
     elif args.scenario == "persistent-seatruck-passenger":
         action = "seatruckpassengercycle" if role == "guest" else "none"
         action_actor = "guest"
+    elif args.scenario == "persistent-seatruck-ride":
+        action = "truckride"
+        action_actor = role
     elif args.scenario == "persistent-vehicle-entry":
         action = (
             "vehicleentryhold" if role == "host"
@@ -458,8 +525,8 @@ def launch_game(
         "BZM_E2E_SERVER_PORT": str(port),
         "BZM_E2E_TRANSPORT": args.transport,
     })
-    if args.anonymous_identities:
-        profile_role = "host" if role == "host" else "guest"
+    if args.anonymous_identities or role == "member2":
+        profile_role = "guest" if role == "reopen" else role
         env["BZM_E2E_DISABLE_STEAM"] = "1"
         env["BZM_PROFILE"] = f"bzm-e2e-{os.getpid()}-{profile_role}"
     else:
@@ -714,6 +781,180 @@ def canonical_energy(report: dict[str, Any]) -> dict[str, tuple[str, int, int]]:
     return result
 
 
+def check_conflict_trace(run_dir: Path) -> list[str]:
+    traces = list(run_dir.glob("sync-*-guest.log"))
+    if len(traces) != 1:
+        return ["缺少唯一的 guest 分进程同步日志"]
+    events = re.findall(r"stage=(\w+) reason=(\S+)", traces[0].read_text(encoding="utf-8"))
+    errors = []
+    for stage in ("sent", "begin", "completed"):
+        if [reason for event, reason in events if event == stage] != ["entry"]:
+            errors.append(f"guest 全量恢复 {stage} 应仅发生在首次入场")
+    requests = sorted(reason for event, reason in events if event == "repair_request")
+    received = sorted(reason for event, reason in events if event == "repair_received")
+    if not requests or requests != received or not any(uid.startswith("container:") for uid in requests):
+        errors.append("guest 容器冲突缺少对应 UID 的完整局部回读")
+    if any(event in {"repair_failed", "requested", "suppressed"} for event, _ in events):
+        errors.append("guest 局部回读失败或触发了额外全量请求")
+    return errors
+
+
+def check_exit_checkpoint(run_dir: Path, identity: str, phase: str) -> list[str]:
+    try:
+        cab = (run_dir / "ride-parked.txt").read_text().splitlines()[0]
+        checkpoint = max((run_dir / "worlds").glob("*/checkpoints/checkpoint-*.json"))
+        entities = json.loads(checkpoint.read_text())["snapshot"]["entities"]
+        encoded = entities["playerstate:" + identity]["payload"]["payload"]
+        rows = base64.urlsafe_b64decode(encoded + "===").decode().splitlines()
+        beds = [row.split("\t")[4:] for row in rows if row.startswith("RESPAWN\t")]
+        if (rows.count("CABIN_EXIT") != 1 or beds != [["1", cab]]
+                or any(row.startswith("CABIN\t") for row in rows)):
+            return [phase + " 检查点未保留车旁游泳状态和同车复活点"]
+    except (OSError, ValueError, IndexError, TypeError, KeyError) as exc:
+        return [f"{phase} 车旁存档核对失败 {exc}"]
+    return []
+
+
+def tilt_exit_errors(run_dir: Path) -> list[str]:
+    errors = []
+    before = run_dir / "ride-guest-before-exit.txt"
+    if not before.exists() or not before.read_text().startswith("walkable=False attached=True attack=False "):
+        errors.append("离座前未复现大倾角、已连接且未被攻击的车况")
+    for side in ("host", "guest"):
+        for frame in range(3):
+            shot = run_dir / f"tilt-{side}-{frame}.png"
+            if shot.is_file():
+                with shot.open("rb") as stream:
+                    if stream.read(8) == b"\x89PNG\r\n\x1a\n":
+                        continue
+            errors.append(f"缺少有效大倾角离座画面 {shot.name}")
+    return errors
+
+
+def compare_ride_events(args: argparse.Namespace, run_dir: Path, world_root: Path) -> list[str]:
+    """Check native ride subscenarios against both live clients and disk."""
+    errors = []
+    if args.tilt_exit:
+        errors.extend(tilt_exit_errors(run_dir))
+    if args.inject_module_gap:
+        trace = (run_dir / "unity-host.log").read_text(errors="replace")
+        injected = trace.find("BZM-E2E injected module gap")
+        if injected < 0 or not (run_dir / "joint-host.txt").exists():
+            errors.append("换驾时车厢错位未触发或没有校正")
+    if args.death_loss:
+        try:
+            ids = (run_dir / "loss.txt").read_text().splitlines()
+            if not ids or len(ids)!=len(set(ids)):
+                errors.append("死亡掉落编号为空或重复")
+            for side in (("host", "guest") if args.race_loot else ("host", "guest", "reopen")):
+                if (run_dir / f"loss-{side}.txt").read_text() != f"unique={len(ids)}":
+                    errors.append(f"{side} 掉落物不一致")
+            if args.race_loot:
+                for side in ("host", "guest"):
+                    trace = (run_dir / f"unity-{side}.log").read_text(errors="replace")
+                    if "stage=sent reason=repair_unavailable" in trace:
+                        errors.append(f"{side} 物品竞争触发全量回读")
+                counts = [int((run_dir / f"pickup-{side}.txt").read_text()) for side in ("host", "guest", "reopen")]
+                if sum(counts[:2]) != 1 or counts[2] != counts[1]:
+                    errors.append(f"拾取归属不一致 {counts}")
+            snapshot = json.loads(sorted(world_root.glob("*/checkpoints/checkpoint-*.json"))[-1].read_text())["snapshot"]["entities"]
+            for uid in ids:
+                claimed = args.race_loot and uid == ids[0]
+                dropped = snapshot["entity:worlditem:"+uid]["payload"]
+                if dropped["present"] == claimed or (not claimed and dropped["fields"]["kind"]!="drop"):
+                    errors.append("掉落物未持久化")
+                owners = 0
+                for key, record in snapshot.items():
+                    if key.startswith("playerstate:"):
+                        raw = base64.urlsafe_b64decode(record["payload"]["payload"] + "===")
+                        owners += sum(row.startswith((b"INV\t"+uid.encode()+b"\t", b"EQUIP\t"+uid.encode()+b"\t")) for row in raw.splitlines())
+                if owners != int(claimed):
+                    errors.append("掉落物持久化归属错误")
+        except (OSError, IndexError, KeyError, TypeError, ValueError) as exc:
+            errors.append(f"死亡掉落检查失败 {exc}")
+    if args.build_vehicle:
+        for side in ("host","guest","reopen"):
+            if args.solo_launch and not (run_dir / f"solo-{side}.txt").exists():
+                errors.append(f"{side} 未验证客机独立主舱下水")
+            report = run_dir / f"built-{side}.txt"
+            if not report.exists() or report.read_text() != "unique connected":
+                errors.append(f"{side} 未验证新造车辆和连接关系")
+
+    return errors
+
+
+def compare_parked_checkpoint(parked: Path, checkpoint: Path) -> list[str]:
+    try:
+        uid, *pose = parked.read_text().splitlines()
+        snapshot = json.loads(checkpoint.read_text())["snapshot"]
+        cab = snapshot["entities"]["entity:vehicle:" + uid]["payload"]
+        fields = cab["fields"]
+        saved = [float(fields[k]) for k in ("x", "y", "z", "qx", "qy", "qz", "qw")]
+        expected = list(map(float, pose))
+        if not cab["present"] or len(expected) != 7 or not all(map(math.isfinite, saved + expected)):
+            return ["停车位姿缺失或无效"]
+        # q and -q represent the same orientation.
+        angle_error = min(math.dist(saved[3:], [sign * q for q in expected[3:]])
+                          for sign in (-1, 1))
+        if math.dist(saved[:3], expected[:3]) > 0.05 or angle_error > 0.005:
+            return ["停机检查点与离座后主舱位姿不一致"]
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        return [f"停车检查点读取失败 {exc}"]
+    return []
+
+
+def replay_filtration_outputs(run_dir: Path, expected: dict, player_id: int, speed: str = "1") -> list[str]:
+    errors = []
+    seen = {uid for items in expected.values() for uid in items}
+    last = {}
+    # The restart boundary includes outputs committed after the two reports
+    # but before shutdown. Require a matching receipt from the producing role.
+    for role in ("host", "guest", "reopen"):
+        trace = run_dir / f"filter-{role}.log"
+        if not trace.exists():
+            continue
+        lines = trace.read_text(encoding="utf-8").splitlines()
+        marker = next((i for i, line in enumerate(lines) if line.endswith("container-snapshot")), None)
+        if role == "reopen":
+            lines = lines[:marker]
+            sender = player_id
+        else:
+            if marker is None:
+                continue
+            lines = lines[marker + 1:]
+            if not any("spawn box=" in line for line in lines):
+                continue
+            sender = json.loads((run_dir / f"result-{role}.json").read_text())["player_id"]
+        if not any("spawn box=" in line for line in lines):
+            continue
+        log = run_dir / f"world-{role}.log"
+        if not log.exists():
+            errors.append(f"{role} 滤水机产出缺少容器回执日志")
+            continue
+        world = log.read_text(encoding="utf-8", errors="replace")
+        accepted = set(re.findall(
+            rf"收到 CONT_MOVE sender={sender} item=(\S+) container=(\S+)", world))
+        for line in lines:
+            spawn = re.search(r"spawn box=(\S+) uid=(\S+) tech=(\d+)", line)
+            if not spawn:
+                continue
+            box, uid, tech = spawn.groups()
+            stamp = re.match(r"(\d+):(\d+):(\d+)", line)
+            if stamp and speed == "1":
+                h, m, sec = map(int, stamp.groups())
+                now = h * 3600 + m * 60 + sec
+                key = (box, tech)
+                if key in last and (now - last[key]) % 86400 < 60:
+                    errors.append(f"正常速度下滤水机一分钟内重复产出 {box}/{tech}")
+                last[key] = now
+            if uid in seen or box not in expected or (uid, box) not in accepted:
+                errors.append(f"滤水机产物重复、容器未知或缺少服务器回执 {box}/{uid}")
+                continue
+            seen.add(uid)
+            expected[box][uid] = (int(tech), "")
+    return errors
+
+
 def compare_reports(
     host: dict[str, Any],
     guest: dict[str, Any],
@@ -721,6 +962,7 @@ def compare_reports(
     compare_time: bool = True,
     compare_runtime_state: bool = True,
     compare_containers: bool = True,
+    reopen_dir: Path | None = None,
     compare_energy: bool = True,
 ) -> list[str]:
     errors: list[str] = []
@@ -734,6 +976,10 @@ def compare_reports(
     if compare_containers:
         host_state = canonical_containers(host)
         guest_state = canonical_containers(guest)
+        if reopen_dir is not None:
+            clock = guest.get("runtime", {}).get("time", {}).get("world", "")
+            errors.extend(replay_filtration_outputs(
+                reopen_dir, host_state, guest["player_id"], clock.split("|")[-1]))
         for role, report_data in (("host", host), ("guest", guest)):
             for container in report_data.get("containers", []):
                 seen: set[str] = set()
@@ -1186,7 +1432,7 @@ def compare_idle_physics_acceptance(
         errors.append(f"无人海蛟号静置漂移 {idle:.3f} 米")
     if drop < 0.2:
         errors.append(f"脱离后的无人海虾号下沉不足: {drop:.3f} 米")
-    for role, report in (("guest", guest), ("reopen", reopen)):
+    for role, report in (("host", host), ("guest", guest), ("reopen", reopen)):
         fields = durable_entity_fields(report).get(
             "vehicle:" + uid, {})
         if fields.get("docked") != "0":
@@ -2527,6 +2773,192 @@ def tail(path: Path, lines: int = 60) -> str:
         return ""
 
 
+def machine_animation_errors(run_dir: Path) -> list[str]:
+    def read(name: str) -> str:
+        path = run_dir / name
+        return path.read_text(errors="replace").strip() if path.is_file() else ""
+
+    errors = []
+    for i, (opened, working) in enumerate(((True, False), (True, True), (False, False)), 1):
+        expected = f"devices=8 panels=4 open={opened} working={working} native=idle"
+        if read(f"fx-seen{i}.txt") != expected:
+            errors.append(f"远端设备状态未通过第 {i} 步")
+    for role in ("host", "guest"):
+        log = read(f"unity-{role}.log")
+        for cell in ("Battery", "PrecursorIonBattery", "PowerCell", "PrecursorIonPowerCell"):
+            if f"BZM-E2E FX slot checked {cell}" not in log:
+                errors.append(f"{role} 缺少 {cell} 装卸验证")
+    for i, expected in enumerate((
+            "held=Knife knife=True seaglide=False leftTarget=False",
+            "view_knife_swipe1", "view_knife_swipe2",
+            "held=Seaglide knife=False seaglide=True leftTarget=True",
+            "held=HeatBlade knife=True seaglide=False leftTarget=False",
+            "held= knife=False seaglide=False leftTarget=False")):
+        if read(f"grip-{i}.txt") != expected:
+            errors.append(f"握姿或挥刀动作未通过第 {i} 步")
+    for i, progress in enumerate(("0.25", "0.80")):
+        expected = " ".join(f"{tech}@{progress}" for tech in ("Battery", "HeatBlade", "SeaTruck", "Exosuit", "SeaTruckStorageModule", "Hoverbike"))
+        if read(f"print-{i}.txt") != expected:
+            errors.append(f"打印及建造材质进度未通过第 {i} 步")
+    if read("print-2.txt") != "cleared":
+        errors.append("建造结束后未清理预览")
+    for tech in ("Battery", "HeatBlade", "SeaTruck", "Exosuit", "SeaTruckStorageModule", "Hoverbike"):
+        shots = [run_dir / f"{tech}-{i}-45.png" for i in range(2)]
+        if not all(p.is_file() and p.stat().st_size > 512 for p in shots):
+            errors.append(f"未保存两阶段建造画面 {tech}")
+        elif shots[0].read_bytes() == shots[1].read_bytes():
+            errors.append(f"两阶段建造画面完全相同 {tech}")
+    for i, action in enumerate(("Scanner", "Welder", "LaserCutter", "Reach", "Eat", "Drink", "Heal")):
+        if read(f"action-{i}.txt") != action:
+            errors.append(f"远端特效或动作缺失 {action}")
+    for tech in ("SeaTruck", "Exosuit", "SeaTruckStorageModule"):
+        if read(f"bots-{tech}.txt") != "4":
+            errors.append(f"建造机器人数量不正确 {tech}")
+    if read("bots-Hoverbike.txt") != "0":
+        errors.append("雪狐号平台不应启动移动载具建造台的机器人")
+    if not read("life-death.txt") or read("life-reset.txt") != "standing":
+        errors.append("死亡片段或复活复位未通过")
+    for i, item in enumerate(("Battery", "Battery", "HeatBlade", "cleared")):
+        if read(f"batch-{i}.txt") != item:
+            errors.append(f"车载连续打印第 {i} 步未通过")
+    return errors
+
+
+def motion_latency(run_dir: Path) -> dict:
+    """Match sampled ENT packets from two local clients on the same system clock."""
+    logs = {}
+    for role in ("host", "guest"):
+        path = run_dir / f"unity-{role}.log"
+        logs[role] = path.read_text(errors="replace") if path.exists() else ""
+    results = {}
+    for sender, receiver in (("host", "guest"), ("guest", "host")):
+        sent = {(pid, seq): int(t) for pid, seq, t in re.findall(
+            r"BZM-MOVE tx id=(\d+) seq=(\d+) utc=(\d+)", logs[sender])}
+        samples = []
+        for pid, seq, rx, applied in re.findall(
+                r"BZM-MOVE rx id=(\d+) seq=(\d+) utc=(\d+) applied=(\d+)", logs[receiver]):
+            tx = sent.pop((pid, seq), None)
+            if tx is not None and tx <= int(rx) <= int(applied):
+                samples.append((int(rx)-tx, int(applied)-int(rx), int(applied)-tx))
+        row = {"matched": len(samples)}
+        for name, values in zip(("to_receive", "main_queue", "to_handler"), zip(*samples)):
+            ordered = sorted(values)
+            row[name + "_ms"] = {f"p{pct}": round(ordered[math.ceil(len(ordered)*pct/100)-1] / 10000, 3)
+                                 for pct in (50, 95, 100)}
+        results[sender] = row
+    return results
+
+
+def loot_inventory_owner(entities: dict, uid: str) -> str:
+    if entities["entity:worlditem:" + uid]["payload"]["present"]:
+        raise ValueError("争抢物品仍在地面")
+    owners = []
+    for key, record in entities.items():
+        payload = record["payload"]
+        if key.startswith("playerstate:"):
+            raw = base64.urlsafe_b64decode(payload["payload"] + "===")
+            for row in raw.splitlines():
+                if row.startswith((b"INV\t" + uid.encode() + b"\t",
+                                   b"EQUIP\t" + uid.encode() + b"\t")):
+                    owners.append(key.removeprefix("playerstate:"))
+        elif key.startswith("container:") and any(
+            item["item_uid"] == uid for item in payload.get("items") or []
+        ):
+            raise ValueError("存档容器中仍有争抢物品")
+    if len(owners) != 1:
+        raise ValueError("争抢物品没有唯一背包归属")
+    return owners[0]
+
+
+def record_loot_checkpoint(run_dir: Path, role: str, guest: dict, third: dict | None = None) -> None:
+    uid = (run_dir / "loss.txt").read_text().strip()
+    try:
+        latest = max((run_dir / "worlds").glob("*/checkpoints/checkpoint-*.json"))
+        entities = json.loads(latest.read_text())["snapshot"]["entities"]
+        owner = loot_inventory_owner(entities, uid)
+        creator = json.loads((latest.parent.parent / "manifest.json").read_text())["creator"]
+        identities = {creator: "host", guest["identity"]: "guest"}
+        if third:
+            identities[third["identity"]] = "member2"
+        if len(identities) != (3 if third else 2) or owner not in identities:
+            raise ValueError("争抢物品归属与参与者身份不符")
+        result = identities[owner]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        result = f"检查点校验失败 {exc}"
+    (run_dir / f"owner-{role}.txt").write_text(result)
+
+
+def handoff_loot_errors(run_dir: Path, guest: dict, reopen: dict | None, third: dict | None = None) -> list[str]:
+    errors = []
+    try:
+        uid = (run_dir / "loss.txt").read_text().strip()
+        if not uid or not reopen or guest["identity"] != reopen["identity"]:
+            return ["争抢物品或客机重开身份不一致"]
+        sides = ["host", "guest"]
+        if (run_dir / "third-picker").exists():
+            if not third or not third.get("ok") or third.get("world_id") != guest.get("world_id"):
+                return ["第三个拾取端没有成功完成同世界换主"]
+            sides.append("member2")
+            if any(uid in items for items in canonical_containers(third).values()):
+                errors.append("第三个拾取端仍看到容器副本")
+        for side in sides:
+            if not (run_dir / f"attempt-{side}.txt").exists():
+                errors.append(f"{side} 没有实际拾取")
+        owners = []
+        for role, report in (("guest", guest), ("reopen", reopen)):
+            if any(uid in items for items in canonical_containers(report).values()):
+                errors.append("争抢物品还在共享容器中")
+            owner = (run_dir / f"owner-{role}.txt").read_text()
+            owners.append(owner)
+            count = int((run_dir / f"pickup-{role}.txt").read_text())
+            if owner not in sides:
+                errors.append(role + " " + owner)
+            elif count != int(owner == "guest"):
+                errors.append(role + " 背包与检查点归属不符")
+        if third and int((run_dir / "pickup-member2.txt").read_text()) != int(owners[0] == "member2"):
+            errors.append("第三个拾取端背包与检查点归属不符")
+        if owners[0] != owners[1]:
+            errors.append("争抢物品的重开归属改变")
+        if (run_dir / "handoff-loot").read_text() == "guest-lease":
+            trace = (run_dir / "unity-guest.log").read_text(errors="replace")
+            if "test hold granted: worlditem:" + uid not in trace or owners[0] != "guest":
+                errors.append("客机持有拾取权限时未获得物品")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(f"换主拾取证据不完整 {exc}")
+    return errors
+
+
+def handoff_errors(run_dir: Path, guest: dict, reopen: dict | None,
+                   interrupted: bool, *, check_server: bool = True) -> list[str]:
+    errors = []
+    client = (run_dir / "unity-guest.log").read_text(errors="replace")
+    if "已接管持久世界协调者" not in client:
+        errors.append("客机未确认接管")
+    if check_server:
+        trace = (run_dir / "server.log").read_text(errors="replace")
+        if "协调者交接" not in trace:
+            errors.append("服务器没有实际交接")
+    move = guest.get("action_result", "").split(",")
+    if len(move) != 3 or not all(move) or move[1] == move[2]:
+        return errors + ["没有从源容器移动物品"]
+    if interrupted:
+        uid, charge = (run_dir / "handoff-cell.txt").read_text().strip().split("|")
+        if "mutation 被拒绝" in client:
+            errors.append("交接期间合法操作被拒绝")
+    for role, report in (("guest", guest), ("reopen", reopen)):
+        if not report or not report.get("ok"):
+            errors.append(role + " 没有成功报告")
+            continue
+        owners = [box for box, items in canonical_containers(report).items() if move[0] in items]
+        if owners != [move[2]]:
+            errors.append(role + " 物品未唯一落入目标容器")
+        if interrupted:
+            cells = [x for x in report["energy"] if x["battery"] == uid]
+            if len(cells) != 1 or abs(cells[0]["charge"] - float(charge)) > 0.01:
+                errors.append(role + " 未保留交接期间的电池电量")
+    return errors
+
+
 def main() -> int:
     args = parse_args()
     persistent = args.scenario in PERSISTENT_SCENARIOS
@@ -2537,12 +2969,42 @@ def main() -> int:
 
     server_host = args.external_host or "127.0.0.1"
     port = args.port or (7888 if args.external_host else 0)
-    port = choose_port(port)
     run_dir = Path(tempfile.mkdtemp(prefix="bzm-e2e-"))
+    if args.inject_module_gap:
+        (run_dir / "inject-module-gap").touch()
+    if args.race_loot:
+        (run_dir / "race-loot").touch()
+    if args.death_loss:
+        (run_dir / "death-loss").touch()
+    if args.build_vehicle:
+        (run_dir / "build-vehicle").touch()
+        if args.solo_launch:
+            (run_dir / "solo-launch").touch()
+    if args.third_picker:
+        (run_dir / "third-picker").touch()
+    if args.handoff_loot:
+        (run_dir / "handoff-loot").write_text(args.handoff_loot)
+    if args.interrupt_snapshot:
+        (run_dir / "interrupt-snapshot").touch()
+    if args.machine_animation:
+        (run_dir / "machine-animation").touch()
+    if args.native_ride:
+        (run_dir / "native-ride").write_text(str(args.ride_seconds))
+        if args.ride_rounds > 1:
+            (run_dir / "ride-rounds").write_text(str(args.ride_rounds))
+        if args.tilt_exit:
+            (run_dir / "tilt-exit").touch()
+        if args.return_leg:
+            (run_dir / "return-leg").touch()
+    if args.inject_stale_cabin:
+        (run_dir / "inject-stale-cabin").touch()
     server_binary = run_dir / SERVER_BINARY_NAME
     server_process: subprocess.Popen[bytes] | None = None
     host_process: subprocess.Popen[bytes] | None = None
     guest_process: subprocess.Popen[bytes] | None = None
+    third_process = None
+    third_report = None
+    third_result = run_dir / "result-member2.json"
     reopen_process: subprocess.Popen[bytes] | None = None
     four_player_bots: list[dict[str, Any]] | None = None
     plugin_target: Path | None = None
@@ -2550,7 +3012,7 @@ def main() -> int:
     anonymous_profiles = [
         game_dir / "BepInEx" / "config"
         / f"bzm-identity-bzm-e2e-{os.getpid()}-{role}.json"
-        for role in ("host", "guest")
+        for role in ("host", "guest", "member2")
     ]
     new_game_slot_baseline = (
         snapshot_new_game_slots(game_dir)
@@ -2579,6 +3041,7 @@ def main() -> int:
         else:
             server_log = (run_dir / "server.log").open("wb")
             server_network = "both" if args.transport == "kcp" else "tcp"
+            port = choose_port(port, udp=server_network == "both")
             server_command = [
                 str(server_binary), "-port", str(port),
                 "-net", server_network,
@@ -2702,11 +3165,44 @@ def main() -> int:
                 time.sleep(0.5)
             if not guest_ready.exists():
                 raise RuntimeError("等待成员进入世界以测试协调者交接超时")
-            # Guest is in its settle phase (6s default), giving the server
-            # time to hand off before that member performs its real action.
+            if args.third_picker:
+                preserve_bepinex_log(game_dir, run_dir, "guest")
+                third_process = launch_game(game_dir, run_dir, "member2", args, server_host, port)
+                deadline = time.monotonic() + args.timeout
+                while not (run_dir / "ready-member2.txt").exists():
+                    if third_process.poll() is not None or third_result.exists() or time.monotonic() >= deadline:
+                        raise RuntimeError("第三个拾取端未能进入世界")
+                    time.sleep(0.5)
+            if args.interrupt_snapshot:
+                deadline = time.monotonic() + args.settle + 30
+                while time.monotonic() < deadline:
+                    trace = (run_dir / "server.log").read_text(errors="replace")
+                    if all("开始快照 " + tag in trace for tag in ("handoff-box", "handoff-cell")):
+                        (run_dir / "barriers-ready").touch()
+                        if args.third_picker and not (run_dir / "attempt-member2.txt").exists():
+                            time.sleep(0.1)
+                            continue
+                        if all("/" + op + " 被快照屏障暂存" in trace
+                               for op in ("CONT_TAKE", "CONT_MOVE", "ENERGY_SET")):
+                            break
+                    time.sleep(0.1)
+                else:
+                    raise RuntimeError("未观察到容器与电池同时暂存")
+            stopped_at = time.monotonic()
             stop_process(host_process)
             host_process = None
             print("已终止原协调者，等待 guest 接管并发布权威基线", flush=True)
+            if not args.external_host:
+                # Allow five seconds beyond the gameplay heartbeat deadline for
+                # process teardown, checkpointing and delivery to Unity.
+                while time.monotonic() - stopped_at < 25:
+                    if "已接管持久世界协调者" in (run_dir / "unity-guest.log").read_text(errors="replace"):
+                        elapsed = time.monotonic() - stopped_at
+                        (run_dir / "handoff-seconds.txt").write_text(f"{elapsed:.3f}")
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise RuntimeError("房主进程终止后 25 秒内没有收到真实接管通知")
         host_result = run_dir / "result-host.json"
         guest_result = run_dir / "result-guest.json"
         deadline = time.monotonic() + args.timeout + 60.0
@@ -2726,6 +3222,10 @@ def main() -> int:
                     args.scenario == "persistent-handoff"
                     or host_result.exists())
             )
+            if third_process is not None and not third_result.exists():
+                if third_process.poll() is not None:
+                    raise RuntimeError("第三个拾取端提前退出")
+                results_ready = False
             if results_ready:
                 break
             if host_process is not None and host_process.poll() is not None and not host_result.exists():
@@ -2746,12 +3246,19 @@ def main() -> int:
         host_report = read_json(host_result)
         guest_report = read_json(guest_result)
         reopen_report = None
+        parking_errors = []
         if persistent and guest_report and (
             args.scenario == "persistent-handoff" or host_report
         ):
+            if third_process is not None:
+                third_report = read_json(third_result)
+                preserve_bepinex_log(game_dir, run_dir, "member2")
+                stop_process(third_process)
+                third_process = None
             # Stop both clients, restart the durable server on the same root,
             # then launch one fresh Unity process to verify actual restoration.
-            preserve_bepinex_log(game_dir, run_dir, "guest")
+            if not args.third_picker:
+                preserve_bepinex_log(game_dir, run_dir, "guest")
             stop_process(guest_process)
             guest_process = None
             if host_process is not None:
@@ -2763,7 +3270,16 @@ def main() -> int:
                 stop_process(server_process)
             server_process = None
             wait_port_closed(server_host, port)
+            if args.handoff_loot:
+                record_loot_checkpoint(run_dir, "guest", guest_report, third_report)
 
+            if args.scenario == "persistent-seatruck-ride" and not args.kill_server:
+                checkpoints = sorted(world_root.glob("*/checkpoints/checkpoint-*.json"))
+                parking_errors = (compare_parked_checkpoint(
+                    run_dir / "ride-parked.txt", checkpoints[-1])
+                    if checkpoints else ["海蛟号停机后没有生成检查点"])
+            if args.tilt_exit:
+                parking_errors.extend(check_exit_checkpoint(run_dir, guest_report["identity"], "guest"))
             restart_log = (run_dir / "server-restart.log").open("wb")
             server_process = subprocess.Popen(
                 server_command,
@@ -2791,6 +3307,16 @@ def main() -> int:
             preserve_bepinex_log(game_dir, run_dir, "reopen")
             stop_process(reopen_process)
             reopen_process = None
+            if args.handoff_loot or args.tilt_exit:
+                stop_process(server_process)
+                server_process = None
+                wait_port_closed(server_host, port)
+                if args.tilt_exit:
+                    parking_errors.extend(check_exit_checkpoint(run_dir, guest_report["identity"], "reopen"))
+                    if not reopen_report or reopen_report.get("identity") != guest_report["identity"]:
+                        parking_errors.append("车旁恢复未复用客机身份")
+                else:
+                    record_loot_checkpoint(run_dir, "reopen", guest_report, third_report)
 
         if guest_report is None or (
             host_report is None and args.scenario != "persistent-handoff"
@@ -2798,7 +3324,13 @@ def main() -> int:
             errors = ["等待游戏内结果超时"]
         else:
             errors = []
-            if args.scenario != "persistent-handoff":
+            if args.scenario == "persistent-handoff":
+                errors.extend(handoff_errors(
+                    run_dir, guest_report, reopen_report, args.interrupt_snapshot,
+                    check_server=not args.external_host))
+                if args.handoff_loot:
+                    errors.extend(handoff_loot_errors(run_dir, guest_report, reopen_report, third_report))
+            else:
                 errors.extend(compare_reports(
                     host_report,
                     guest_report,
@@ -2818,6 +3350,7 @@ def main() -> int:
                 if args.scenario == "persistent-newgame" and not host_report.get("action_result"):
                     errors.append("新游戏导出的 World 没有执行真实 runtime 状态变更")
                 if args.scenario == "persistent-conflict":
+                    errors.extend(check_conflict_trace(run_dir))
                     if int(host_report.get("lease_denials", 0)) != 0:
                         errors.append("host 持有时不应收到 lease denial")
                     if int(guest_report.get("lease_denials", 0)) < 1:
@@ -2832,6 +3365,7 @@ def main() -> int:
                     errors.extend(compare_reports(
                         guest_report,
                         reopen_report,
+                        reopen_dir=run_dir,
                         compare_time=False,
                         compare_runtime_state=False,
                         compare_energy=(
@@ -2879,6 +3413,31 @@ def main() -> int:
                     if args.scenario == "persistent-seatruck-passenger":
                         errors.extend(compare_seatruck_passenger_acceptance(
                             host_report, guest_report, reopen_report))
+                    if args.scenario == "persistent-seatruck-ride":
+                        errors.extend(parking_errors)
+                        errors.extend(compare_ride_events(args, run_dir, world_root))
+                        if args.native_ride:
+                            reports = list(run_dir.glob("ride-*-report-*.txt"))
+                            if (not (run_dir / "native-exit.txt").exists()
+                                    or not (run_dir / "native-reentry.txt").exists()
+                                    or not (run_dir / "native-respawn.txt").exists() or len(reports) != 4 * args.ride_rounds
+                                    or any("native=True" not in f.read_text() for f in reports)):
+                                errors.append("原生驾驶、走动或出舱未完成")
+                        late = run_dir / "late-guest.txt"
+                        row = late.read_text() if late.exists() else ""
+                        match = re.match(r"inside=True distance=([0-9.]+) bed=([0-9.]+)", row)
+                        protection = re.search(r"held=(\d+) fallSpeed=([0-9.]+)", row)
+                        if args.inject_stale_cabin and (not protection or int(protection[1]) < 1
+                                                        or float(protection[2]) > 0.5):
+                            errors.append("出生前未阻止角色下坠 " + row)
+                        if args.inject_stale_cabin and not (run_dir / "stale-cabin.txt").exists():
+                            errors.append("迟加入错位注入未执行")
+                        if (not match or float(match[1]) > 32 or float(match[2]) > 2
+                                or "underwater=False" not in row):
+                            errors.append("客机迟加入未在海蛟号复活点落地 " + row)
+                        for report in (host_report, guest_report, reopen_report):
+                            if report.get("action_result") != "rode-and-drove":
+                                errors.append(f"{report.get('role')} 未完成乘车和换驾")
                     if args.scenario == "persistent-vehicle-entry":
                         errors.extend(compare_vehicle_entry_acceptance(
                             host_report, guest_report, reopen_report))
@@ -2891,6 +3450,12 @@ def main() -> int:
                     }:
                         errors.extend(compare_spawn_acceptance(
                             host_report, guest_report, reopen_report))
+                        for role, sample in (("guest", guest_report), ("reopen", reopen_report)):
+                            if not (sample and sample.get("runtime") and host_report.get("runtime")):
+                                errors.append(f"{role} 缺少进度快照")
+                                continue
+                            errors.extend(f"{role} {error}" for error in compare_runtime(
+                                host_report, sample, compare_time=False))
                     if args.scenario == "persistent-world":
                         for role, report in (
                             ("host", host_report),
@@ -2909,6 +3474,8 @@ def main() -> int:
                         errors.extend(compare_control_room_acceptance(
                             host_report, guest_report, reopen_report))
                     if args.scenario == "persistent-machines":
+                        if args.machine_animation:
+                            errors.extend(machine_animation_errors(run_dir))
                         errors.extend(compare_machine_acceptance(
                             host_report, guest_report, reopen_report))
                     if args.scenario in {
@@ -2975,9 +3542,12 @@ def main() -> int:
             "run_dir": str(run_dir),
             "host": host_report,
             "guest": guest_report,
+            "member2": third_report,
             "reopen": reopen_report,
             "four_player_bots": four_player_bots,
         }
+        if args.native_ride and args.transport == "kcp":
+            summary["motion_latency"] = motion_latency(run_dir)
         (run_dir / "summary.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -2999,6 +3569,7 @@ def main() -> int:
         return 0
     finally:
         stop_process(reopen_process)
+        stop_process(third_process)
         stop_process(guest_process)
         stop_process(host_process)
         stop_process(server_process)

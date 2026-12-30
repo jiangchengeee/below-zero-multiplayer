@@ -1,0 +1,27 @@
+{
+  "scenario": "persistent-machines",
+  "transport": "kcp",
+  "ok": true,
+  "run": "bzm-e2e-rd0o19hf",
+  "summary_sha256": "9ba659867f046401554f2fa6a7b50899d4e78e4d7cad36e627feef4e8596d843",
+  "production_sha256": "1409760178acf75c1a015088759bd8994dd62be38635284ddcea1384f3c5f6bc",
+  "e2e_sha256": "458acc12ce1e90c76d191e239751c35bb23eaaa81c3d6892e9474276b9b9cb9e",
+  "server_sha256": "9686a14781ee1cdb10d86bda489bb8318203998195311ed27e5dc13cdbe84459",
+  "scope": "Two isolated local Unity processes. Guest drives callbacks on four temporary native prefabs. Host checks Animator flags and native idle state. Separate real fabricator recipe and restart assertions. No manual clicks or rendered-frame comparison.",
+  "devices": [
+    "Fabricator",
+    "Workbench",
+    "BatteryCharger",
+    "PowerCellCharger"
+  ],
+  "checks": [
+    "devices=4 open=True working=False native=idle",
+    "devices=4 open=True working=True native=idle",
+    "devices=4 open=False working=False native=idle"
+  ],
+  "containers": {
+    "host": 33,
+    "guest": 33,
+    "reopen": 33
+  }
+}

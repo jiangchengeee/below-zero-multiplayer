@@ -95,9 +95,7 @@ def join(client: WorldClient, world_id: str, owner: bool) -> None:
     opened = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
     if opened[0] == "WORLD_ERROR":
         raise RuntimeError(f"{client.name}: world entry failed {opened[1:]}")
-    client.send("WORLD_RESTORE_REQ", world_id)
-    collect_restore(client, world_id)
-    client.send("INWORLD")
+    client.restore_and_enter(world_id)
 
 
 def process_sample(pid: int) -> tuple[float, float]:
@@ -222,9 +220,8 @@ def run(
                 "kind", "filtration", "water_time", "500", "salt_time", "200",
             )
             client.acquire_simulation(creature)
-            client.acquire_lease(creature)
             client.send(
-                "ENTITY_FIELDS", "creature", f"load-{index}",
+                "CREATURE_PATCH", f"seed-{index}", f"load-{index}",
                 "health", "0.8", "maxhealth", "100", "dead", "0",
                 "aggression", "0.25", "action", "idle",
                 "home_x", "0", "home_y", "-5", "home_z", "0",
@@ -240,7 +237,7 @@ def run(
                     "c2s", "ENTITY_FIELDS basemachine", "duplicate",
                     triggers=24, probability=0.0015, seed=seed * 10 + 1)
                 proxy.add_rule(
-                    "c2s", "ENTITY_FIELDS creature", "delay",
+                    "c2s", "CREATURE_PATCH ", "delay",
                     triggers=12, probability=0.002, delay_seconds=0.03,
                     seed=seed * 10 + 2)
                 proxy.add_rule(
@@ -296,7 +293,7 @@ def run(
                 sent += 1
                 if tick % 2 == 0:
                     client.send(
-                        "ENTITY_FIELDS", "creature", f"load-{index}",
+                        "CREATURE_PATCH", f"tick-{tick}", f"load-{index}",
                         "health", f"{0.4 + ((tick + index) % 50) * 0.01:.2f}",
                     )
                     sent += 1
@@ -328,11 +325,6 @@ def run(
                         machine, "3000",
                     )
                     client.send(
-                        "LEASE_RENEW",
-                        f"{client.name}-lr-{client.lease_sequence}-c",
-                        f"creature:load-{index}", "3000",
-                    )
-                    client.send(
                         "SIM_RENEW",
                         f"{client.name}-sr-{client.simulation_sequence}",
                         machine, "12000",
@@ -342,7 +334,7 @@ def run(
                         f"{client.name}-sr-{client.simulation_sequence}-c",
                         f"creature:load-{index}", "12000",
                     )
-                    sent += 4
+                    sent += 3
                 for world_index, creator in enumerate(topology_owners):
                     creator.lease_sequence += 1
                     creator.send(
@@ -412,16 +404,11 @@ def run(
                         machine, "12000",
                     )
                     client.send(
-                        "LEASE_RENEW",
-                        f"{client.name}-final-lrc-{client.lease_sequence}",
-                        f"creature:load-{index}", "10000",
-                    )
-                    client.send(
                         "SIM_RENEW",
                         f"{client.name}-final-src-{client.simulation_sequence}",
                         f"creature:load-{index}", "12000",
                     )
-                    sent += 4
+                    sent += 3
                 for world_index, creator in enumerate(topology_owners):
                     creator.lease_sequence += 1
                     creator.send(
@@ -444,7 +431,7 @@ def run(
                     "ENTITY_FIELDS basemachine " + machine_uid
                     + " water_time " + water)
                 creature_line = (
-                    "ENTITY_FIELDS creature load-" + str(index)
+                    "CREATURE_PATCH final load-" + str(index)
                     + " health " + health)
                 client_proxy.add_rule(
                     "c2s", machine_line, "pass", prepend=True)
@@ -455,7 +442,7 @@ def run(
                     "water_time", water,
                 )
                 client.send(
-                    "ENTITY_FIELDS", "creature", f"load-{index}",
+                    "CREATURE_PATCH", "final", f"load-{index}",
                     "health", health,
                 )
                 sent += 2
@@ -491,7 +478,7 @@ def run(
                     "ENTITY_FIELDS basemachine " + machine_uid
                     + " water_time " + water)
                 creature_line = (
-                    "ENTITY_FIELDS creature load-" + str(index)
+                    "CREATURE_PATCH flush load-" + str(index)
                     + " health " + health)
                 client_proxy.add_rule(
                     "c2s", machine_line, "pass", prepend=True)
@@ -502,7 +489,7 @@ def run(
                     "water_time", water,
                 )
                 client.send(
-                    "ENTITY_FIELDS", "creature", f"load-{index}",
+                    "CREATURE_PATCH", "flush", f"load-{index}",
                     "health", health,
                 )
                 sent += 2

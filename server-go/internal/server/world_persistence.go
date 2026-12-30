@@ -41,7 +41,6 @@ type persistentWorldState struct {
 	energy                   map[string]persistedEnergySlot
 	energySyncs              map[string]*energySnapshotAssembly
 	energyDirty              map[string]dirtyEnergySlot
-	energyWroteAt            map[string]time.Time
 	artifacts                map[string]persistedBase
 	artifactCells            map[string]worldspatial.CellKey
 	baseMeta                 map[string]persistedBaseMetadata
@@ -50,7 +49,6 @@ type persistentWorldState struct {
 	durableEntities          map[string]persistedDurableEntity
 	playerStates             map[string]persistedPlayerState
 	durableDirty             map[string]dirtyDurableEntity
-	durableWroteAt           map[string]time.Time
 	containerCells           map[string]worldspatial.CellKey
 	energyCells              map[string]worldspatial.CellKey
 	positions                map[int]worldspatial.Position
@@ -59,6 +57,7 @@ type persistentWorldState struct {
 	loadedKinds              map[int]map[string]bool
 	interests                map[int]map[string]bool
 	restored                 map[int]bool
+	flushTimer               *time.Timer
 	mutationsSinceCheckpoint int
 }
 
@@ -94,6 +93,8 @@ type containerSnapshotChunks struct {
 }
 
 type bufferedContainerMutation struct {
+	grant  *worldlease.PendingGrant
+	order  uint64
 	Client *hub.Client
 	Msg    proto.Message
 }
@@ -140,7 +141,6 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		energy:          make(map[string]persistedEnergySlot),
 		energySyncs:     make(map[string]*energySnapshotAssembly),
 		energyDirty:     make(map[string]dirtyEnergySlot),
-		energyWroteAt:   make(map[string]time.Time),
 		artifacts:       make(map[string]persistedBase),
 		artifactCells:   make(map[string]worldspatial.CellKey),
 		baseMeta:        make(map[string]persistedBaseMetadata),
@@ -149,7 +149,6 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 		durableEntities: make(map[string]persistedDurableEntity),
 		playerStates:    make(map[string]persistedPlayerState),
 		durableDirty:    make(map[string]dirtyDurableEntity),
-		durableWroteAt:  make(map[string]time.Time),
 		containerCells:  make(map[string]worldspatial.CellKey),
 		energyCells:     make(map[string]worldspatial.CellKey),
 		positions:       make(map[int]worldspatial.Position),
@@ -237,16 +236,78 @@ func (p *worldPersistence) prepare(worldID string, manifestRevision uint64) erro
 	return nil
 }
 
-func (p *worldPersistence) finish(worldID string) {
+// Callers hold dispatchMu across checkpoint and the manifest state transition.
+// On failure keep the journal and pending samples available for retry.
+func (p *worldPersistence) checkpoint(worldID string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state := p.active[worldID]
+	if state == nil {
+		return errors.New("world persistence session is not active")
+	}
+	return p.checkpointLocked(worldID, state)
+}
+
+// Arm once on the first continuous change. Later samples never postpone
+// the deadline or force a synchronous flush just because an entity was idle.
+// All dirty maps and timer changes are protected by p.mu.
+func (p *worldPersistence) scheduleFlushLocked(worldID string, state *persistentWorldState) {
+	if state.flushTimer != nil {
+		return
+	}
+	state.flushTimer = time.AfterFunc(2*time.Second, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.active[worldID] != state {
+			return
+		}
+		state.flushTimer = nil
+		n, e := len(state.durableDirty), len(state.energyDirty)
+		if n+e == 0 {
+			return
+		}
+		start := time.Now()
+		if err := p.flushPendingLocked(worldID, state); err != nil {
+			log.Printf("[batch] flush failed, retrying: %v", err)
+			p.scheduleFlushLocked(worldID, state)
+			return
+		}
+		if elapsed := time.Since(start); elapsed > 50*time.Millisecond || n >= 100 {
+			log.Printf("[batch] entities=%d energy=%d elapsed=%v", n, e, elapsed)
+		}
+	})
+}
+
+func (p *worldPersistence) flushPendingLocked(worldID string, state *persistentWorldState) error {
+	if err := p.flushDirtyEnergyLocked(worldID, state); err != nil {
+		return fmt.Errorf("flush energy: %w", err)
+	}
+	if err := p.flushDirtyDurableLocked(worldID, state); err != nil {
+		return fmt.Errorf("flush entities: %w", err)
+	}
+	return nil
+}
+
+func (p *worldPersistence) checkpointLocked(worldID string, state *persistentWorldState) error {
+	if err := p.flushPendingLocked(worldID, state); err != nil {
+		return err
+	}
+	if err := state.store.Checkpoint(); err != nil {
+		return fmt.Errorf("checkpoint: %w", err)
+	}
+	revision := state.store.LatestRevision()
+	if _, err := p.manager.SyncRevisions(worldID, revision, revision); err != nil {
+		return fmt.Errorf("manifest: %w", err)
+	}
+	state.mutationsSinceCheckpoint = 0
+	return nil
+}
+
+func (p *worldPersistence) detach(worldID string) error {
 	p.mu.Lock()
 	state := p.active[worldID]
-	if state != nil {
-		if err := p.flushDirtyEnergyLocked(worldID, state); err != nil {
-			log.Printf("[世界] 写入电池尾差失败 %s: %v", worldID, err)
-		}
-		if err := p.flushDirtyDurableLocked(worldID, state); err != nil {
-			log.Printf("[世界] 写入动态实体尾差失败 %s: %v", worldID, err)
-		}
+	if state != nil && state.flushTimer != nil {
+		state.flushTimer.Stop()
 	}
 	delete(p.active, worldID)
 	p.mu.Unlock()
@@ -254,17 +315,22 @@ func (p *worldPersistence) finish(worldID string) {
 		p.leases.ReleaseScope(worldID + "\x00")
 	}
 	if state == nil {
+		return nil
+	}
+	return state.store.Close()
+}
+
+// Fallback for a dissolved room or an unsuccessful runtime attach.
+func (p *worldPersistence) finish(worldID string) {
+	if !p.isActive(worldID) {
 		return
 	}
-	if err := state.store.Checkpoint(); err != nil {
-		log.Printf("[世界] 保存结束 checkpoint 失败 %s: %v", worldID, err)
+	if err := p.checkpoint(worldID); err != nil {
+		log.Printf("[世界] 保存失败，保留待重试状态 %s: %v", worldID, err)
+		return
 	}
-	revision := state.store.LatestRevision()
-	if err := state.store.Close(); err != nil {
-		log.Printf("[世界] 关闭 delta journal 失败 %s: %v", worldID, err)
-	}
-	if _, err := p.manager.SyncRevisions(worldID, revision, revision); err != nil {
-		log.Printf("[世界] 同步 revision 到 manifest 失败 %s: %v", worldID, err)
+	if err := p.detach(worldID); err != nil {
+		log.Printf("[世界] 关闭 journal 失败 %s: %v", worldID, err)
 	}
 }
 
@@ -295,14 +361,9 @@ func (p *worldPersistence) handoff(
 	if state == nil {
 		return 0, errors.New("world persistence session is not active")
 	}
-	if err := state.store.Checkpoint(); err != nil {
+	if err := p.checkpointLocked(worldID, state); err != nil {
 		return 0, err
 	}
-	revision := state.store.LatestRevision()
-	if _, err := p.manager.SyncRevisions(worldID, revision, revision); err != nil {
-		return 0, err
-	}
-	state.mutationsSinceCheckpoint = 0
 	state.epoch++
 	return state.epoch, nil
 }
@@ -460,7 +521,7 @@ func (p *worldPersistence) completeContainerSnapshot(
 			continue
 		}
 		if err := p.applyContainerMutationLocked(
-			worldID, state, actorID, mutation.Client.PlayerID, mutation.Msg, false,
+			worldID, state, actorID, mutation.Client.PlayerID, mutation.Msg,
 		); err != nil {
 			log.Printf("[世界] 暂存容器增量写入失败 %s: %v", worldID, err)
 			return err
@@ -496,27 +557,41 @@ func (p *worldPersistence) applyBufferedContainerMutations(
 			continue
 		}
 		if err := p.applyContainerMutationLocked(
-			worldID, state, actor, mutation.Client.PlayerID, mutation.Msg, false,
+			worldID, state, actor, mutation.Client.PlayerID, mutation.Msg,
 		); err != nil {
 			log.Printf("[世界] 容器增量写入失败 %s: %v", worldID, err)
 		}
 	}
 }
 
-func (p *worldPersistence) applyContainerMutation(
-	worldID string, actor identity.ID, playerID int, msg proto.Message,
-) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	state := p.active[worldID]
-	if state == nil {
-		return nil
+// During a snapshot the materialized world still shows the source box.
+// Only the same connection's most recent authorized TAKE for this UID can
+// explain that stale location. A later move invalidates the pairing.
+func (b *containerSyncState) pendingTake(c *hub.Client, uid string) string {
+	for i := len(b.worldMutations) - 1; i >= 0; i-- {
+		op := b.worldMutations[i]
+		if op.Msg.Arg(0) != uid {
+			continue
+		}
+		if op.Client == c && (op.Msg.Type == proto.TypeContTake || op.Msg.Type == proto.TypeContUnequip) {
+			return op.Msg.Arg(1)
+		}
+		break
 	}
-	return p.applyContainerMutationLocked(worldID, state, actor, playerID, msg, true)
+	return ""
 }
 
-func (p *worldPersistence) authorizeContainerMutation(
+// The zero value is an ordinary, immediate write. Queue validation also
+// sees a preceding take; replay carries only the original target grant.
+type containerWrite struct {
+	queue bool
+	taken string
+	grant *worldlease.PendingGrant
+}
+
+func (p *worldPersistence) processContainerMutation(
 	worldID string, actor identity.ID, playerID int, msg proto.Message,
+	write containerWrite,
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -524,13 +599,19 @@ func (p *worldPersistence) authorizeContainerMutation(
 	if state == nil {
 		return nil
 	}
-	return p.authorizeContainerMutationLocked(
-		worldID, state, actor, playerID, msg)
+
+	if err := p.authorizeContainerMutationLocked(worldID, state, actor, playerID, msg, write); err != nil {
+		return err
+	}
+	if write.queue {
+		return nil
+	}
+	return p.applyContainerMutationLocked(worldID, state, actor, playerID, msg)
 }
 
 func (p *worldPersistence) authorizeContainerMutationLocked(
 	worldID string, state *persistentWorldState, actor identity.ID,
-	playerID int, msg proto.Message,
+	playerID int, msg proto.Message, write containerWrite,
 ) error {
 	itemUID := msg.Arg(0)
 	containerUID := msg.Arg(1)
@@ -554,11 +635,22 @@ func (p *worldPersistence) authorizeContainerMutationLocked(
 	}
 	sort.Strings(ordered)
 	for _, entity := range ordered {
-		if err := p.leases.Authorize(
-			scopedLeaseEntity(worldID, entity), actor, playerID,
-		); err != nil {
+		key := scopedLeaseEntity(worldID, entity)
+		var err error
+		switch entity {
+		case "container:" + containerUID:
+			err = p.leases.AuthorizePending(key, actor, playerID, write.grant)
+		case "container:" + write.taken:
+			err = p.leases.CheckSource(key, actor, playerID)
+		default:
+			err = p.leases.Authorize(key, actor, playerID)
+		}
+		if err != nil {
 			return fmt.Errorf("lease %s: %w", entity, err)
 		}
+	}
+	if msg.Type == proto.TypeContMove || msg.Type == proto.TypeContEquip {
+		return p.checkBatterySources(worldID, state, actor, playerID, itemUID, false)
 	}
 	return nil
 }
@@ -638,7 +730,7 @@ func (p *worldPersistence) applySnapshotLocked(
 				state.containers[uid] = next[uid]
 			} else if strings.HasPrefix(change.Entity, "energy:") {
 				key := strings.TrimPrefix(change.Entity, "energy:")
-				state.energy[key] = clearedEnergy[key]
+				state.commitBatteryRemoval(key, clearedEnergy[key])
 			}
 		}
 		if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {
@@ -650,19 +742,12 @@ func (p *worldPersistence) applySnapshotLocked(
 
 func (p *worldPersistence) applyContainerMutationLocked(
 	worldID string, state *persistentWorldState, actor identity.ID, playerID int,
-	msg proto.Message, checkLease bool,
+	msg proto.Message,
 ) error {
 	itemUID := msg.Arg(0)
 	containerUID := msg.Arg(1)
 	if itemUID == "" || containerUID == "" {
 		return nil
-	}
-	if checkLease {
-		if err := p.authorizeContainerMutationLocked(
-			worldID, state, actor, playerID, msg,
-		); err != nil {
-			return err
-		}
 	}
 	next := cloneContainers(state.containers)
 	affected := make(map[string]bool)
@@ -734,8 +819,12 @@ func (p *worldPersistence) applyContainerMutationLocked(
 			Entity: energyEntity(key), Kind: "energy.slot", Payload: payload,
 		})
 	}
-	result, err := state.store.Apply(
-		state.nextActionID("container"), actor, state.epoch, changes,
+	placement := ""
+	if msg.Type == proto.TypeContMove || msg.Type == proto.TypeContEquip {
+		placement = itemUID
+	}
+	result, err := state.commitPlacement(
+		state.nextActionID("container"), actor, changes, placement,
 	)
 	if err != nil {
 		return err
@@ -743,9 +832,16 @@ func (p *worldPersistence) applyContainerMutationLocked(
 	state.nextMutation++
 	state.containers = next
 	for key, energySlot := range clearedEnergy {
-		state.energy[key] = energySlot
+		state.commitBatteryRemoval(key, energySlot)
 	}
 	return p.recordMutationLocked(worldID, state, result.Revision)
+}
+
+// A charge sample queued before removal must not resurrect the battery
+// at checkpoint. Invalidate only after the container transaction commits.
+func (state *persistentWorldState) commitBatteryRemoval(key string, empty persistedEnergySlot) {
+	state.energy[key] = empty
+	delete(state.energyDirty, key)
 }
 
 func cloneContainers(
@@ -787,12 +883,18 @@ func (state *persistentWorldState) nextActionID(kind string) string {
 	return fmt.Sprintf("%s:%d:%d", kind, state.epoch, state.nextMutation+1)
 }
 
-func (p *worldPersistence) restore(c *hub.Client, worldID string) {
+func (p *worldPersistence) restore(c *hub.Client, worldID string) error {
 	p.mu.Lock()
 	state := p.active[worldID]
 	if state == nil {
 		p.mu.Unlock()
-		return
+		return errors.New("world persistence session is not active")
+	}
+	// A new reader must see accepted changes within the coalescing window.
+	// Flush under the same lock so the snapshot revision covers those writes.
+	if err := p.flushPendingLocked(worldID, state); err != nil {
+		p.mu.Unlock()
+		return err
 	}
 	snapshot := state.store.Snapshot()
 	observer, hasPosition := state.positions[c.PlayerID]
@@ -828,7 +930,14 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 			// Sent as one base bundle when base.meta is materialized below.
 			continue
 		}
-		if reported, active := explicitEntityLoaded(entity, loaded, loadedKinds); reported {
+		// Newly constructed vehicles cannot be advertised as loaded before
+		// the client receives their prefab and spawn transform.
+		built := false
+		if strings.HasPrefix(entity, "entity:vehicle:") {
+			v, err := decodePersistedDurableEntity(value.Payload)
+			built = err == nil && v.Fields["build"] != ""
+		}
+		if reported, active := explicitEntityLoaded(entity, loaded, loadedKinds); reported && !built {
 			if !active {
 				continue
 			}
@@ -942,6 +1051,7 @@ func (p *worldPersistence) restore(c *hub.Client, worldID string) {
 		current.interests[c.PlayerID] = deliveredInterest
 	}
 	p.mu.Unlock()
+	return nil
 }
 
 func sendRestoreContainer(

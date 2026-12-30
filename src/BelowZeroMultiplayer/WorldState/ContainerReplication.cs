@@ -102,14 +102,14 @@ namespace BelowZeroMultiplayer.WorldState
         {
             if (!_plugin.IsPersistentWorldSession) return;
             List<WorldEntityPosition> positions = _world.CaptureEntityPositions();
-            _plugin.ReportEntityCells(positions);
-            _plugin.ReportLoadedEntities("container", positions);
+            _plugin.Presence.ReportEntityCells(positions);
+            _plugin.Presence.ReportLoadedEntities("container", positions);
         }
 
         public void ReportLoadedEntities()
         {
             if (!_plugin.IsPersistentWorldSession) return;
-            _plugin.ReportLoadedEntities("container", _world.CaptureEntityPositions());
+            _plugin.Presence.ReportLoadedEntities("container", _world.CaptureEntityPositions());
         }
 
         public void RequestPublish(float delaySeconds)
@@ -222,7 +222,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (!_plugin.IsPersistentWorldSession) return;
             UnityEngine.Vector3 position;
             if (!_world.TryCaptureEntityPosition(containerUid, out position)) return;
-            _plugin.ReportEntityCells(new List<WorldEntityPosition>
+            _plugin.Presence.ReportEntityCells(new List<WorldEntityPosition>
             {
                 new WorldEntityPosition
                 {

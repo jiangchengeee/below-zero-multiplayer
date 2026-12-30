@@ -573,3 +573,88 @@ func TestRemovingBaseSaveWorldItemCreatesDurableTombstone(t *testing.T) {
 		t.Fatalf("base-save item tombstone = %#v", tombstone)
 	}
 }
+
+func TestCreatureOwnerDoesNotWaitForFormerResourceLease(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	const entity = "creature:handoff"
+	f.acquireLease(t, f.host, "old-resource", entity)
+	acquireSimulation(t, f, f.member, "current-owner", entity)
+	drainSessionMessages(f.host)
+	f.server.handleEntityFields(f.member, proto.Message{Args: []string{"creature", "handoff", "health", "0.8"}})
+	if got := assertSessionMessage(t, f.member, ""); got.Type != proto.TypeEntityFields {
+		t.Fatalf("current owner blocked by unrelated lease: %#v", got)
+	}
+	drainSessionMessages(f.host)
+	f.server.handleEntityFields(f.host, proto.Message{Args: []string{"creature", "handoff", "maxhealth", "200"}})
+	assertSessionMessage(t, f.host, "WORLD_ERROR entity simulation_not_owned")
+	f.server.handleEntityRemove(f.host, proto.Message{Args: []string{"creature", "handoff"}})
+	assertSessionMessage(t, f.host, "WORLD_ERROR entity simulation_not_owned")
+	value, ok := f.server.worldPersistence.currentDurableEntity(f.record.ID, "creature", "handoff")
+	if !ok || !value.Present || value.Fields["maxhealth"] != "" {
+		t.Fatalf("stale owner changed entity: %#v", value)
+	}
+}
+
+func TestCreatureMaxHealthRequiresOwnerEvenOnBaseline(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	raw := base64.RawURLEncoding.EncodeToString([]byte("1\ncreature\tfish\tmaxhealth\t100\n"))
+	f.server.handleEntityBaseline(f.host, proto.Message{Args: []string{raw}})
+	if _, ok := f.server.worldPersistence.currentDurableEntity(f.record.ID, "creature", "fish"); ok {
+		t.Fatal("ownerless baseline inserted creature")
+	}
+}
+
+func TestCreaturePatchResultTracksSampleAndDurability(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	acquireSimulation(t, f, f.host, "owner", "creature:fish")
+	patch := func(id, code string, fields ...string) {
+		t.Helper()
+		drainSessionMessages(f.host)
+		f.server.handleEntityFields(f.host, proto.Message{Type: proto.TypeCreaturePatch, Args: append([]string{id, "fish"}, fields...)})
+		assertSessionMessage(t, f.host, "CREATURE_RESULT "+id+" fish "+code)
+	}
+	patch("first", "buffered", "health", "1", "maxhealth", "100", "dead", "0", "x", "1", "y", "2", "z", "3", "qx", "0", "qy", "0", "qz", "0", "qw", "1", "vx", "0", "vy", "0", "vz", "0", "home_x", "1", "home_y", "2", "home_z", "3", "action", "idle")
+	patch("same", "unchanged", "x", "1")
+	patch("next", "buffered", "x", "4")
+	patch("invalid", "invalid_entity_fields", "x", "5", "x", "6")
+	patch("death", "persisted", "health", "0", "dead", "1")
+}
+
+func TestRestoreIncludesBufferedCreaturePatch(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	acquireSimulation(t, f, f.host, "owner", "creature:fish")
+	for _, health := range []string{"0.73", "0.77"} {
+		f.server.handleEntityFields(f.host, proto.Message{Type: proto.TypeCreaturePatch, Args: []string{"sample" + health, "fish", "health", health}})
+	}
+	drainSessionMessages(f.host)
+	f.server.handleWorldRestoreRequest(f.host, proto.Message{Args: []string{f.record.ID}})
+	assertSessionMessage(t, f.host, "")
+	row := assertSessionMessage(t, f.host, "")
+	if !strings.Contains(strings.Join(row.Args, " "), "health 0.77") {
+		t.Fatalf("stale creature restore: %v", row.Args)
+	}
+}
+
+func TestRestoreFlushFailureRetainsPendingState(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	state := f.server.worldPersistence.active[f.record.ID]
+	key := durableEntityKey("creature", "fish")
+	state.durableDirty[key] = dirtyDurableEntity{Entity: key, Actor: f.creator, State: persistedDurableEntity{
+		Kind: "creature", UID: "fish", Present: true, Fields: map[string]string{"health": "0.77"},
+	}}
+	if err := state.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	drainSessionMessages(f.host)
+	f.server.handleWorldRestoreRequest(f.host, proto.Message{Args: []string{f.record.ID}})
+	assertSessionMessage(t, f.host, "WORLD_ERROR restore state_write_failed")
+	if len(state.durableDirty) != 1 || state.restored[f.host.PlayerID] || len(f.host.Send) != 0 {
+		t.Fatal("failed restore acknowledged or discarded pending state")
+	}
+}

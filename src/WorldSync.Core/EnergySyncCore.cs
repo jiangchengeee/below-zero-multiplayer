@@ -269,6 +269,7 @@ namespace BelowZeroMultiplayer.WorldSync.Core
         {
             if (!_context.CanSend) return;
             List<SyncEnergySlot> changed = null;
+            List<string> consumed = null;
             lock (_chargeLock)
             {
                 if (_dirtyCharge.Count == 0) return;
@@ -277,21 +278,20 @@ namespace BelowZeroMultiplayer.WorldSync.Core
                     double lastAt;
                     if (_lastChargeSentAt.TryGetValue(pair.Key, out lastAt)
                         && _context.Now - lastAt < 0.5) continue;
+                    if (consumed == null) consumed = new List<string>();
+                    consumed.Add(pair.Key);
                     SyncEnergySlot current = pair.Value;
                     if (_desired.TryGetValue(pair.Key, out var existing)
                         && existing.HasBattery
                         && existing.BatteryUid == current.BatteryUid
-                        && Math.Abs(existing.Charge - current.Charge) < 0.005) continue;
+                        && Charge(existing.Charge) == Charge(current.Charge)) continue;
                     if (changed == null) changed = new List<SyncEnergySlot>();
                     changed.Add(current);
                     _lastChargeSentAt[pair.Key] = _context.Now;
                     _desired[pair.Key] = current;
                 }
-                if (changed != null)
-                {
-                    for (int i = 0; i < changed.Count; i++)
-                        _dirtyCharge.Remove(changed[i].Key);
-                }
+                if (consumed != null)
+                    foreach (string key in consumed) _dirtyCharge.Remove(key);
             }
             if (changed == null) return;
             for (int i = 0; i < changed.Count; i++)
@@ -304,6 +304,7 @@ namespace BelowZeroMultiplayer.WorldSync.Core
 
         private void RememberDesired(SyncEnergySlot slot)
         {
+            lock (_chargeLock) _dirtyCharge.Remove(slot.Key);
             _desired[slot.Key] = slot;
         }
 

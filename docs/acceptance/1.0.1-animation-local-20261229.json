@@ -1,0 +1,153 @@
+{
+  "date": "2026-12-29",
+  "scope": "Multiple development builds. The build hashes are for the final driver fix. Animation and completion were also tested on the preceding builds. macOS two local Unity processes, v4 KCP and TCP. Disposable stations and scripted native craft start. Vehicle VFX fixture, no real vehicle purchase. Tool and gesture signals injected. No public server.",
+  "build": {
+    "production": "6899393b87792c54c05692a536124b358f0ed6fea96a766105f0face177a66f9",
+    "e2e": "9c620e768969ccb11256f2a901128eeb91db6a4ad99d6fc261601dc853d197cd"
+  },
+  "runs": [
+    {
+      "scenario": "persistent-ai",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "bb576326630cb78253125a10105cb2e7a5aac00ad344a95f90fd727c648de2fc",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "b5328acb17ac8d59698ef8e6e042cdfc4db557f06f858e928debef3cc306edc1",
+      "guest_log_sha256": "8204be35a8f625d8e4b8d20f6e3fb2938e2ece2c0fcb1d4119407a048c88b4b1"
+    },
+    {
+      "scenario": "persistent-machine-complete",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "0b56f8d94ba43a6fc1649a5a83c8baeb356661e8d6ff01220eb9e950a84fc47c",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "20feb312743a7e04c990912b9e4e392236bd12bd49ba5428417fae12f9f13d8a",
+      "guest_log_sha256": "b9e4db7d32aac7f0d7397e26df12a3e159b89ee82d96d97ca07b98226684eb4f",
+      "verified_craft": {
+        "recipe": "CookedArcticPeeper",
+        "product_before": "0",
+        "product_amount": "1",
+        "product_after": "1",
+        "ingredients": "2578:1:1:0"
+      }
+    },
+    {
+      "scenario": "persistent-conflict",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "cc13f59556ea3151c495b187be96c616d0e7ad645350d9516a88989961a397d4",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "eaaafeecb7351d03bb374f0a5acb569def462d5c0688c0e1e6cb3e83aa59fd65",
+      "guest_log_sha256": "bfa8c8931f501c126c278ab000bb0b2fcd309bb1bb0bbf0952f5859d0ea4ea31"
+    },
+    {
+      "scenario": "persistent-vehicle-entry",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "c7033066a3b95f1508a63674ddc0ec794fdb46ecfc89a4012bf48f52ed7fe261",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "211815405d7af5897ff232d7ca589a02ec7e65a6ab459c17eb66ec47e68d5666",
+      "guest_log_sha256": "8d34ce63ad84100c344b3adc6fea0b0b4c84a5694fe1ff8650283c9caf527240"
+    },
+    {
+      "scenario": "persistent-machines",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "45561c9c39c53a0f289f003864dd7db756c00773a1105512c39438af54f5f38a",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "1c686634bdf276ee0204263ea1cd8c1526fc7ab58e3123be1a1df6ed2d25efc5",
+      "guest_log_sha256": "1631ad98939a24dffcbe71d8cb5574a5668da9ee3adb5ab04457efbd1107fa5f",
+      "animation": {
+        "action-0.txt": "Scanner",
+        "action-1.txt": "Welder",
+        "action-2.txt": "LaserCutter",
+        "action-3.txt": "Reach",
+        "action-4.txt": "Eat",
+        "action-5.txt": "Drink",
+        "action-6.txt": "Heal",
+        "bots-Exosuit.txt": "4",
+        "bots-Hoverbike.txt": "0",
+        "bots-SeaTruck.txt": "4",
+        "bots-SeaTruckStorageModule.txt": "4",
+        "life-death.txt": "Death",
+        "life-reset.txt": "standing",
+        "print-0.txt": "Battery@0.25 HeatBlade@0.25 SeaTruck@0.25 Exosuit@0.25 SeaTruckStorageModule@0.25 Hoverbike@0.25",
+        "print-1.txt": "Battery@0.80 HeatBlade@0.80 SeaTruck@0.80 Exosuit@0.80 SeaTruckStorageModule@0.80 Hoverbike@0.80",
+        "print-2.txt": "cleared"
+      },
+      "captures": {
+        "Battery-0-45.png": "a9d566686f358fafe01e3f872c976941aca104b718d7c066001959a75ba40e24",
+        "Battery-1-45.png": "b10d349546fb702673b0000433b399001154b9046e511ddee8a91625f5c27c7a",
+        "Exosuit-0-45.png": "a0b6ec922cab379cd9bdc2de65ec5853e477224dae5c516d7ec7344c179a2db3",
+        "Exosuit-1-45.png": "54ad728045f6ab2afe938b9af5a14f1b073d105b4b7422d25fd711df6d0f4000",
+        "HeatBlade-0-45.png": "e1da6ad9a40dee7bf1c90860f2bc30921873f55244cb289d40fb18c7508c8b05",
+        "HeatBlade-1-45.png": "f19b358b875ce84de5487360a10b254ae68dae47495185d293346cb9d6c5200c",
+        "Hoverbike-0-45.png": "2896d7cc7f8e826a164ede5425298c728d2086dbeef3445d08e3c3892fef5b36",
+        "Hoverbike-1-45.png": "74601eb326e216ccb49935ad1b7b2b93d102a650aa5069b010496d3682efb768",
+        "SeaTruck-0-45.png": "2cf659a53a0c876349b95a19f251e77b2577e72a078d9351c10f4697fe2f235b",
+        "SeaTruck-1-45.png": "6228cea322c43d5451428bd21f065f09037b9a4f94328db0b06597aff7d1857a",
+        "SeaTruckStorageModule-0-45.png": "3cb14d1160bc2dbb6e5aec89afc07bb00ef6e66ee959beb3574c8feac63facd1",
+        "SeaTruckStorageModule-1-45.png": "60219a9438a9e1577060cd7f0a8b45da02fa67bc470fa30cee7d1fd0968cac7c",
+        "grip-view-0.png": "f99d284205a50aba494a039bc47e17fe1f1b452b75d6075be050a0ec2b9e7a41",
+        "grip-view-65.png": "5f8820c8ab0f5e7cbee0c210271151fcec7821a0861fd82b4bfd38a34be0591e"
+      }
+    },
+    {
+      "scenario": "persistent-playerstate",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "fac358862bb78da1b3004a48743910edc4854468835dcb07ae42daa3ff16cb13",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "2b4b7879f672e63359f393bc4f2c7367257d64309a2d06d6079326c7db1f1370",
+      "guest_log_sha256": "2da799e11025a4cebb7c96e3056cfebc5e43effbe6121cc48beb102552ced7e3"
+    },
+    {
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "c71dc34b2c31b1628ef25feb95808523b91edea56b8e1a05836238442cd08544",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "55deb6f3ac6dd012a5549a6ca14a61d491e0dbedcbec51bbcffdc987caf8ee73",
+      "guest_log_sha256": "dd63431404e67605289f0e928ae67d1704f1ee241ac250889c1df5b4a2c988de",
+      "grant_survived_maintenance": true,
+      "reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "late_join": "inside=True distance=1.04 bed=0.13 underwater=False held=7 fallSpeed=0.00"
+    },
+    {
+      "scenario": "persistent-resync-storm",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "1f31bc0e4826fc17703ae7e0d80447b48e928ff4c703a3406abf69972a09fc09",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "d31b48cce4bfb814a23e5747dae93922ced244f715f864ff7f816718cdadab47",
+      "guest_log_sha256": "6cda28eacbb31ab2d5c2a33ea15c378d051c1816504c19a6a8a31fef62159b48"
+    },
+    {
+      "scenario": "persistent-seatruck-passenger",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "025f0027d196a6be2d72b2580bb610cc854f18d28ba3b9755687a73f98c855c0",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "0190618b21207f62039d89e90d6b8cb8e859dc98bfe28acdc7a8fe6138ddf8b4",
+      "guest_log_sha256": "e1fcbd87ac6ef11db5674df929a74db2ac9b65db6ac1ebc435d5e093a4ab26d5"
+    },
+    {
+      "scenario": "persistent-seatruck",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "2d5d8214a8686bdfa94383db67e3722e9ac8250ff884c405c74be02374a006bd",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "8863142d0fc08c7e0f272a42ed703c15d01f257764241ea2b16e7977fb17c402",
+      "guest_log_sha256": "a09a4ed70854618ac1f68dc90ab5677ba1940478e56665c09d7e22014b6b28ac"
+    },
+    {
+      "scenario": "persistent-world",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "4cd86592e224070a5131d48aebd6dee040ff62cd68221e432fde3d072e22b0e7",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "f9ff01a352f1f23b9098c5a7014a7b271a8323c0f5689d329e8ed283fa1998da",
+      "guest_log_sha256": "bfd1de9db767eb488924b025c795db85bb7bbbfc26370f9e742beb90bd761349"
+    }
+  ]
+}

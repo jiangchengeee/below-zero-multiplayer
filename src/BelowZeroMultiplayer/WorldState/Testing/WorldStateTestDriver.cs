@@ -228,12 +228,23 @@ namespace BelowZeroMultiplayer.WorldState
                     TickAction();
                     break;
                 case Phase.AfterAction:
+                    if (InterruptedHandoff && ((_role == "guest" && !_plugin.IsWorldCoordinator)
+                        || (_role == "member2" && !File.Exists(Path.Combine(_directory, "handoff-seconds.txt")))))
+                    {
+                        _phaseAt = now;
+                        return;
+                    }
                     double afterAction = _afterActionSeconds;
                     if (_scenario == "persistent-machine-takeover"
                         && _role == "guest")
                         afterAction = Math.Min(afterAction, 3.0);
                     if (now - _phaseAt >= afterAction)
                     {
+                        if (_role != "host" && HandoffLoot)
+                        {
+                            try { _plugin.CheckHandoffPickupForTest(_directory, _role); }
+                            catch (Exception e) { Fail("pickup result " + e); return; }
+                        }
                         if (_vehicleIdleStart != null)
                             _vehicleIdleDrift = CaptureVehicleDrift(
                                 _vehicleIdleStart);
@@ -322,12 +333,23 @@ namespace BelowZeroMultiplayer.WorldState
             }
         }
 
+        private bool _lateLoadSignalled;
+
         private void TickWorldOpen()
         {
             if (string.IsNullOrEmpty(_worldID))
                 _worldID = ReadTextIfExists(Path.Combine(_directory, "world.txt")).Trim();
             if (!_openSent && !string.IsNullOrEmpty(_worldID))
                 _openSent = _ui.OpenWorldForTest(_worldID);
+            if (_scenario == "persistent-seatruck-ride" && _role == "guest"
+                && _plugin.IsWorldRestoreReady && !_plugin.IsWorldGameplayReady)
+                _plugin.InjectStaleCabinForTest(_directory);
+            if (_scenario == "persistent-seatruck-ride" && _role == "guest"
+                && _plugin.IsPersistentWorldSession && !_lateLoadSignalled)
+            {
+                WriteAtomic(Path.Combine(_directory, "guest-loading.txt"), "1");
+                _lateLoadSignalled = true;
+            }
             if (!_plugin.IsWorldReadyForTest)
             {
                 WriteWaitDiag();
@@ -348,6 +370,11 @@ namespace BelowZeroMultiplayer.WorldState
         private void OnWorldReady()
         {
             WriteAtomic(Path.Combine(_directory, "ready-" + _role + ".txt"), "1");
+            if (_scenario == "persistent-seatruck-ride" && _role != "reopen")
+            {
+                try { if (!_plugin.TickLateJoinForTest(_directory, _role)) return; }
+                catch (Exception e) { Fail("late join: " + e); return; }
+            }
             if (_scenario == "persistent-p1" || _scenario == "persistent-spatial")
             {
                 // Four-player stress compares one common materialized point.
@@ -359,6 +386,8 @@ namespace BelowZeroMultiplayer.WorldState
                     || !File.Exists(Path.Combine(_directory, "ready-member3.txt")))
                     return;
             }
+            if (HandoffLoot && _role != "reopen" && File.Exists(Path.Combine(_directory, "third-picker"))
+                && !File.Exists(Path.Combine(_directory, "ready-member2.txt"))) return;
             if (!_singleClient && _role != "reopen"
                 && (!File.Exists(Path.Combine(_directory, "ready-host.txt"))
                     || !File.Exists(Path.Combine(_directory, "ready-guest.txt")))) return;
@@ -712,8 +741,22 @@ namespace BelowZeroMultiplayer.WorldState
                 && !float.IsNaN(value.z) && !float.IsInfinity(value.z);
         }
 
+        private bool HandoffLoot => _scenario == "persistent-handoff"
+            && File.Exists(Path.Combine(_directory, "handoff-loot"));
+
+        private bool InterruptedHandoff => _scenario == "persistent-handoff"
+            && File.Exists(Path.Combine(_directory, "interrupt-snapshot"));
+
         private void TickAction()
         {
+            if (_scenario == "persistent-idle-physics" && _role == "guest"
+                && !File.Exists(Path.Combine(_directory, "result-host.json"))) return;
+            if (_scenario == "persistent-machines" && _role != "reopen"
+                && File.Exists(Path.Combine(_directory, "machine-animation")))
+            {
+                try { if (!_plugin.TickMachineAnimationForTest(_directory, _role)) return; }
+                catch (Exception e) { Fail("machine animation " + e); return; }
+            }
             if (_scenario == "persistent-machine-conflict" && _role == "host")
             {
                 MachineActionDiag(10, "ready for guest craft");
@@ -736,6 +779,33 @@ namespace BelowZeroMultiplayer.WorldState
                     _conflictActionAt = Plugin.Clock.Elapsed.TotalSeconds + 1.5;
                 if (Plugin.Clock.Elapsed.TotalSeconds < _conflictActionAt)
                     return;
+            }
+            if (_scenario == "persistent-handoff" && _role != "reopen")
+            {
+                if (HandoffLoot)
+                {
+                    try { if (!_plugin.AttemptHandoffPickupForTest(_directory, _role)) return; }
+                    catch (Exception e) { Fail("pickup attempt " + e); return; }
+                }
+                if (InterruptedHandoff && _role == "host")
+                {
+                    _plugin.DisableWorldSnapshotsForTest();
+                    _plugin.SendWorldState("CONT_SYNC_BEGIN", "handoff-box");
+                    _plugin.SendWorldState("ENERGY_SYNC_BEGIN", "handoff-cell");
+                    Advance(Phase.AfterAction);
+                    return;
+                }
+                if (_role == "guest")
+                {
+                    if (InterruptedHandoff)
+                    {
+                        if (!File.Exists(Path.Combine(_directory, "barriers-ready"))) return;
+                        string cell = _energy.ChangeBatteryForTest();
+                        if (cell == "") { Fail("no loaded cell for handoff"); return; }
+                        WriteAtomic(Path.Combine(_directory, "handoff-cell.txt"), cell);
+                    }
+                    else if (!_plugin.IsWorldCoordinator) return;
+                }
             }
             if (_action == "none"
                 || (_actionActor != _role
@@ -887,6 +957,19 @@ namespace BelowZeroMultiplayer.WorldState
                 Plugin.Log.LogInfo("BZM-E2E 已注入海蛟号应用失败: "
                     + _actionResult);
                 Advance(Phase.AfterAction);
+                return;
+            }
+            if (_action == "truckride")
+            {
+                try
+                {
+                    if (_plugin.TickRideForTest(_directory, _role))
+                    {
+                        _actionResult = "rode-and-drove";
+                        Advance(Phase.AfterAction);
+                    }
+                }
+                catch (Exception e) { Fail("ride: " + e); }
                 return;
             }
             if (_action == "seatruckpassengercycle")
@@ -1171,7 +1254,7 @@ namespace BelowZeroMultiplayer.WorldState
                     _resyncCompletedBase = _ui.WorldResyncCompletedForTest;
                     _resyncSuppressedBase = _ui.WorldResyncSuppressedForTest;
                     for (int i = 0; i < 100; i++)
-                        _ui.RequestWorldResync();
+                        _ui.RequestWorldResync("injected");
                     _resyncStormStage = 1;
                     return;
                 }
@@ -1181,7 +1264,7 @@ namespace BelowZeroMultiplayer.WorldState
                         <= _resyncCompletedBase) return;
                     _resyncCompletedAt = now;
                     for (int i = 0; i < 100; i++)
-                        _ui.RequestWorldResync();
+                        _ui.RequestWorldResync("injected");
                     _resyncStormStage = 2;
                     return;
                 }
@@ -1528,7 +1611,6 @@ namespace BelowZeroMultiplayer.WorldState
             return null;
         }
 
-
         private void TickCreatureAttack()
         {
             string planPath = Path.Combine(_directory, "attack-plan.txt");
@@ -1723,7 +1805,7 @@ namespace BelowZeroMultiplayer.WorldState
             }
             if (_vehicleEntryStage == 1)
             {
-                if (_plugin.IsLocalVehicleBeingDrivenForDurable(
+                if (_plugin.Motion.IsLocalVehicleBeingDrivenForDurable(
                         _vehicleEntryUid))
                 {
                     _vehicleEntryDrivingAt = now;
@@ -1757,7 +1839,7 @@ namespace BelowZeroMultiplayer.WorldState
                     return;
                 }
                 bool stillDriving =
-                    _plugin.IsLocalVehicleBeingDrivenForDurable(
+                    _plugin.Motion.IsLocalVehicleBeingDrivenForDurable(
                         _vehicleEntryUid);
                 _actionResult = "uid=" + _vehicleEntryUid
                     + ";piloted=" + (stillDriving ? "1" : "0")
@@ -1801,7 +1883,7 @@ namespace BelowZeroMultiplayer.WorldState
                     Fail("客机抢驾驶位没有收到服务器 SIM_DENIED");
                 return;
             }
-            bool piloted = _plugin.IsLocalVehicleBeingDrivenForDurable(
+            bool piloted = _plugin.Motion.IsLocalVehicleBeingDrivenForDurable(
                 _vehicleEntryUid);
             _actionResult = "uid=" + _vehicleEntryUid
                 + ";piloted=" + (piloted ? "1" : "0")
@@ -1932,6 +2014,7 @@ namespace BelowZeroMultiplayer.WorldState
                     || _scenario == "persistent-ai"
                     || _scenario == "persistent-seatruck"
                     || _scenario == "persistent-seatruck-fault"
+                    || _scenario == "persistent-seatruck-ride"
                     || _scenario == "persistent-seatruck-passenger"
                     || _scenario == "persistent-vehicle-entry"
                     || _scenario == "persistent-idle-physics"
@@ -2072,6 +2155,7 @@ namespace BelowZeroMultiplayer.WorldState
             }
             json.Append("  \"containers\": [");
 
+            FiltrationOutputTrace.MarkSnapshot();
             List<SyncContainerSnapshot> containers = _containers.CaptureDebugState();
             for (int c = 0; c < containers.Count; c++)
             {

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/world"
 )
 
@@ -38,7 +39,13 @@ var (
 	ErrInvalidManifest = errors.New("invalid world manifest")
 )
 
+type membership struct {
+	info    os.FileInfo
+	members []identity.ID
+}
+
 type Store struct {
+	membership  map[string]membership
 	root        string
 	mu          sync.Mutex
 	maxBaseSize int64
@@ -113,6 +120,37 @@ func (s *Store) Get(id string) (world.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.load(id)
+}
+
+// IsMember avoids reading and decoding the manifest on every motion
+// sample. A successful atomic manifest replacement invalidates the cache.
+// A missing or changed file must be revalidated before authorizing a write.
+func (s *Store) IsMember(id string, actor identity.ID) (bool, error) {
+	if !world.ValidID(id) {
+		return false, ErrInvalidID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info, err := os.Stat(filepath.Join(s.WorldDir(id), manifestName))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	entry, ok := s.membership[id]
+	if !ok || !os.SameFile(info, entry.info) || info.Size() != entry.info.Size() || !info.ModTime().Equal(entry.info.ModTime()) {
+		record, err := s.load(id)
+		if err != nil {
+			return false, err
+		}
+		if s.membership == nil {
+			s.membership = make(map[string]membership)
+		}
+		entry = membership{info, record.Members}
+		s.membership[id] = entry
+	}
+	return (world.Record{Members: entry.members}).IsMember(actor), nil
 }
 
 // Update loads, mutates and atomically persists one manifest under the store lock.
@@ -450,6 +488,7 @@ func (s *Store) writeManifest(dir string, record world.Record) error {
 	if err := os.Rename(tmpPath, filepath.Join(dir, manifestName)); err != nil {
 		return err
 	}
+	delete(s.membership, record.ID)
 	_ = syncDir(dir)
 	return nil
 }

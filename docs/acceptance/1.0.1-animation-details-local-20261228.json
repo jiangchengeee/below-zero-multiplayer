@@ -1,0 +1,60 @@
+{
+  "transport": "KCP",
+  "scope": "Local Unity, scripted callbacks and grip inputs. Real receiver model, clip, IK and angle checks. Batteries exercised on temporary equipment on both clients. No manual visual, hand placement precision or inventory transfer claims.",
+  "production_sha256": "f91fe45cadfe5730ef6a820c88629811dca06a94298715589922e06fe0dad27b",
+  "e2e_sha256": "ab54352628014e6c4351580369d99aa58b6e323613e4f28b9b263dadf8020943",
+  "runs": [
+    {
+      "run": "bzm-e2e-iz5za17r",
+      "scenario": "persistent-machines",
+      "ok": true,
+      "summary_sha256": "b835932854cf87f035c8938e01485b4c69666ec1809475e3b1548ef039916d98",
+      "server_sha256": "9686a14781ee1cdb10d86bda489bb8318203998195311ed27e5dc13cdbe84459",
+      "devices": [
+        "Fabricator",
+        "Workbench",
+        "BatteryCharger",
+        "PowerCellCharger",
+        "SmallLocker",
+        "Locker",
+        "Fridge",
+        "SmallStorage"
+      ],
+      "cells_installed_and_removed_per_client": [
+        "Battery",
+        "PrecursorIonBattery",
+        "PowerCell",
+        "PrecursorIonPowerCell"
+      ],
+      "remote": [
+        "devices=8 panels=4 open=True working=False native=idle",
+        "devices=8 panels=4 open=True working=True native=idle",
+        "devices=8 panels=4 open=False working=False native=idle"
+      ],
+      "grip": [
+        "held=Knife knife=True seaglide=False leftTarget=False",
+        "view_knife_swipe1",
+        "view_knife_swipe2",
+        "held=Seaglide knife=False seaglide=True leftTarget=True",
+        "held=HeatBlade knife=True seaglide=False leftTarget=False",
+        "held= knife=False seaglide=False leftTarget=False"
+      ],
+      "containers": {
+        "host": 33,
+        "guest": 33,
+        "reopen": 33
+      }
+    },
+    {
+      "run": "bzm-e2e-_vdob0fs",
+      "scenario": "persistent-seatruck-ride",
+      "ok": true,
+      "summary_sha256": "9739e97873c6b37ec5e93cfef22340bd44e4d5cd68cb0970ad66b1214be57905",
+      "server_sha256": "9686a14781ee1cdb10d86bda489bb8318203998195311ed27e5dc13cdbe84459",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "native-respawn": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+      "ride-host-report-guest": "driver=host role=guest moved=23.91 turn=0.00 drift=0.63 start=(0.2, 0.0, 1.1) end=(0.4, 0.0, 1.7) inside=True visible=True sawPilot=True native=True reactionMs=96.0 remoteMotionMs=194.0 walk=0.63 vertical=0.00",
+      "ride-guest-report-host": "driver=guest role=host moved=23.91 turn=0.00 drift=1.79 start=(0.1, 0.0, 0.9) end=(0.1, -0.1, -0.8) inside=True visible=True sawPilot=True native=True reactionMs=55.7 remoteMotionMs=217.7 walk=1.79 vertical=0.09"
+    }
+  ]
+}

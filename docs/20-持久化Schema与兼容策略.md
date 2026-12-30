@@ -59,9 +59,10 @@ manifest 仍为 schema v1。`join_mode`（`open/apply`）与 `public` 缺失时�
 外层 wrapper 保存 `schema_version/present/payload/fingerprint`；内层 payload 第一行是 schema version。
 
 - 旧 wrapper 无 `schema_version` 视为 v1。
-- 当前 v1 允许 `INV/EQUIP/QUICK/VITALS/OXYGEN/RESPAWN`。
+- 当前 v1 允许 `INV/EQUIP/QUICK/VITALS/OXYGEN/RESPAWN/CABIN`。
 - 未知 record、重复个人 UID、非法数值、头版本不是 `1`、错误 base64 或 fingerprint 不存在均拒绝。
 - `fingerprint` 必须等于解码后 payload 的 SHA-256，不能只检查字段非空；内容与完整性元数据不一致时拒绝打开。
+- 可选 `CABIN` 保存退出时玩家所在的联机新造主舱 UID。协调者首次载入等待原车组恢复，用已连接且能行走的主舱定位，电池恢复不会阻塞进场。客机首次进场仍跟随房主，不根据陈旧世界坐标传送。
 - OXYGEN/RESPAWN 是 v1 内的可选记录：旧客户端 v1 payload 不会因为缺少它们失败；新客户端写出的它们由新版服务端严格验证。
 
 ## journal 与 checkpoint
@@ -92,3 +93,8 @@ PlayerState 的 `OXYGEN`/`RESPAWN` 属于这一类。
 - 需要迁移 journal 内的结构。
 
 1.0 引擎不自动就地改写旧 World。遇到不支持的更高版本明确拒绝，保留文件等待新版程序处理。
+
+
+### 新造载具
+
+`vehicle.build` 记录原始车型和建造变换，创建后不可改写。重开优先使用最新自由位姿，挂接模块和停靠载具仍由连接关系定位。原存档载具没有该字段时仅查找原对象。旧服务端不能处理新登记和 CABIN，使用该功能需成对更新本地客户端和服务端。

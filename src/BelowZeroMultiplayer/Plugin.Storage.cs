@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Reflection;
-using BelowZeroMultiplayer.WorldSync.Core;
 using BelowZeroMultiplayer.WorldState;
 using UnityEngine;
 
@@ -15,24 +13,7 @@ namespace BelowZeroMultiplayer
     /// </summary>
     public partial class Plugin
     {
-        private ContainerReplication _containerReplication;
-        private EnergyReplication _energyReplication;
-        private BaseReplication _baseReplication;
-        private DurableEntityReplication _durableEntityReplication;
-        private PlayerStateReplication _playerStateReplication;
-        private WorldRuntimeReplication _worldRuntimeReplication;
-        private WorldLeaseReplication _worldLeaseReplication;
-        private SimulationOwnershipReplication _simulationOwnership;
-        private VehicleLocalPhysicsGate _vehiclePhysicsGate;
-        private SeaTruckTopologyReplication _seaTruckTopology;
-#if BZM_E2E
-        private WorldStateTestDriver _worldStateTestDriver;
-        private UiClickTestDriver _uiClickTestDriver;
-        private string _detachedSeaTruckHeadUid = "";
-        private string _detachedSeaTruckTailUid = "";
-#endif
-        private readonly Dictionary<string, string> _lastLoadedPresence =
-            new Dictionary<string, string>(StringComparer.Ordinal);
+        internal VehicleConstruction Vehicles => Session.Vehicles;
 
         internal bool CanSendWorldState
         {
@@ -66,40 +47,19 @@ namespace BelowZeroMultiplayer
             get { return _net != null ? _net.PlayerId : 0; }
         }
 
-#if BZM_E2E
-        internal bool TryGetLocalPlayerPositionForTest(out Vector3 position)
-        {
-            Vector3? current = ReadMyPosition();
-            if (!current.HasValue)
-            {
-                position = default(Vector3);
-                return false;
-            }
-            position = current.Value;
-            return true;
-        }
-
-        internal bool TeleportLocalPlayerForTest(Vector3 position)
-        {
-            if (Player.main == null) return false;
-            Player.main.SetPosition(position, Player.main.transform.rotation);
-            return true;
-        }
-#endif
-
         internal bool IsPersistentWorldSession
         {
             get { return _ui != null && _ui.IsInWorldSession; }
         }
 
-        internal bool IsWorldRestoreReady { get { return _worldRestoreReady; } }
+        internal bool IsWorldRestoreReady { get { return Entry.RestoreReady; } }
 
         internal bool IsWorldGameplayReady
         {
             get
             {
-                return _worldRestoreReady
-                    && _inWorldAnnounced
+                return Entry.RestoreReady
+                    && Announced
                     && !WaitScreen.IsWaiting;
             }
         }
@@ -116,8 +76,8 @@ namespace BelowZeroMultiplayer
 
         internal bool CanAuthorSimulationEntity(string entity)
         {
-            return _simulationOwnership != null
-                ? _simulationOwnership.CanAuthor(entity)
+            return Session.Ownership != null
+                ? Session.Ownership.CanAuthor(entity)
                 : CanAuthorWorldState;
         }
 
@@ -128,6 +88,17 @@ namespace BelowZeroMultiplayer
                 return true;
             return _instance.CanAuthorSimulationEntity(
                 "creature:" + creatureUid);
+        }
+
+        // UpdateFiltering spends power and spawns items. It must wait for
+        // the initial timer restore and INWORLD catch-up. Awake/Start and
+        // native container initialization continue normally.
+        internal static bool CanAdvanceFiltration(string uid)
+        {
+            if (_instance == null || !_instance.IsPersistentWorldSession) return true;
+            return _instance.IsWorldGameplayReady && !string.IsNullOrEmpty(uid)
+                && _instance.Session.Entities != null
+                && _instance.Session.Entities.CanAdvanceFiltration(uid);
         }
 
         internal static bool CanRunNativeMachineAI(string entity)
@@ -144,18 +115,18 @@ namespace BelowZeroMultiplayer
 
         internal static void ClaimMachineSimulation(string entity)
         {
-            if (_instance == null || _instance._simulationOwnership == null
+            if (_instance == null || _instance.Session.Ownership == null
                 || !_instance.IsPersistentWorldSession)
                 return;
-            _instance._simulationOwnership.ClaimExclusive(entity);
+            _instance.Session.Ownership.ClaimExclusive(entity);
         }
 
         internal static bool AllowLocalMachineCraft(string entity)
         {
-            if (_instance == null || _instance._simulationOwnership == null
+            if (_instance == null || _instance.Session.Ownership == null
                 || !_instance.IsPersistentWorldSession)
                 return true;
-            return _instance._simulationOwnership.CanRunLocalMachineCraft(
+            return _instance.Session.Ownership.CanRunLocalMachineCraft(
                 entity);
         }
 
@@ -174,8 +145,8 @@ namespace BelowZeroMultiplayer
                     target = Player.main.gameObject;
                     return true;
                 }
-                RemotePlayer remote;
-                if (_remotePlayers.TryGetValue(playerId, out remote)
+                RemotePlayers.RemotePlayer remote;
+                if (Peers.Active.TryGetValue(playerId, out remote)
                     && remote != null && remote.Go != null)
                 {
                     target = remote.Go;
@@ -210,7 +181,7 @@ namespace BelowZeroMultiplayer
                 uid = NetworkPlayerId.ToString(CultureInfo.InvariantCulture);
                 return NetworkPlayerId != 0;
             }
-            foreach (KeyValuePair<int, RemotePlayer> pair in _remotePlayers)
+            foreach (KeyValuePair<int, RemotePlayers.RemotePlayer> pair in Peers.Active)
             {
                 if (pair.Value == null || pair.Value.Go != target) continue;
                 kind = "player";
@@ -236,457 +207,44 @@ namespace BelowZeroMultiplayer
             }
             return false;
         }
-#if BZM_E2E
-        internal List<BaseGeometrySnapshot> CaptureBaseGeometryForTest()
-        {
-            return _baseReplication != null
-                ? _baseReplication.CaptureDebug()
-                : new List<BaseGeometrySnapshot>();
-        }
-        internal List<DurableEntityObservation> CaptureDurableEntitiesForTest()
-        {
-            return _durableEntityReplication != null
-                ? _durableEntityReplication.CaptureDebug()
-                : new List<DurableEntityObservation>();
-        }
-        internal string CapturePlayerStateForTest()
-        {
-            return _playerStateReplication != null
-                ? _playerStateReplication.CaptureDebug()
-                : "";
-        }
-#endif
         internal bool HasPendingLeaseMutationsForPlayerState
         {
             get
             {
-                return _worldLeaseReplication != null
-                    && _worldLeaseReplication.HasPendingMutations;
+                return Session.Leases != null
+                    && Session.Leases.HasPendingMutations;
             }
         }
-#if BZM_E2E
-        internal int LeaseDenialCountForTest
-        {
-            get
-            {
-                return _worldLeaseReplication != null
-                    ? _worldLeaseReplication.DeniedCount : 0;
-            }
-        }
-        internal int HeldLeaseCountForTest
-        {
-            get
-            {
-                return _worldLeaseReplication != null
-                    ? _worldLeaseReplication.HeldCount : 0;
-            }
-        }
-
-        internal List<SimulationOwnershipSnapshot> CaptureSimulationOwnershipForTest()
-        {
-            return _simulationOwnership != null
-                ? _simulationOwnership.CaptureDebug()
-                : new List<SimulationOwnershipSnapshot>();
-        }
-
-        internal string CaptureSeaTruckTopologyForTest()
-        {
-            return _seaTruckTopology != null
-                ? _seaTruckTopology.CaptureSnapshotForTest()
-                : "";
-        }
-
-        internal int SeaTruckRollbackSuccessCountForTest
-        {
-            get
-            {
-                return _seaTruckTopology != null
-                    ? _seaTruckTopology.RollbackSuccessCountForTest : 0;
-            }
-        }
-
-        internal void InjectSeaTruckApplyFailureForTest()
-        {
-            if (_seaTruckTopology != null)
-                _seaTruckTopology.InjectApplyFailureForTest();
-        }
-
-        internal ulong SeaTruckTopologyGenerationForTest
-        {
-            get
-            {
-                return _seaTruckTopology != null
-                    ? _seaTruckTopology.GenerationForTest : 0;
-            }
-        }
-
-        internal int SeaTruckTopologyGroupCountForTest
-        {
-            get
-            {
-                return _seaTruckTopology != null
-                    ? _seaTruckTopology.GroupCountForTest : 0;
-            }
-        }
-#endif
 
         internal static void NotifySeaTruckTopologyChanged()
         {
-            if (_instance == null || _instance._seaTruckTopology == null) return;
-            _instance._seaTruckTopology.OnNativeTopologyChanged();
+            if (_instance == null || _instance.Session.Topology == null) return;
+            _instance.Session.Topology.OnNativeTopologyChanged();
         }
 
-#if BZM_E2E
-        internal string DetachSeaTruckTailForTest()
+        internal bool RequestEntityRepair(string entity)
         {
-            SeaTruckSegment[] segments =
-                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
-            for (int i = 0; i < segments.Length; i++)
-            {
-                SeaTruckSegment head = segments[i];
-                if (head == null || !head.isMainCab
-                    || head.rearConnection == null
-                    || head.rearConnection.GetConnection() == null)
-                    continue;
-                SeaTruckSegment tail = head.rearConnection.GetConnection().truckSegment;
-                string headUid = UidOf(head.transform);
-                string tailUid = tail != null ? UidOf(tail.transform) : "";
-                head.OnClickDetachLever(null);
-                if (head.rearConnection.GetConnection() != null)
-                    return "";
-                if (tail != null)
-                {
-                    UnityEngine.Vector3 away =
-                        tail.transform.position - head.transform.position;
-                    if (away.sqrMagnitude < 0.01f)
-                        away = -head.transform.forward;
-                    away.Normalize();
-                    UnityEngine.Vector3 separated =
-                        tail.transform.position + away * 6f;
-                    if (tail.rb != null) tail.rb.position = separated;
-                    else tail.transform.position = separated;
-                }
-                _detachedSeaTruckHeadUid = headUid;
-                _detachedSeaTruckTailUid = tailUid;
-                return headUid + "->" + tailUid;
-            }
-            return "";
+            if (!IsPersistentWorldSession || !IsWorldGameplayReady || _net == null
+                || !(entity.StartsWith("container:", StringComparison.Ordinal)
+                    || entity.StartsWith("worlditem:", StringComparison.Ordinal))) return false;
+            _ui.TraceRestore("repair_request", entity);
+            if (entity.StartsWith("worlditem:", StringComparison.Ordinal)
+                && Session.PlayerState.MayOwnItem(entity.Substring("worlditem:".Length)))
+                SendWorldState("WORLD_REPAIR_REQ", _ui.WorldSessionId, entity, "inventory");
+            else SendWorldState("WORLD_REPAIR_REQ", _ui.WorldSessionId, entity);
+            return true;
         }
 
-        internal string ReattachSeaTruckTailForTest()
+        internal void RecordEntityRepair(string entity)
         {
-            if (string.IsNullOrEmpty(_detachedSeaTruckHeadUid)
-                || string.IsNullOrEmpty(_detachedSeaTruckTailUid))
-                return "";
-            SeaTruckSegment[] segments =
-                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
-            SeaTruckSegment head = null;
-            SeaTruckSegment tail = null;
-            for (int i = 0; i < segments.Length; i++)
-            {
-                SeaTruckSegment segment = segments[i];
-                if (segment == null) continue;
-                string uid = UidOf(segment.transform);
-                if (uid == _detachedSeaTruckHeadUid) head = segment;
-                if (uid == _detachedSeaTruckTailUid) tail = segment;
-            }
-            if (head == null || tail == null
-                || head.rearConnection == null
-                || tail.frontConnection == null)
-                return "";
-            if (tail.frontConnection.GetConnection() == head.rearConnection
-                && head.rearConnection.GetConnection()
-                    == tail.frontConnection)
-                return _detachedSeaTruckHeadUid + "->"
-                    + _detachedSeaTruckTailUid;
-
-            UnityEngine.Vector3 shift =
-                head.rearConnection.connectionPoint.position
-                - tail.frontConnection.connectionPoint.position;
-            UnityEngine.Quaternion rotation =
-                UnityEngine.Quaternion.LookRotation(
-                    head.transform.forward, head.transform.up);
-            if (tail.rb != null)
-            {
-                tail.rb.position += shift;
-                tail.rb.rotation = rotation;
-                tail.rb.velocity = UnityEngine.Vector3.zero;
-                tail.rb.angularVelocity = UnityEngine.Vector3.zero;
-            }
-            else
-            {
-                tail.transform.position += shift;
-                tail.transform.rotation = rotation;
-            }
-            UnityEngine.Physics.SyncTransforms();
-
-            string headUid = UidOf(head.transform);
-            string tailUid = UidOf(tail.transform);
-            tail.frontConnection.SetConnectedTo(
-                head.rearConnection);
-            if (tail.frontConnection.GetConnection()
-                    != head.rearConnection
-                || head.rearConnection.GetConnection()
-                    != tail.frontConnection)
-                return "";
-            return headUid + "->" + tailUid;
+            _ui.TraceRestore("repair_received", entity);
         }
 
-        internal string EnterSeaTruckForTest()
-        {
-            if (Player.main == null) return "";
-            SeaTruckSegment[] segments =
-                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
-            for (int i = 0; i < segments.Length; i++)
-            {
-                SeaTruckSegment main = segments[i];
-                if (main == null || !main.isMainCab || main.rearConnection == null
-                    || main.rearConnection.GetConnection() == null) continue;
-                main.Enter(Player.main);
-                return UidOf(main.transform);
-            }
-            return "";
-        }
-
-        internal string ExitSeaTruckForTest()
-        {
-            if (Player.main == null) return "";
-            SeaTruckSegment[] segments =
-                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
-            for (int i = 0; i < segments.Length; i++)
-            {
-                SeaTruckSegment segment = segments[i];
-                if (segment == null || segment.GetPlayer() != Player.main) continue;
-                segment.Exit(null, true, false, null, null);
-                return UidOf(segment.transform);
-            }
-            return "";
-        }
-
-        internal string CaptureSeaTruckPassengerForTest()
-        {
-            if (Player.main == null) return "";
-            SeaTruckSegment[] segments =
-                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
-            int count = 0;
-            string firstHead = "";
-            bool sameHead = true;
-            for (int i = 0; i < segments.Length; i++)
-            {
-                SeaTruckSegment segment = segments[i];
-                if (segment == null || segment.GetPlayer() != Player.main) continue;
-                SeaTruckSegment first = segment;
-                while (first.isFrontConnected
-                    && first.frontConnection != null
-                    && first.frontConnection.GetConnection() != null)
-                    first = first.frontConnection.GetConnection().truckSegment;
-                string head = first != null ? UidOf(first.transform) : "";
-                if (string.IsNullOrEmpty(firstHead)) firstHead = head;
-                else if (head != firstHead) sameHead = false;
-                count++;
-            }
-            return "count=" + count + ";head=" + firstHead
-                + ";same=" + (sameHead ? "1" : "0");
-        }
-
-        internal string StartFabricatorCraftForTest()
-        {
-            return StartFabricatorCraftForTest(120f);
-        }
-
-        internal string StartFabricatorCraftForTest(float duration)
-        {
-            Fabricator[] fabricators =
-                UnityEngine.Object.FindObjectsOfType<Fabricator>();
-            Array candidates = Enum.GetValues(typeof(TechType));
-            for (int i = 0; i < fabricators.Length; i++)
-            {
-                Fabricator fabricator = fabricators[i];
-                if (fabricator == null || fabricator.crafterLogic == null
-                    || fabricator.crafterLogic.inProgress) continue;
-                string uid = UnityBaseMachineWorld.CrafterUid(
-                    fabricator.crafterLogic);
-                if (string.IsNullOrEmpty(uid)) continue;
-                for (int t = 0; t < candidates.Length; t++)
-                {
-                    TechType recipe = (TechType)candidates.GetValue(t);
-                    if (recipe == TechType.None) continue;
-                    if (!CrafterLogic.IsCraftRecipeUnlocked(recipe)
-                        || !CrafterLogic.IsCraftRecipeFulfilled(recipe))
-                        continue;
-                    if (!fabricator.crafterLogic.Craft(recipe, duration)) continue;
-                    return uid + "|" + ((int)recipe).ToString(
-                        CultureInfo.InvariantCulture) + "|" + duration.ToString(
-                        "R", CultureInfo.InvariantCulture);
-                }
-            }
-            return "";
-        }
-
-        internal string StartFabricatorCraftOnUidForTest(
-            string uid, int recipe, float duration)
-        {
-            Fabricator[] fabricators =
-                UnityEngine.Object.FindObjectsOfType<Fabricator>();
-            for (int i = 0; i < fabricators.Length; i++)
-            {
-                Fabricator fabricator = fabricators[i];
-                if (fabricator == null || fabricator.crafterLogic == null
-                    || UnityBaseMachineWorld.CrafterUid(
-                        fabricator.crafterLogic) != uid) continue;
-                if (!fabricator.crafterLogic.Craft(
-                    (TechType)recipe, duration)) return "";
-                return uid + "|" + recipe.ToString(
-                    CultureInfo.InvariantCulture) + "|" + duration.ToString(
-                    "R", CultureInfo.InvariantCulture);
-            }
-            return "";
-        }
-
-        internal string StartFabricatorCraftWithResourcesForTest(
-            float duration)
-        {
-            return MachineCraftTestHarness.Start(this, duration);
-        }
-
-        internal string CaptureFabricatorCraftCompletionForTest()
-        {
-            return MachineCraftTestHarness.Capture(this);
-        }
-
-        internal bool IsLocalSimulationOwnerForTest(string entity)
-        {
-            return _simulationOwnership != null
-                && _simulationOwnership.IsLocalOwnerForTest(entity);
-        }
-
-        internal int BlockedMachineUpdatesForTest
-        {
-            get
-            {
-                return BelowZeroMultiplayer.WorldState.Patches
-                    .BaseMachineActivity.BlockedLocalUpdateCountForTest;
-            }
-        }
-
-        internal int BlockedFiltrationUpdatesForTest
-        {
-            get
-            {
-                return BelowZeroMultiplayer.WorldState.Patches
-                    .BaseMachineActivity.BlockedFiltrationUpdateCountForTest;
-            }
-        }
-
-        internal int BlockedBioReactorUpdatesForTest
-        {
-            get
-            {
-                return BelowZeroMultiplayer.WorldState.Patches
-                    .BaseMachineActivity.BlockedBioReactorUpdateCountForTest;
-            }
-        }
-
-        internal int BlockedNuclearReactorUpdatesForTest
-        {
-            get
-            {
-                return BelowZeroMultiplayer.WorldState.Patches
-                    .BaseMachineActivity.BlockedNuclearReactorUpdateCountForTest;
-            }
-        }
-
-        internal void ClaimAllMachineSimulationsForTest()
-        {
-            if (_simulationOwnership != null)
-                _simulationOwnership.ClaimAllLoadedMachinesForTest();
-        }
-
-        internal void ReleaseAndYieldMachineSimulationsForTest(double seconds)
-        {
-            if (_simulationOwnership != null)
-                _simulationOwnership.ReleaseAndYieldMachineOwnersForTest(seconds);
-        }
-
-        internal string CaptureMachineRuntimeForTest()
-        {
-            List<DurableEntityObservation> observations =
-                CaptureDurableEntitiesForTest();
-            List<string> samples = new List<string>();
-            for (int i = 0; i < observations.Count; i++)
-            {
-                DurableEntityObservation observation = observations[i];
-                if (observation == null || observation.Kind != "basemachine")
-                    continue;
-                string kind = Field(observation, "kind");
-                string values = kind == "filtration"
-                    ? "w=" + Field(observation, "water_time")
-                        + ",s=" + Field(observation, "salt_time")
-                    : "consume=" + Field(observation, "consume");
-                samples.Add(observation.Uid + "|" + kind + "|" + values);
-            }
-            samples.Sort(StringComparer.Ordinal);
-            return string.Join(";", samples.ToArray());
-        }
-
-        private static string Field(
-            DurableEntityObservation observation, string name)
-        {
-            string value;
-            return observation.Fields != null
-                && observation.Fields.TryGetValue(name, out value)
-                ? value : "";
-        }
-#endif
-
-        internal void RequestMaterializedWorldResync()
+        internal void RequestMaterializedWorldResync(string reason)
         {
             if (_ui != null && _ui.IsInWorldSession)
-                _ui.RequestWorldResync();
+                _ui.RequestWorldResync(reason);
         }
-
-#if BZM_E2E
-        internal string SetOxygenForTest(float fraction)
-        {
-            return _playerStateReplication != null
-                ? _playerStateReplication.DebugSetOxygen(fraction) : "";
-        }
-
-        internal string PickCreatureAttackCandidateForTest()
-        {
-            return CreatureAttackTestHarness.PickOwnedCandidate(this);
-        }
-
-        internal string PrepareCreatureAttackForTest(
-            string uid, string x, string y, string z, bool force)
-        {
-            return CreatureAttackTestHarness.Prepare(uid, x, y, z, force);
-        }
-
-        internal string CaptureCreatureAttackForTest(string uid)
-        {
-            return CreatureAttackTestHarness.Capture(this, uid);
-        }
-
-        internal string ProbeCreatureAttackDamageForTest(string uid)
-        {
-            return CreatureAttackTestHarness.ProbeDamage(uid);
-        }
-
-        internal string InjectCreatureMissingTargetForTest(string uid)
-        {
-            return CreatureAttackTestHarness.InjectMissingTarget(uid);
-        }
-
-        internal bool ReleaseAndYieldCreatureSimulationForTest(
-            string uid, double seconds)
-        {
-            return _simulationOwnership != null
-                && _simulationOwnership.ReleaseAndYieldCreatureForTest(
-                    uid, seconds);
-        }
-
-#endif
 
         internal static void OnWorldCoordinatorChanged(string worldId, int coordinatorPid)
         {
@@ -695,59 +253,9 @@ namespace BelowZeroMultiplayer
                 || plugin._ui.WorldSessionId != worldId) return;
             if (coordinatorPid != plugin.NetworkPlayerId) return;
 
-            // The previous coordinator's local state was mirrored live. Publish
-            // a fresh baseline now that server authority has moved to us.
-            if (plugin._containerReplication != null)
-                plugin._containerReplication.RequestPublish(0.25f);
-            if (plugin._energyReplication != null)
-                plugin._energyReplication.RequestPublish(0.25f);
-            if (plugin._baseReplication != null)
-            {
-                plugin._baseReplication.ReportLoadedEntities();
-                plugin._baseReplication.ReportEntityCells();
-            }
-            if (plugin._durableEntityReplication != null)
-                plugin._durableEntityReplication.ResetSession();
-            if (plugin._worldRuntimeReplication != null)
-                plugin._worldRuntimeReplication.OnPeerEnteredWorld();
+            plugin.Session.TakeOver();
             Plugin.Log.LogInfo("BZM: 已接管持久世界协调者，开始发布权威基线");
         }
-
-#if BZM_E2E
-        internal string WorldReadinessForTest
-        {
-            get
-            {
-                return "restore=" + (_worldRestoreReady ? "1" : "0")
-                    + ";announced=" + (_inWorldAnnounced ? "1" : "0")
-                    + ";waiting=" + (WaitScreen.IsWaiting ? "1" : "0")
-                    + ";player=" + (Player.main != null ? "1" : "0")
-                    + ";active_session="
-                    + (_ui != null && _ui.HasActiveSession ? "1" : "0")
-                    + ";in_world_session="
-                    + (_ui != null && _ui.IsInWorldSession ? "1" : "0")
-                    + ";spawn=" + (_spawnNearHost ? "1" : "0")
-                    + ";player_id=" + (_net != null ? _net.PlayerId : 0);
-            }
-        }
-
-        internal bool IsWorldReadyForTest
-        {
-            get
-            {
-                return IsWorldGameplayReady && Player.main != null;
-            }
-        }
-
-        internal bool IsMainMenuReadyForTest
-        {
-            get
-            {
-                try { return Player.main == null && uGUI_MainMenu.main != null; }
-                catch { return false; }
-            }
-        }
-#endif
 
         /// <summary>
         /// Only the room host publishes the baseline for shared containers.
@@ -762,10 +270,10 @@ namespace BelowZeroMultiplayer
                 if (_disableWorldSnapshotsForTest) return false;
 #endif
                 if (IsPersistentWorldSession
-                    && (!_worldRestoreReady
-                        || UnityEngine.Time.unscaledTime - _worldRestoreLoadedAt < 3f
-                        || (_containerReplication != null
-                            && _containerReplication.HasPendingRestoreWork)))
+                    && (!Entry.RestoreReady
+                        || UnityEngine.Time.unscaledTime - Entry.RestoredAt < 3f
+                        || (Session.Containers != null
+                            && Session.Containers.HasPendingRestoreWork)))
                     return false;
                 return CanSendWorldState
                     && ((_ui.InRoom && _ui.RoomHostId != 0 && _ui.RoomHostId == _net.PlayerId)
@@ -773,151 +281,9 @@ namespace BelowZeroMultiplayer
             }
         }
 
-#if BZM_E2E
-        private bool _disableWorldSnapshotsForTest;
-#endif
-        private float _worldRestoreLoadedAt;
-
-#if BZM_E2E
-        internal void DisableWorldSnapshotsForTest()
-        {
-            _disableWorldSnapshotsForTest = true;
-        }
-#endif
-
         internal void SendWorldState(string type, params string[] args)
         {
             if (_net != null) _net.SendReliable(type, args);
-        }
-
-        internal void ReportEntityCells(IList<WorldEntityPosition> positions)
-        {
-            if (!IsPersistentWorldSession || _net == null || positions == null
-                || positions.Count == 0)
-                return;
-
-            string currentKind = null;
-            List<string> args = null;
-            for (int i = 0; i < positions.Count; i++)
-            {
-                WorldEntityPosition sample = positions[i];
-                if (sample == null || string.IsNullOrEmpty(sample.Uid)) continue;
-                if (args == null || sample.Kind != currentKind || (args.Count - 1) / 4 >= 8)
-                {
-                    if (args != null) _net.SendReliable("ENTITY_CELLS", args.ToArray());
-                    currentKind = sample.Kind;
-                    args = new List<string>(33) { currentKind };
-                }
-                args.Add(sample.Uid);
-                args.Add(sample.Position.x.ToString("R", CultureInfo.InvariantCulture));
-                args.Add(sample.Position.y.ToString("R", CultureInfo.InvariantCulture));
-                args.Add(sample.Position.z.ToString("R", CultureInfo.InvariantCulture));
-            }
-            if (args != null && args.Count > 1)
-                _net.SendReliable("ENTITY_CELLS", args.ToArray());
-        }
-
-        /// <summary>
-        /// Reports the complete active/loaded set for one spatial entity kind.
-        /// Each adapter owns exactly one kind so reports can never overwrite
-        /// another adapter's presence. Unlike ENTITY_CELLS this is authoritative
-        /// presence: Unity can keep a far base/time-capsule active beyond the
-        /// player's coarse cell, and the server must still deliver its deltas.
-        /// </summary>
-        internal void ReportLoadedEntities(
-            string kind, IList<WorldEntityPosition> positions)
-        {
-            if (!IsPersistentWorldSession || _net == null || !_net.Connected
-                || _net.PlayerId == 0)
-                return;
-            if (kind != "container" && kind != "energy" && kind != "base"
-                && kind != "ghost" && kind != "baseruntime" && kind != "fire"
-                && kind != "creature" && kind != "vehicle" && kind != "worlditem"
-                && kind != "basemachine")
-                throw new ArgumentException("Unsupported loaded entity kind.", nameof(kind));
-
-            SortedSet<string> active = new SortedSet<string>(StringComparer.Ordinal);
-            if (positions != null)
-            {
-                for (int i = 0; i < positions.Count; i++)
-                {
-                    WorldEntityPosition sample = positions[i];
-                    if (sample == null || !sample.ActiveInHierarchy
-                        || string.IsNullOrEmpty(sample.Uid)
-                        || sample.Kind != kind) continue;
-                    active.Add(sample.Uid);
-                }
-            }
-            if (active.Count > 512)
-            {
-                Log.LogWarning("BZM: " + kind
-                    + " 激活对象超过 512，跳过完整 presence 上报");
-                return;
-            }
-            string signature = _net.PlayerId.ToString(CultureInfo.InvariantCulture)
-                + "\n" + string.Join("\n", active);
-            string previous;
-            if (_lastLoadedPresence.TryGetValue(kind, out previous)
-                && previous == signature)
-                return;
-
-            string[] args = new string[active.Count + 1];
-            args[0] = kind;
-            int index = 1;
-            foreach (string uid in active) args[index++] = uid;
-            _net.SendReliable("ENTITY_LOADED", args);
-            _lastLoadedPresence[kind] = signature;
-            Log.LogInfo("BZM: ENTITY_LOADED " + kind + " active=" + active.Count);
-        }
-
-        internal void ReportLoadedArtifacts(string kind, IEnumerable<string> uids)
-        {
-            if (!IsPersistentWorldSession || _net == null || !_net.Connected
-                || _net.PlayerId == 0) return;
-            SortedSet<string> sorted = new SortedSet<string>(StringComparer.Ordinal);
-            if (uids != null)
-            {
-                foreach (string uid in uids)
-                {
-                    if (!string.IsNullOrEmpty(uid)) sorted.Add(uid);
-                }
-            }
-            if (sorted.Count > 512) return;
-            string signature = _net.PlayerId.ToString(CultureInfo.InvariantCulture)
-                + "\n" + string.Join("\n", sorted);
-            string previous;
-            if (_lastLoadedPresence.TryGetValue(kind, out previous)
-                && previous == signature) return;
-            string[] args = new string[sorted.Count + 1];
-            args[0] = kind;
-            int index = 1;
-            foreach (string uid in sorted) args[index++] = uid;
-            _net.SendReliable("ENTITY_LOADED", args);
-            _lastLoadedPresence[kind] = signature;
-            Log.LogInfo("BZM: ENTITY_LOADED " + kind + " active=" + sorted.Count);
-        }
-
-        internal void ResetLoadedPresenceCache()
-        {
-            _lastLoadedPresence.Clear();
-        }
-
-        internal bool IsVehicleBeingDrivenForDurable(string uid)
-        {
-            if (string.IsNullOrEmpty(uid)) return false;
-            if (_localPilotedUids.Contains(uid)) return true;
-            EntTrack track;
-            if (_entTracks.TryGetValue(uid, out track) && track != null
-                && Clock.Elapsed.TotalSeconds - track.LastRecv < 1.5
-                && track.OwnerDriving)
-                return true;
-            return false;
-        }
-
-        internal bool IsLocalVehicleBeingDrivenForDurable(string uid)
-        {
-            return !string.IsNullOrEmpty(uid)
-                && _localDrivingVehicleUids.Contains(uid);
         }
 
         internal bool CanPublishAutonomousEnergyCharge(EnergyMixin mixin)
@@ -928,22 +294,22 @@ namespace BelowZeroMultiplayer
                 mixin.GetComponentInParent<SeaTruckSegment>();
             if (segment != null)
             {
-                SeaTruckSegment[] group = CollectSeatruckGroup(segment);
+                SeaTruckSegment[] group = VehicleMotion.CollectSeatruckGroup(segment);
                 for (int i = 0; i < group.Length; i++)
                 {
                     if (group[i] == null || !group[i].isMainCab) continue;
-                    return _simulationOwnership.CanPublishVehicleEntity(
+                    return Session.Ownership.CanPublishVehicleEntity(
                         UidOf(group[i].transform));
                 }
                 return false;
             }
             Exosuit exosuit = mixin.GetComponentInParent<Exosuit>();
             if (exosuit != null)
-                return _simulationOwnership.CanPublishVehicleEntity(
+                return Session.Ownership.CanPublishVehicleEntity(
                     UidOf(exosuit.transform));
             Hoverbike hoverbike = mixin.GetComponentInParent<Hoverbike>();
             if (hoverbike != null)
-                return _simulationOwnership.CanPublishVehicleEntity(
+                return Session.Ownership.CanPublishVehicleEntity(
                     UidOf(hoverbike.transform));
             // Static base consumers/producers advance their shared battery
             // charge on one coordinator, not once per observer.
@@ -952,377 +318,73 @@ namespace BelowZeroMultiplayer
 
         internal bool CanPublishVehicleEntity(string uid)
         {
-            return _simulationOwnership != null
-                && _simulationOwnership.CanPublishVehicleEntity(uid);
+            return Session.Ownership != null
+                && Session.Ownership.CanPublishVehicleEntity(uid);
         }
 
         internal bool IsVehicleRemotelyDriven(string uid)
         {
-            return _simulationOwnership != null
-                && _simulationOwnership.IsVehicleRemotelyDriven(uid);
+            return Session.Ownership != null
+                && Session.Ownership.IsVehicleRemotelyDriven(uid);
         }
-
-#if BZM_E2E
-        internal string UndockExosuitForTest()
-        {
-            Exosuit[] suits = UnityEngine.Object.FindObjectsOfType<Exosuit>();
-            for (int i = 0; i < suits.Length; i++)
-            {
-                Exosuit suit = suits[i];
-                if (suit == null) continue;
-                UniqueIdentifier ui = suit.GetComponent<UniqueIdentifier>();
-                Dockable dock = FindOwnedDockable(ui);
-                if (ui == null || dock == null || !dock.isDocked) continue;
-                try
-                {
-                    System.Reflection.FieldInfo bayField =
-                        typeof(Dockable).GetField(
-                            "bay",
-                            System.Reflection.BindingFlags.Instance
-                            | System.Reflection.BindingFlags.NonPublic);
-                    VehicleDockingBay bay =
-                        bayField != null
-                            ? bayField.GetValue(dock) as VehicleDockingBay
-                            : null;
-                    if (bay != null)
-                    {
-                        bay.SetVehicleUndocked();
-                        return ui.Id;
-                    }
-                    // Some representative saves use a non-VehicleDockingBay
-                    // IDockingBay implementation. Release the Dockable state
-                    // directly and place the suit in open water so this test
-                    // validates gravity, not a platform collider.
-                    System.Reflection.MethodInfo setter =
-                        typeof(Dockable).GetMethod(
-                            "SetDocked",
-                            System.Reflection.BindingFlags.Instance
-                            | System.Reflection.BindingFlags.Public
-                            | System.Reflection.BindingFlags.NonPublic);
-                    if (setter == null || setter.GetParameters().Length != 2
-                        || Player.main == null)
-                        return "";
-                    Type dockType = setter.GetParameters()[1].ParameterType;
-                    setter.Invoke(dock, new object[]
-                    {
-                        null, Enum.ToObject(dockType, 0),
-                    });
-                    WorldState.VehicleLocalPhysicsGate
-                        .NotifyIntentionalUndock(dock);
-                    UnityEngine.Vector3 target =
-                        Player.main.transform.position
-                        + UnityEngine.Vector3.up * 2f;
-                    Rigidbody body = dock.rb != null
-                        ? dock.rb : suit.GetComponent<Rigidbody>();
-                    if (body != null)
-                    {
-                        body.position = target;
-                        body.velocity = UnityEngine.Vector3.zero;
-                        body.angularVelocity = UnityEngine.Vector3.zero;
-                    }
-                    suit.transform.position = target;
-                    return ui.Id;
-                }
-                catch
-                {
-                    return "";
-                }
-            }
-            return "";
-        }
-
-        internal int VehicleEntryDenialCountForTest
-        {
-            get
-            {
-                return _simulationOwnership != null
-                    ? _simulationOwnership.VehicleEntryDenialCountForTest
-                    : 0;
-            }
-        }
-
-        /// <summary>
-        /// Invoke the real patched steering-wheel entry. The Harmony prefix
-        /// must request the sticky driver lock before the native action runs.
-        /// </summary>
-        internal string RequestSeaTruckDriveForTest()
-        {
-            SeaTruckSegment[] segments =
-                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
-            MethodInfo entry = typeof(SeaTruckMotor).GetMethod(
-                "OnClickSteeringWheel",
-                BindingFlags.Instance
-                | BindingFlags.Public
-                | BindingFlags.NonPublic);
-            if (entry == null) return "";
-            for (int i = 0; i < segments.Length; i++)
-            {
-                SeaTruckSegment segment = segments[i];
-                if (segment == null || !segment.isMainCab
-                    || segment.motor == null)
-                    continue;
-                string uid = UidOf(segment.transform);
-                if (string.IsNullOrEmpty(uid)) continue;
-                HandTargetEventData eventData = new HandTargetEventData(
-                    UnityEngine.EventSystems.EventSystem.current);
-                entry.Invoke(segment.motor, new object[] { eventData });
-                return uid;
-            }
-            return "";
-        }
-#endif
 
         internal static bool IsSeaTruckModuleAttachedToMainCab(
             SeaTruckSegment segment)
         {
             if (segment == null || segment.isMainCab) return false;
-            SeaTruckSegment[] group = CollectSeatruckGroup(segment);
+            SeaTruckSegment[] group = VehicleMotion.CollectSeatruckGroup(segment);
             for (int i = 0; i < group.Length; i++)
                 if (group[i] != null && group[i].isMainCab) return true;
             return false;
         }
 
-        internal bool ApplyDurableVehicleState(
-            string uid, IDictionary<string, string> fields)
+        internal static void OnNativeUndock(Dockable dock)
         {
-            UniqueIdentifier ui;
-            if (string.IsNullOrEmpty(uid) || fields == null
-                || !UniqueIdentifier.TryGetIdentifier(uid, out ui) || ui == null)
-                return false;
-            bool localPilot = _localPilotedUids.Contains(uid);
-            string raw;
-            bool dockingPending = false;
-            Dockable ownedDockable = FindOwnedDockable(ui);
-            bool dockedState = ownedDockable != null && ownedDockable.isDocked;
-            if (!localPilot && fields.TryGetValue("health", out raw))
-            {
-                float fraction;
-                if (float.TryParse(raw, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out fraction))
-                {
-                    LiveMixin live = ui.GetComponent<LiveMixin>();
-                    if (live == null) live = ui.GetComponentInParent<LiveMixin>();
-                    if (live != null && live.maxHealth > 0f)
-                        live.health = Mathf.Clamp01(fraction) * live.maxHealth;
-                }
-            }
-            if (!localPilot && fields.TryGetValue("power", out raw))
-            {
-                float fraction;
-                if (float.TryParse(raw, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out fraction))
-                    ApplyVehiclePower(ui, Mathf.Clamp01(fraction));
-            }
-            if (fields.TryGetValue("docked", out raw))
-            {
-                Dockable dockable = FindOwnedDockable(ui);
-                if (dockable == null)
-                {
-                    dockingPending = raw == "1";
-                    dockedState = raw == "1";
-                }
-                else
-                {
-                    bool desired = raw == "1";
-                    dockedState = desired;
-                    if (dockable.isDocked != desired)
-                    {
-                        try
-                        {
-                            IDockingBay bay = null;
-                            string bayUid = "";
-                            if (desired
-                                && fields.TryGetValue("dock_bay", out bayUid))
-                                bay = FindDockingBay(bayUid);
-                            string typeValue;
-                            int typeNumber = desired ? 1 : 0;
-                            if (fields.TryGetValue("dock_type", out typeValue))
-                                int.TryParse(
-                                    typeValue, NumberStyles.Integer,
-                                    CultureInfo.InvariantCulture, out typeNumber);
-                            System.Reflection.MethodInfo setter =
-                                typeof(Dockable).GetMethod(
-                                    "SetDocked",
-                                    System.Reflection.BindingFlags.Instance
-                                    | System.Reflection.BindingFlags.Public
-                                    | System.Reflection.BindingFlags.NonPublic);
-                            if (setter == null || setter.GetParameters().Length != 2)
-                                throw new MissingMethodException(
-                                    "Dockable.SetDocked(IDockingBay, DockType)");
-                            if (desired && bay == null)
-                            {
-                                dockingPending = true;
-                                bay = null;
-                            }
-                            Type dockTypeType = setter.GetParameters()[1].ParameterType;
-                            object dockType = Enum.ToObject(dockTypeType, typeNumber);
-                            if (!dockingPending)
-                                setter.Invoke(dockable, new object[] { bay, dockType });
-                        }
-                        catch (Exception e)
-                        {
-                            Exception root = e.InnerException ?? e;
-                            Log.LogWarning("BZM-VEH 写回 docking 失败 " + uid
-                                + ": " + root.Message);
-                            dockingPending = true;
-                        }
-                    }
-                }
-            }
-            EntTrack activeTrack;
-            bool remoteDriving = _entTracks.TryGetValue(uid, out activeTrack)
-                && activeTrack != null
-                && Clock.Elapsed.TotalSeconds - activeTrack.LastRecv < 1.5
-                && activeTrack.OwnerDriving;
-            if (!localPilot && !remoteDriving
-                && !dockedState
-                && fields.ContainsKey("x") && fields.ContainsKey("y")
-                && fields.ContainsKey("z") && fields.ContainsKey("qx")
-                && fields.ContainsKey("qy") && fields.ContainsKey("qz")
-                && fields.ContainsKey("qw"))
-            {
-                float x, y, z, qx, qy, qz, qw;
-                if (float.TryParse(fields["x"], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
-                    && float.TryParse(fields["y"], NumberStyles.Float, CultureInfo.InvariantCulture, out y)
-                    && float.TryParse(fields["z"], NumberStyles.Float, CultureInfo.InvariantCulture, out z)
-                    && float.TryParse(fields["qx"], NumberStyles.Float, CultureInfo.InvariantCulture, out qx)
-                    && float.TryParse(fields["qy"], NumberStyles.Float, CultureInfo.InvariantCulture, out qy)
-                    && float.TryParse(fields["qz"], NumberStyles.Float, CultureInfo.InvariantCulture, out qz)
-                    && float.TryParse(fields["qw"], NumberStyles.Float, CultureInfo.InvariantCulture, out qw))
-                {
-                    ui.transform.position = new Vector3(x, y, z);
-                    ui.transform.rotation = new Quaternion(qx, qy, qz, qw);
-                }
-            }
-            return !dockingPending;
+            if (dock == null || _instance == null || !_instance.IsPersistentWorldSession) return;
+            VehicleLocalPhysicsGate.NotifyIntentionalUndock(dock);
+            _instance.Session.Entities?.CancelDockRestore(UidOf(dock.transform));
         }
-
-        private static IDockingBay FindDockingBay(string uid)
-        {
-            if (string.IsNullOrEmpty(uid)) return null;
-            UniqueIdentifier id;
-            if (!UniqueIdentifier.TryGetIdentifier(uid, out id) || id == null)
-                return null;
-            MonoBehaviour[] behaviours =
-                id.GetComponentsInParent<MonoBehaviour>(true);
-            for (int i = 0; i < behaviours.Length; i++)
-            {
-                IDockingBay bay = behaviours[i] as IDockingBay;
-                if (bay != null) return bay;
-            }
-            behaviours = id.GetComponentsInChildren<MonoBehaviour>(true);
-            for (int i = 0; i < behaviours.Length; i++)
-            {
-                IDockingBay bay = behaviours[i] as IDockingBay;
-                if (bay != null) return bay;
-            }
-            return null;
-        }
-
-        private static Dockable FindOwnedDockable(UniqueIdentifier ui)
-        {
-            if (ui == null) return null;
-            Dockable dock = ui.GetComponent<Dockable>();
-            if (dock == null) dock = ui.GetComponentInChildren<Dockable>(true);
-            if (dock == null)
-            {
-                Dockable parent = ui.GetComponentInParent<Dockable>();
-                UniqueIdentifier owner = parent != null
-                    ? parent.GetComponentInParent<UniqueIdentifier>() : null;
-                if (owner != null && owner.Id == ui.Id) dock = parent;
-            }
-            return dock;
-        }
-
-        internal bool ApplyDurableWorldItem(
-            string uid, bool present, IDictionary<string, string> fields)
-        {
-            if (!present)
-            {
-                Pickupable pickup = FindPickupableByUid(uid);
-                if (pickup == null) return false;
-                OnItemPick(new NetMessage
-                {
-                    Type = "ITEM_PICK", Args = new[] { "0", uid },
-                });
-                return true;
-            }
-            if (fields == null || !fields.ContainsKey("tech")
-                || !fields.ContainsKey("x") || !fields.ContainsKey("y")
-                || !fields.ContainsKey("z") || !fields.ContainsKey("qx")
-                || !fields.ContainsKey("qy") || !fields.ContainsKey("qz")
-                || !fields.ContainsKey("qw")) return true;
-            OnItemDrop(new NetMessage
-            {
-                Type = "ITEM_DROP",
-                Args = new[]
-                {
-                    "0", uid, fields["tech"],
-                    fields["x"], fields["y"], fields["z"],
-                    fields["qx"], fields["qy"], fields["qz"], fields["qw"],
-                },
-            });
-            return true;
-        }
-
-#if BZM_E2E
-        internal int HoldContainerLeasesForTest(int holdMs)
-        {
-            if (_containerReplication == null || _worldLeaseReplication == null)
-                return 0;
-            List<SyncContainerSnapshot> containers = _containerReplication.CaptureDebugState();
-            int held = 0;
-            for (int i = 0; i < containers.Count; i++)
-            {
-                string uid = containers[i].ContainerUid;
-                if (string.IsNullOrEmpty(uid)) continue;
-                _worldLeaseReplication.HoldForTest("container:" + uid, holdMs);
-                held++;
-            }
-            return held;
-        }
-#endif
 
         internal static void ContainerAdded(ItemsContainer container, InventoryItem item)
         {
-            if (_instance != null && _instance._containerReplication != null)
-                _instance._containerReplication.NotifyItemsContainerAdded(container, item);
+            if (_instance != null && _instance.Session.Containers != null)
+                _instance.Session.Containers.NotifyItemsContainerAdded(container, item);
         }
 
         internal static void ContainerRemoved(ItemsContainer container, InventoryItem item)
         {
-            if (_instance != null && _instance._containerReplication != null)
-                _instance._containerReplication.NotifyItemsContainerRemoved(container, item);
+            if (_instance != null && _instance.Session.Containers != null)
+                _instance.Session.Containers.NotifyItemsContainerRemoved(container, item);
         }
 
         internal static void EquipmentAdded(Equipment equipment, string slot, InventoryItem item)
         {
-            if (_instance != null && _instance._containerReplication != null)
-                _instance._containerReplication.NotifyEquipmentAdded(equipment, slot, item);
+            if (_instance != null && _instance.Session.Containers != null)
+                _instance.Session.Containers.NotifyEquipmentAdded(equipment, slot, item);
         }
 
         internal static void EquipmentRemoved(Equipment equipment, string slot, InventoryItem item)
         {
-            if (_instance != null && _instance._containerReplication != null)
-                _instance._containerReplication.NotifyEquipmentRemoved(equipment, slot, item);
+            if (_instance != null && _instance.Session.Containers != null)
+                _instance.Session.Containers.NotifyEquipmentRemoved(equipment, slot, item);
         }
 
         internal static void EnergyAdded(EnergyMixin mixin, InventoryItem item)
         {
-            if (_instance != null && _instance._energyReplication != null)
-                _instance._energyReplication.NotifyAdded(mixin, item);
+            if (_instance != null && _instance.Session.Energy != null)
+                _instance.Session.Energy.NotifyAdded(mixin, item);
         }
 
         internal static void EnergyRemoved(EnergyMixin mixin, InventoryItem item)
         {
-            if (_instance != null && _instance._energyReplication != null)
-                _instance._energyReplication.NotifyRemoved(mixin, item);
+            if (_instance != null && _instance.Session.Energy != null)
+                _instance.Session.Energy.NotifyRemoved(mixin, item);
         }
 
         internal static void BatteryChargeChanged(Battery battery, float value)
         {
-            if (_instance != null && _instance._energyReplication != null)
-                _instance._energyReplication.NotifyCharge(battery, value);
+            if (_instance != null && _instance.Session.Energy != null)
+                _instance.Session.Energy.NotifyCharge(battery, value);
         }
     }
 }

@@ -1,0 +1,175 @@
+{
+  "scope": "Local KCP Unity regression during development. First run v3, remaining runs v4. Different builds, not a release sign-off. Raw logs are private on the test machine.",
+  "unity": [
+    {
+      "run": "bzm-e2e-y3446gwm",
+      "scenario": "persistent-conflict",
+      "transport": "kcp",
+      "ok": true,
+      "errors": [],
+      "sha256": "94cbaad3ce5b923c8799ee7848120b1b30c0bf7065ed5c0918797e731db20d92",
+      "guest_denials": 2,
+      "guest_restores": [
+        "entry",
+        "lease_denied"
+      ],
+      "guest_repair_requests": 0,
+      "guest_repair_replies": 0
+    },
+    {
+      "run": "bzm-e2e-5f_v3gw7",
+      "scenario": "persistent-conflict",
+      "transport": "kcp",
+      "ok": true,
+      "errors": [],
+      "sha256": "9c111c416e4f18814c3fe196c49876aec7426c80d8cb6a1bc84ded6fb6f8d700",
+      "guest_denials": 2,
+      "guest_restores": [
+        "entry"
+      ],
+      "note": "Early build, only global restore telemetry available."
+    },
+    {
+      "run": "bzm-e2e-auuxm1rl",
+      "scenario": "persistent-ai",
+      "transport": "kcp",
+      "ok": false,
+      "errors": [
+        "容器 5250ad71-01ef-4da3-9a6d-9afc2aaedf5d 内容不一致"
+      ],
+      "sha256": "91e00e3a067a155d4077cd08b661f2f23b770bd4e85ba8e846f5824c39710e46",
+      "guest_denials": 0,
+      "guest_restores": [
+        "entry"
+      ],
+      "guest_repair_requests": 0,
+      "guest_repair_replies": 0,
+      "note": "35s after-action. A new CONT_MOVE occurred during reopen. Filtration salt timer 9s -> 388s. Strict comparison kept."
+    },
+    {
+      "run": "bzm-e2e-algfdkrd",
+      "scenario": "persistent-ai",
+      "transport": "kcp",
+      "ok": true,
+      "errors": [],
+      "sha256": "ee69a4fc3205ce34f07c118fb0e7b26dfa907a5105e5659ad749d44a9a2354bf",
+      "guest_denials": 0,
+      "guest_restores": [
+        "entry"
+      ],
+      "guest_repair_requests": 0,
+      "guest_repair_replies": 0,
+      "note": "6s after-action."
+    },
+    {
+      "run": "bzm-e2e-u_hgunbv",
+      "scenario": "persistent-world",
+      "transport": "kcp",
+      "ok": true,
+      "errors": [],
+      "sha256": "bd7ee94a0fd7f21a11972cb62f4a8d23090189f1875ae99b9f945c1ab41c38ba",
+      "guest_denials": 0,
+      "guest_restores": [
+        "entry"
+      ],
+      "guest_repair_requests": 0,
+      "guest_repair_replies": 0
+    },
+    {
+      "run": "bzm-e2e-u3suqfja",
+      "scenario": "persistent-playerstate",
+      "transport": "kcp",
+      "ok": true,
+      "errors": [],
+      "sha256": "0bdba755b89bd1ec14d2f2efb208f9aeaecd8fed3aeca2df3d9f4a33c35aec89",
+      "guest_denials": 0,
+      "guest_restores": [
+        "entry"
+      ],
+      "guest_repair_requests": 0,
+      "guest_repair_replies": 0
+    },
+    {
+      "run": "bzm-e2e-e9riyfgt",
+      "scenario": "persistent-seatruck",
+      "transport": "kcp",
+      "ok": true,
+      "errors": [],
+      "sha256": "b42e2efb36b5619dc0ad5e7446a269d3763a9edc0a2cef592c743a5905f2bb17",
+      "guest_denials": 0,
+      "guest_restores": [
+        "entry"
+      ],
+      "guest_repair_requests": 0,
+      "guest_repair_replies": 0
+    },
+    {
+      "run": "bzm-e2e-a30feew4",
+      "scenario": "persistent-resync-storm",
+      "transport": "kcp",
+      "ok": false,
+      "errors": [
+        "重同步请求未被合并: {'requested': 2, 'sent': 2, 'completed': 1, 'suppressed': 198}",
+        "重同步发送次数不是 1: {'requested': 2, 'sent': 2, 'completed': 1, 'suppressed': 198}",
+        "重同步抑制次数不足: {'requested': 2, 'sent': 2, 'completed': 1, 'suppressed': 198}"
+      ],
+      "sha256": "c2204b301325aa66cbe7905a40bd41afd71312667a98eec86429344d2d51bc8d",
+      "guest_denials": 0,
+      "guest_restores": [
+        "entry",
+        "injected",
+        "injected"
+      ],
+      "guest_repair_requests": 0,
+      "guest_repair_replies": 0,
+      "counter_delta": "requested=2;sent=2;completed=1;suppressed=198"
+    },
+    {
+      "run": "bzm-e2e-a1bqk8tb",
+      "scenario": "persistent-conflict",
+      "transport": "kcp",
+      "ok": true,
+      "errors": [],
+      "sha256": "e67fae66a929777eb29182d0ed8fef1c0fb75a5a7ecc56596b96c6eabff44c92",
+      "guest_denials": 2,
+      "guest_restores": [
+        "entry"
+      ],
+      "guest_repair_requests": 2,
+      "guest_repair_replies": 2
+    },
+    {
+      "run": "bzm-e2e-w06s9c7m",
+      "scenario": "persistent-resync-storm",
+      "transport": "kcp",
+      "ok": true,
+      "errors": [],
+      "sha256": "d0df049dcb470557316684b6936df7d3ad2a408c8543fb0eb93cce0470b1f63f",
+      "guest_denials": 0,
+      "guest_restores": [
+        "entry",
+        "injected"
+      ],
+      "guest_repair_requests": 0,
+      "guest_repair_replies": 0,
+      "counter_delta": "requested=1;sent=1;completed=1;suppressed=199"
+    }
+  ],
+  "load_faults": {
+    "ok": true,
+    "duration_seconds": 1202.859,
+    "worlds": 4,
+    "connections": 16,
+    "messages_sent": 351688,
+    "rss_mib": {
+      "average": 15.59,
+      "peak": 17.36,
+      "budget": 64.0
+    },
+    "cpu_percent": {
+      "average": 3.19,
+      "peak": 11.4,
+      "budget": 30.0
+    }
+  }
+}

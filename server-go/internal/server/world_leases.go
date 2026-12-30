@@ -30,7 +30,7 @@ func (s *Server) leaseActor(c *hub.Client) (identity.ID, bool) {
 	if !ok {
 		return "", false
 	}
-	if _, err := s.worlds.GetForMember(actor, c.Room.ID); err != nil {
+	if err := s.worlds.CheckMember(actor, c.Room.ID); err != nil {
 		return "", false
 	}
 	return actor, true
@@ -49,7 +49,7 @@ func (s *Server) sessionActor(c *hub.Client) (identity.ID, string) {
 	if !ok {
 		return "", "identity_required"
 	}
-	if _, err := s.worlds.GetForMember(actor, c.Room.ID); err != nil {
+	if err := s.worlds.CheckMember(actor, c.Room.ID); err != nil {
 		return "", worldErrorCode(err)
 	}
 	return actor, ""
@@ -67,13 +67,20 @@ func (s *Server) handleLeaseAcquire(c *hub.Client, msg proto.Message) {
 		s.leaseDeny(c, requestID, entity, "invalid_ttl")
 		return
 	}
-	lease, err := s.worldLeases.Acquire(
+	lease, err := s.worldLeases.AcquireRequest(
 		scopedLeaseEntity(c.Room.ID, entity), actor, c.PlayerID,
-		worldlease.Kind(msg.Arg(2)), time.Duration(ttlMillis)*time.Millisecond,
+		worldlease.Kind(msg.Arg(2)), time.Duration(ttlMillis)*time.Millisecond, requestID,
 	)
 	if err != nil {
-		log.Printf("[租约] deny holder=%s entity=%s code=%s",
-			actor, entity, leaseErrorCode(err))
+		key := scopedLeaseEntity(c.Room.ID, entity)
+		simOwner := 0
+		if s.worldSimulations != nil && simulationEntity(entity) {
+			sim, _ := s.worldSimulations.Get(key)
+			simOwner = sim.PlayerID
+		}
+		log.Printf("[租约] deny world=%s player=%d req=%q entity=%q code=%s leaseOwner=%d simOwner=%d",
+			c.Room.ID, c.PlayerID, requestID, entity, leaseErrorCode(err),
+			s.worldLeases.OwnerPlayerID(key), simOwner)
 		s.leaseDeny(c, requestID, entity, leaseErrorCode(err))
 		return
 	}
@@ -107,11 +114,14 @@ func (s *Server) handleLeaseRenew(c *hub.Client, msg proto.Message) {
 
 func (s *Server) handleLeaseRelease(c *hub.Client, msg proto.Message) {
 	actor, ok := s.leaseActor(c)
-	if !ok || len(msg.Args) != 1 || msg.Arg(0) == "" || len(msg.Arg(0)) > 512 {
+	if !ok || len(msg.Args) < 1 || len(msg.Args) > 2 || msg.Arg(0) == "" || len(msg.Arg(0)) > 512 {
 		return
 	}
-	s.worldLeases.Release(
-		scopedLeaseEntity(c.Room.ID, msg.Arg(0)), actor, c.PlayerID)
+	if len(msg.Args) == 2 && !validLeaseRequest(msg.Arg(1), msg.Arg(0)) {
+		return
+	}
+	s.worldLeases.ReleaseRequest(
+		scopedLeaseEntity(c.Room.ID, msg.Arg(0)), actor, c.PlayerID, msg.Arg(1))
 }
 
 func (s *Server) leaseDeny(c *hub.Client, requestID, entity, code string) {
@@ -147,4 +157,15 @@ func leaseErrorCode(err error) string {
 	default:
 		return "invalid_request"
 	}
+}
+
+func (s *Server) trackPending(c *hub.Client, entity string) *worldlease.PendingGrant {
+	if s.worldLeases == nil {
+		return nil
+	}
+	actor, ok := persistentIdentity(c)
+	if !ok {
+		return nil
+	}
+	return s.worldLeases.TrackPending(scopedLeaseEntity(c.Room.ID, entity), actor, c.PlayerID)
 }

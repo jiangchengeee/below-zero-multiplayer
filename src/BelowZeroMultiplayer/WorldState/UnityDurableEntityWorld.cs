@@ -33,11 +33,16 @@ namespace BelowZeroMultiplayer.WorldState
         private List<DurableEntityObservation> CaptureAll(bool forReplication)
         {
             List<DurableEntityObservation> result = new List<DurableEntityObservation>();
-            CaptureBaseRuntime(result);
-            CaptureBaseModules(result);
-            _baseMachines.Capture(result, forReplication);
+            Base[] bases = UnityEngine.Object.FindObjectsOfType<Base>();
+            CaptureBaseRuntime(result, bases);
+            double start = MotionTiming.Now;
+            CaptureBaseModules(result, bases);
+            start = MotionTiming.Record(MotionTiming.Stage.Modules, start);
+            _baseMachines.Capture(result, forReplication, bases);
+            start = MotionTiming.Record(MotionTiming.Stage.Machines, start);
             CaptureFires(result);
             CaptureCreatures(result);
+            MotionTiming.Record(MotionTiming.Stage.Creatures, start);
             CaptureVehicles(result);
             return result;
         }
@@ -56,9 +61,9 @@ namespace BelowZeroMultiplayer.WorldState
                     case "fire": return ApplyFire(uid, fields, present);
                     case "creature": return ApplyCreature(uid, fields, present);
                     case "vehicle":
-                        return present && _plugin.ApplyDurableVehicleState(uid, fields);
+                        return present && _plugin.VehicleState.ApplyDurableVehicleState(uid, fields);
                     case "worlditem":
-                        return _plugin.ApplyDurableWorldItem(uid, present, fields);
+                        return _plugin.Items.ApplyDurableWorldItem(uid, present, fields);
                     default:
                         return true;
                 }
@@ -71,9 +76,8 @@ namespace BelowZeroMultiplayer.WorldState
             }
         }
 
-        private static void CaptureBaseRuntime(List<DurableEntityObservation> result)
+        private static void CaptureBaseRuntime(List<DurableEntityObservation> result, Base[] bases)
         {
-            Base[] bases = UnityEngine.Object.FindObjectsOfType<Base>();
             for (int i = 0; i < bases.Length; i++)
             {
                 Base b = bases[i];
@@ -114,17 +118,31 @@ namespace BelowZeroMultiplayer.WorldState
             }
         }
 
-        private static void CaptureBaseModules(List<DurableEntityObservation> result)
+        // A module key is defined only under a Base. Walking its children
+        // avoids materializing every Component in the entire loaded world.
+        private static string ModuleKind(Component component)
         {
-            Component[] components = Resources.FindObjectsOfTypeAll<Component>();
-            for (int i = 0; i < components.Length; i++)
+            switch (component.GetType().Name)
             {
-                Component component = components[i];
-                if (component == null) continue;
-                string type = component.GetType().Name;
-                if (type == "BaseHatch") AddBaseModule(result, component, "hatch");
-                else if (type == "BaseDoor") AddBaseModule(result, component, "door");
-                else if (type == "BaseWindow") AddBaseModule(result, component, "window");
+                case "BaseHatch": return "hatch";
+                case "BaseDoor": return "door";
+                case "BaseWindow": return "window";
+                default: return null;
+            }
+        }
+
+        private static void CaptureBaseModules(List<DurableEntityObservation> result, Base[] bases)
+        {
+            foreach (Base root in bases)
+            {
+                if (root == null) continue;
+                foreach (var module in root.GetComponentsInChildren<MonoBehaviour>())
+                {
+                    if (module == null) continue;
+                    string kind = ModuleKind(module);
+                    if (kind != null && module.GetComponentInParent<Base>() == root)
+                        AddBaseModule(result, module, kind);
+                }
             }
         }
 
@@ -188,16 +206,15 @@ namespace BelowZeroMultiplayer.WorldState
 
         private static Component FindBaseModule(string uid)
         {
-            Component[] modules = Resources.FindObjectsOfTypeAll<Component>();
-            for (int i = 0; i < modules.Length; i++)
+            foreach (Base root in Resources.FindObjectsOfTypeAll<Base>())
             {
-                Component module = modules[i];
-                string moduleType = module.GetType().Name;
-                string type = moduleType == "BaseHatch" ? "hatch"
-                    : moduleType == "BaseDoor" ? "door"
-                    : moduleType == "BaseWindow" ? "window" : "";
-                if (type.Length == 0) continue;
-                if (BaseModuleKey(module, type) == uid) return module;
+                if (root == null || !root.gameObject.scene.IsValid()) continue;
+                foreach (var module in root.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    if (module == null) continue;
+                    string kind = ModuleKind(module);
+                    if (kind != null && BaseModuleKey(module, kind) == uid) return module;
+                }
             }
             return null;
         }
@@ -272,7 +289,7 @@ namespace BelowZeroMultiplayer.WorldState
 
         private void CaptureCreatures(List<DurableEntityObservation> result)
         {
-            Creature[] creatures = Resources.FindObjectsOfTypeAll<Creature>();
+            Creature[] creatures = UnityEngine.Object.FindObjectsOfType<Creature>();
             for (int i = 0; i < creatures.Length; i++)
             {
                 Creature creature = creatures[i];
@@ -328,7 +345,7 @@ namespace BelowZeroMultiplayer.WorldState
             foreach (KeyValuePair<string, UniqueIdentifier> pair in vehicles)
             {
                 UniqueIdentifier ui = pair.Value;
-                if (ui == null || string.IsNullOrEmpty(pair.Key)) continue;
+                if (ui == null || string.IsNullOrEmpty(pair.Key) || _plugin.Vehicles.IsBuildingVehicle(pair.Key)) continue;
                 DurableEntityObservation entity = New(
                     "vehicle", pair.Key, ui.transform.position);
                 LiveMixin live = ui.GetComponent<LiveMixin>();
@@ -336,7 +353,7 @@ namespace BelowZeroMultiplayer.WorldState
                 float health = live != null && live.maxHealth > 0f
                     ? Mathf.Clamp01(live.health / live.maxHealth) : 1f;
                 float power = VehiclePowerFraction(ui);
-                Dockable dock = FindOwnedDockable(ui);
+                Dockable dock = VehicleDocking.FindOwned(ui);
                 entity.Fields["health"] = F(health);
                 entity.Fields["power"] = F(power);
                 SeaTruckSegment truck = ui.GetComponent<SeaTruckSegment>();
@@ -371,7 +388,7 @@ namespace BelowZeroMultiplayer.WorldState
                     }
                 }
                 if (!docked && !attachedSeatruckModule
-                    && !_plugin.IsVehicleBeingDrivenForDurable(pair.Key)
+                    && !_plugin.Motion.IsVehicleBeingDrivenForDurable(pair.Key)
                     && _simulations.CanAuthor("vehicle:" + pair.Key))
                 {
                     Vector3 p = ui.transform.position;
@@ -389,40 +406,10 @@ namespace BelowZeroMultiplayer.WorldState
             }
         }
 
-        private static Dockable FindOwnedDockable(UniqueIdentifier ui)
-        {
-            if (ui == null) return null;
-            Dockable dock = ui.GetComponent<Dockable>();
-            if (dock == null) dock = ui.GetComponentInChildren<Dockable>(true);
-            if (dock == null)
-            {
-                Dockable parent = ui.GetComponentInParent<Dockable>();
-                UniqueIdentifier owner = parent != null
-                    ? parent.GetComponentInParent<UniqueIdentifier>() : null;
-                if (owner != null && owner.Id == ui.Id) dock = parent;
-            }
-            return dock;
-        }
-
         private static string DockingBayUid(Dockable dock)
         {
-            if (dock == null) return "";
-            try
-            {
-                System.Reflection.FieldInfo field = typeof(Dockable).GetField(
-                    "bay",
-                    System.Reflection.BindingFlags.Instance
-                    | System.Reflection.BindingFlags.Public
-                    | System.Reflection.BindingFlags.NonPublic);
-                Component component = field != null
-                    ? field.GetValue(dock) as Component : null;
-                return component != null
-                    ? Plugin.UidOf(component.transform) : "";
-            }
-            catch
-            {
-                return "";
-            }
+            Component component = VehicleDocking.Bay(dock) as Component;
+            return component != null ? Plugin.UidOf(component.transform) : "";
         }
 
         private static void AddVehicle(

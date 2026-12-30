@@ -8,9 +8,10 @@ namespace BelowZeroMultiplayer.WorldState
         public string Kind;
         public string Uid;
         public Vector3 Position;
-        // Diagnostic-only fields for spatial calibration. Protocol reports use
-        // Kind/Uid/Position and deliberately ignore these.
         public bool ActiveInHierarchy;
+        // Inactive EnergyMixins are still included in shared slot snapshots.
+        public bool ReportAsLoaded => ActiveInHierarchy || Kind == "energy";
+        // Diagnostic-only fields for spatial calibration.
         public string RootName;
         public string SceneName;
     }

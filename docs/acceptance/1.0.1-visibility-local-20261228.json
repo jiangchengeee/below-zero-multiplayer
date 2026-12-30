@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-28",
+  "scope": "macOS local two Unity processes, KCP v4, scripted inputs, no public server",
+  "server_sha256": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+  "build": {
+    "production": "1df33b1368958dda07f9ece6be356cabfe9f1d4b903ea4904d2fae2e87874f88",
+    "e2e": "531b57ad01a81804ed5f5fbca9832eae0b61e3d987916e47713de4e0251cebb3"
+  },
+  "runs": [
+    {
+      "scenario": "persistent-machines",
+      "ok": true,
+      "summary_sha256": "ae289c8ee3b1a6268e84500832644c261fa08322d50b5ce5aab120965255915b",
+      "host": {
+        "local_inworld_line": 810,
+        "remote_created_lines": [
+          1061
+        ],
+        "first_remote_diag": "got=1 uw=0 truck=0",
+        "log_sha256": "b86866a5c1c34b6c557042c80c0174beee7966616bad3a53223a152b327ca632"
+      },
+      "guest": {
+        "local_inworld_line": 845,
+        "remote_created_lines": [
+          848
+        ],
+        "first_remote_diag": "got=1 uw=0 truck=0",
+        "log_sha256": "525ee2c4188c17e1a2ae95b24f7d982afd7a08f5327f71c356d7524453e587c6",
+        "spawn_check": "distance=0.55 corrections=0 held=14 fallSpeed=0.00"
+      },
+      "grip_views_sha256": {
+        "grip-view-65.png": "63d27805b9631fb2339fdf840f617ba1ee71a57c11d41aa51502519d957b0e6b",
+        "grip-view-0.png": "cf1e4236f863692fe29ca4c703b8928ee8c73200c098ccb76d874c0775ad6069"
+      }
+    },
+    {
+      "scenario": "persistent-seatruck-ride",
+      "ok": true,
+      "summary_sha256": "64cea5d2624605b82cbb8436a502dbc59ab2b4df42f7a248b8911798db65e1b6",
+      "host": {
+        "local_inworld_line": 834,
+        "remote_created_lines": [
+          1147
+        ],
+        "first_remote_diag": "got=1 uw=0 truck=0",
+        "log_sha256": "60148488b109f6999f243bb81675127d1ea8301ba4d260dcdd99c85632187a67",
+        "remote_pilot_transitions": [
+          0,
+          1,
+          0
+        ]
+      },
+      "guest": {
+        "local_inworld_line": 851,
+        "remote_created_lines": [
+          853
+        ],
+        "first_remote_diag": "got=1 uw=0 truck=0",
+        "log_sha256": "e63ed426d91bf50637561cab5f7dfa6216746d7b03d2e4766d11bae44abd69c6",
+        "spawn_check": "distance=0.00 corrections=1 held=13 fallSpeed=0.00",
+        "remote_pilot_transitions": [
+          0,
+          1,
+          0
+        ]
+      },
+      "inject_stale_cabin": true,
+      "late_join": "inside=True distance=1.10 bed=0.09 underwater=False held=13 fallSpeed=0.00"
+    }
+  ]
+}

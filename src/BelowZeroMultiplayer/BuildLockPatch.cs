@@ -41,8 +41,7 @@ namespace BelowZeroMultiplayer
     {
         static void Postfix(Dockable __instance)
         {
-            WorldState.VehicleLocalPhysicsGate
-                .NotifyIntentionalUndock(__instance);
+            Plugin.OnNativeUndock(__instance);
         }
     }
 
@@ -54,17 +53,11 @@ namespace BelowZeroMultiplayer
     /// </summary>
     internal static class SeaTruckDockActionBoundary
     {
-        private static readonly FieldInfo DockedObject =
-            AccessTools.Field(
-                typeof(SeaTruckDockingBay), "dockedObject");
-
         public static void Mark(SeaTruckDockingBay bay)
         {
-            if (bay == null || DockedObject == null) return;
-            Dockable dockable = DockedObject.GetValue(bay) as Dockable;
+            Dockable dockable = WorldState.VehicleDocking.Occupant(bay);
             if (dockable != null)
-                WorldState.VehicleLocalPhysicsGate
-                    .NotifyIntentionalUndock(dockable);
+                Plugin.OnNativeUndock(dockable);
         }
     }
 
@@ -135,6 +128,30 @@ namespace BelowZeroMultiplayer
             if (Time.unscaledTime - _lastDeniedAt < 1f) return;
             _lastDeniedAt = Time.unscaledTime;
             ErrorMessage.AddMessage(message);
+        }
+    }
+
+    [HarmonyPatch(typeof(SeaTruckSegment), nameof(SeaTruckSegment.EnterHatch))]
+    internal static class SeaTruckHatchLock
+    {
+        // A solo cab or steep train puts the player directly into the pilot seat.
+        // Normal passenger entry does not require a driving lease.
+        private static bool Prefix(SeaTruckSegment __instance, Player __0)
+        {
+            var segment = __instance;
+            if (segment == null || __0 == null || __0 != Player.main) return true;
+            if (segment.IsWalkable() && !(segment.isMainCab && segment.rearConnection != null
+                && !segment.rearConnection.occupied)) return true;
+            var cab = SeaTruckSegment.GetHead(segment);
+            if (cab == null || !cab.isMainCab) return true;
+            string uid = Plugin.UidOf(cab.transform);
+            return Plugin.RequestVehicleEntry(uid, () =>
+            {
+                if (segment != null && cab != null && __0 != null && Player.main == __0
+                    && SeaTruckSegment.GetHead(segment) == cab && !__0.inSeatruckPilotingChair
+                    && (__0.transform.position - segment.transform.position).sqrMagnitude < 100f)
+                    segment.EnterHatch(__0);
+            }, reason => VehicleEntryPatchSupport.ShowDenied(uid, reason));
         }
     }
 

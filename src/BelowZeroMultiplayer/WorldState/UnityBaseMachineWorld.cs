@@ -26,29 +26,26 @@ namespace BelowZeroMultiplayer.WorldState
             _simulations = simulations;
         }
 
-        public void Capture(
-            List<DurableEntityObservation> result, bool requireAuthority)
+        // These keys require a Base ancestor. Inspect the same roots used
+        // for runtime and module capture instead of scanning all assets.
+        public void Capture(List<DurableEntityObservation> result, bool requireAuthority, Base[] bases)
         {
-            FiltrationMachine[] filters =
-                Resources.FindObjectsOfTypeAll<FiltrationMachine>();
-            for (int i = 0; i < filters.Length; i++)
-                CaptureFiltration(result, filters[i], requireAuthority);
-
-            Fabricator[] fabricators = Resources.FindObjectsOfTypeAll<Fabricator>();
-            for (int i = 0; i < fabricators.Length; i++)
-                CaptureFabricator(result, fabricators[i], requireAuthority);
-
-            BaseBioReactor[] bio = Resources.FindObjectsOfTypeAll<BaseBioReactor>();
-            for (int i = 0; i < bio.Length; i++)
-                CaptureReactor(result, bio[i], "bioreactor", bio[i] != null
-                    ? bio[i]._toConsume : 0f, requireAuthority);
-
-            BaseNuclearReactor[] nuclear =
-                Resources.FindObjectsOfTypeAll<BaseNuclearReactor>();
-            for (int i = 0; i < nuclear.Length; i++)
-                CaptureReactor(result, nuclear[i], "nuclearreactor",
-                    nuclear[i] != null ? nuclear[i]._toConsume : 0f,
-                    requireAuthority);
+            foreach (Base root in bases)
+            {
+                if (root == null) continue;
+                foreach (var machine in root.GetComponentsInChildren<FiltrationMachine>())
+                    if (machine.GetComponentInParent<Base>() == root)
+                        CaptureFiltration(result, machine, requireAuthority);
+                foreach (var machine in root.GetComponentsInChildren<Fabricator>())
+                    if (machine.GetComponentInParent<Base>() == root)
+                        CaptureFabricator(result, machine, requireAuthority);
+                foreach (var machine in root.GetComponentsInChildren<BaseBioReactor>())
+                    if (machine.GetComponentInParent<Base>() == root)
+                        CaptureReactor(result, machine, "bioreactor", machine._toConsume, requireAuthority);
+                foreach (var machine in root.GetComponentsInChildren<BaseNuclearReactor>())
+                    if (machine.GetComponentInParent<Base>() == root)
+                        CaptureReactor(result, machine, "nuclearreactor", machine._toConsume, requireAuthority);
+            }
         }
 
         public bool Apply(
@@ -234,22 +231,18 @@ namespace BelowZeroMultiplayer.WorldState
 
         private static Component Find(string uid)
         {
-            FiltrationMachine[] filters =
-                Resources.FindObjectsOfTypeAll<FiltrationMachine>();
-            for (int i = 0; i < filters.Length; i++)
-                if (FiltrationUid(filters[i]) == uid) return filters[i];
-            Fabricator[] fabricators = Resources.FindObjectsOfTypeAll<Fabricator>();
-            for (int i = 0; i < fabricators.Length; i++)
-                if (fabricators[i] != null
-                    && CrafterUid(fabricators[i].crafterLogic) == uid)
-                    return fabricators[i];
-            BaseBioReactor[] bio = Resources.FindObjectsOfTypeAll<BaseBioReactor>();
-            for (int i = 0; i < bio.Length; i++)
-                if (ReactorUid(bio[i]) == uid) return bio[i];
-            BaseNuclearReactor[] nuclear =
-                Resources.FindObjectsOfTypeAll<BaseNuclearReactor>();
-            for (int i = 0; i < nuclear.Length; i++)
-                if (ReactorUid(nuclear[i]) == uid) return nuclear[i];
+            foreach (Base root in Resources.FindObjectsOfTypeAll<Base>())
+            {
+                if (root == null || !root.gameObject.scene.IsValid()) continue;
+                foreach (var machine in root.GetComponentsInChildren<FiltrationMachine>(true))
+                    if (FiltrationUid(machine) == uid) return machine;
+                foreach (var machine in root.GetComponentsInChildren<Fabricator>(true))
+                    if (CrafterUid(machine.crafterLogic) == uid) return machine;
+                foreach (var machine in root.GetComponentsInChildren<BaseBioReactor>(true))
+                    if (ReactorUid(machine) == uid) return machine;
+                foreach (var machine in root.GetComponentsInChildren<BaseNuclearReactor>(true))
+                    if (ReactorUid(machine) == uid) return machine;
+            }
             return null;
         }
 

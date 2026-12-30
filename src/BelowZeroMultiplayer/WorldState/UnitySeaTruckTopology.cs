@@ -236,8 +236,34 @@ namespace BelowZeroMultiplayer.WorldState
                     error = "SeaTruck connection did not become reciprocal";
                     return;
                 }
+                AlignModule(childSegment);
                 current = childNode;
             }
+        }
+
+        // A reciprocal pair defines a rigid transform. Use the same two
+        // socket origins and orientation as SeaTruckSegment.Update. There is
+        // no independent pose for a linked module, even after the pilot exits.
+        internal static void AlignModule(SeaTruckSegment module)
+        {
+            var front = module.frontConnection;
+            if (front == null) return;
+            var rear = front.GetConnection();
+            if (rear == null || rear.GetConnection() != front || rear.truckSegment == null
+                || rear.truckSegment.rearConnection != rear || front.connectionPoint == null
+                || rear.connectionPoint == null) return;
+            var child = module.transform;
+            var parent = rear.truckSegment.transform;
+            if (child.parent != parent)
+            {
+                if (parent.IsChildOf(child)) return;
+                child.SetParent(parent, true);
+            }
+            var orientation = rear.transform.rotation;
+            if (Quaternion.Angle(child.rotation, orientation) > 0.02f)
+                child.rotation = orientation;
+            Vector3 offset = rear.connectionPoint.position - front.connectionPoint.position;
+            if (offset.sqrMagnitude > 0.000001f) child.position += offset;
         }
 
         private static void DisconnectPair(SeaTruckConnection connection)

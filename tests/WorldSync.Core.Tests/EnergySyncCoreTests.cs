@@ -51,6 +51,24 @@ namespace BelowZeroMultiplayer.WorldSync.Core.Tests
         }
 
         [Fact]
+        public void ShortTripPersistsSmallChargeDeltaAfterThrottle()
+        {
+            EnergyHarness h = new EnergyHarness();
+            h.Guest.World.Put("vehicle", 0, "", -1, 0);
+            h.Host.Core.NotifyInstalled("vehicle", 0, "battery", 42, 0.9899);
+            h.Pump();
+            h.Host.Core.NotifyCharge("vehicle", 0, "battery", 42, 0.9887);
+            h.Host.Core.Tick();
+            h.Pump();
+            Assert.Equal(0.9887, h.Guest.World.Get("vehicle", 0).Charge, 4);
+            h.Host.Core.NotifyCharge("vehicle", 0, "battery", 42, 0.9875013);
+            h.Clock.Now += 0.6;
+            h.Host.Core.Tick();
+            h.Pump();
+            Assert.Equal(0.9875, h.Guest.World.Get("vehicle", 0).Charge, 4);
+        }
+
+        [Fact]
         public void RapidChargeChangesAreThrottledWithoutLosingTheLatestValue()
         {
             EnergyHarness h = new EnergyHarness();

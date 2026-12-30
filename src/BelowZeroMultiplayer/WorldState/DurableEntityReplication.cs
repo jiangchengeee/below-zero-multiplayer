@@ -7,8 +7,8 @@ namespace BelowZeroMultiplayer.WorldState
     /// <summary>
     /// Sparse durable entity replication for fires, creatures, base runtime,
     /// vehicles and dropped world items. The first scan publishes a
-    /// non-overwriting baseline; later scans send only changed fields behind
-    /// one entity lease. Restore merges materialized fields into the same
+    /// non-overwriting baseline; creature samples use simulation ownership
+    /// directly, other changes use resource leases. Restore merges materialized fields into the same
     /// observation table so streaming unload/reload does not echo.
     /// </summary>
     internal sealed class DurableEntityReplication
@@ -32,6 +32,17 @@ namespace BelowZeroMultiplayer.WorldState
         private float _scanTimer;
         private float _dockingReassertTimer;
         private int _presenceTicks;
+        private uint _scanNumber;
+        private sealed class PendingCreature
+        {
+            public string RequestId;
+            public DurableEntityObservation Sample;
+            public float Deadline;
+        }
+
+        private long _sequence;
+        private readonly Dictionary<string, PendingCreature> _creatures =
+            new Dictionary<string, PendingCreature>(StringComparer.Ordinal);
         private bool _baselineSent;
         private bool _deferredOverflow;
 
@@ -45,9 +56,17 @@ namespace BelowZeroMultiplayer.WorldState
             _world = new UnityDurableEntityWorld(plugin, simulations);
         }
 
+        internal bool CanAdvanceFiltration(string uid)
+        {
+            return _baselineSent && !_deferredOverflow
+                && !_pending.ContainsKey("basemachine|" + uid)
+                && _simulations.CanAuthor("basemachine:" + uid);
+        }
+
         public void ResetSession()
         {
             _last.Clear();
+            _creatures.Clear();
             _pending.Clear();
             _scanTimer = 0f;
             _presenceTicks = 0;
@@ -68,7 +87,7 @@ namespace BelowZeroMultiplayer.WorldState
                 {
                     _deferredLive.Clear();
                     _deferredOverflow = false;
-                    _plugin.RequestMaterializedWorldResync();
+                    _plugin.RequestMaterializedWorldResync("live_overflow");
                     return;
                 }
                 // A joining client can receive a catch-up burst as soon as it
@@ -92,6 +111,7 @@ namespace BelowZeroMultiplayer.WorldState
                 _scanTimer += UnityEngine.Time.unscaledDeltaTime;
                 if (_scanTimer < 1f) return;
                 _scanTimer = 0f;
+                if (!_plugin.IsWorldGameplayReady && !WaitScreen.IsWaiting) FlushPending(true);
                 ReportPresence(_world.CaptureForReplication());
                 return;
             }
@@ -99,6 +119,17 @@ namespace BelowZeroMultiplayer.WorldState
             if (_scanTimer < 1f) return;
             _scanTimer = 0f;
             FlushPending();
+            _scanNumber++;
+            if (_creatures.Count > 0)
+            {
+                foreach (string uid in new List<string>(_creatures.Keys))
+                {
+                    if (_creatures[uid].Deadline > UnityEngine.Time.unscaledTime
+                        && _simulations.CanAuthor("creature:" + uid)) continue;
+                    _creatures.Remove(uid);
+                    _last.Remove("creature|" + uid);
+                }
+            }
 
             // Presence includes every loaded machine so simulation ownership
             // can be claimed. Field replication is filtered separately below:
@@ -139,18 +170,43 @@ namespace BelowZeroMultiplayer.WorldState
                     _last.Remove(current[i].Key);
                     continue;
                 }
+                if (observation.Kind == "creature" && _creatures.ContainsKey(observation.Uid))
+                    continue;
                 DurableEntityObservation previous;
                 _last.TryGetValue(observation.Key, out previous);
                 Dictionary<string, string> changed = ChangedFields(previous, observation);
                 if (changed.Count > 0)
                 {
                     string entity = observation.Kind + ":" + observation.Uid;
+                    if (observation.Kind == "creature")
+                    {
+                        // Sample and send in this tick. Never queue an old owner's
+                        // creature state behind a second, independently timed lease.
+                        if (!_simulations.CanAuthor(entity)) continue;
+                        // Throttle only distant, continuous motion. Any semantic
+                        // transition, damage, new authority or death bypasses it.
+                        if (previous != null && DeferDistantMotion(observation, changed)) continue;
+                        string id = (++_sequence).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        _creatures[observation.Uid] = new PendingCreature
+                        {
+                            RequestId = id, Sample = observation.Clone(),
+                            Deadline = UnityEngine.Time.unscaledTime + 10f,
+                        };
+                        SendFields(observation.Kind, observation.Uid, changed, id);
+                        continue;
+                    }
                     DurableEntityObservation snapshot = observation.Clone();
                     _last[observation.Key] = snapshot;
                     _leases.QueueMutation(entity, release =>
                     {
-                        SendFields(snapshot.Kind, snapshot.Uid, changed);
-                        release();
+                        try
+                        {
+                            if (snapshot.Kind == "vehicle" && !_simulations.CanAuthor(entity))
+                                foreach (string field in new List<string>(changed.Keys))
+                                    if (RequiresSimulationAuthority(snapshot.Kind, field)) changed.Remove(field);
+                            if (changed.Count != 0) SendFields(snapshot.Kind, snapshot.Uid, changed);
+                        }
+                        finally { release(); }
                     });
                 }
             }
@@ -160,6 +216,22 @@ namespace BelowZeroMultiplayer.WorldState
                 _presenceTicks = 0;
                 ReportPresence(current);
             }
+        }
+
+        private bool DeferDistantMotion(DurableEntityObservation sample, Dictionary<string, string> changes)
+        {
+            float distance = _plugin.Peers.NearestPlayerDistanceSquared(sample.Position);
+            if (distance <= 80f * 80f) return false;
+            foreach (string key in changes.Keys)
+                switch (key)
+                {
+                    case "x": case "y": case "z":
+                    case "qx": case "qy": case "qz": case "qw":
+                    case "vx": case "vy": case "vz": break;
+                    default: return false;
+                }
+            uint interval = distance > 150f * 150f ? 5u : 2u;
+            return (_scanNumber + unchecked((uint)sample.Uid.GetHashCode())) % interval != 0;
         }
 
         private DurableEntityObservation AuthoritativeObservation(
@@ -178,8 +250,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (observation.Kind == "baseruntime"
                 && !_plugin.IsWorldCoordinator)
                 return null;
-            if (owns || (observation.Kind != "creature"
-                    && observation.Kind != "vehicle"))
+            if (owns || observation.Kind != "vehicle")
                 return observation;
 
             DurableEntityObservation filtered = observation.Clone();
@@ -200,38 +271,6 @@ namespace BelowZeroMultiplayer.WorldState
         private static bool RequiresSimulationAuthority(
             string kind, string field)
         {
-            if (kind == "basemachine")
-                return !string.Equals(field, "kind",
-                    StringComparison.Ordinal);
-            if (kind == "creature")
-            {
-                switch (field)
-                {
-                    case "health":
-                    case "dead":
-                    case "x":
-                    case "y":
-                    case "z":
-                    case "qx":
-                    case "qy":
-                    case "qz":
-                    case "qw":
-                    case "vx":
-                    case "vy":
-                    case "vz":
-                    case "target_kind":
-                    case "target_uid":
-                    case "target_locked":
-                    case "aggression":
-                    case "action":
-                    case "home_x":
-                    case "home_y":
-                    case "home_z":
-                        return true;
-                    default:
-                        return false;
-                }
-            }
             if (kind == "vehicle")
             {
                 switch (field)
@@ -257,10 +296,33 @@ namespace BelowZeroMultiplayer.WorldState
         public bool HandleNetworkMessage(NetMessage msg)
         {
             if (msg.Args == null) return false;
+            if (msg.Type == "CREATURE_RESULT")
+            {
+                PendingCreature pending;
+                string uid = msg.Arg(1);
+                if (!_creatures.TryGetValue(uid, out pending) || pending.RequestId != msg.Arg(0))
+                    return true;
+                _creatures.Remove(uid);
+                string status = msg.Arg(2);
+                if ((status == "buffered" || status == "persisted" || status == "unchanged")
+                    && _simulations.CanAuthor("creature:" + uid))
+                    _last[pending.Sample.Key] = pending.Sample;
+                else
+                {
+                    _last.Remove(pending.Sample.Key);
+                    Plugin.Log.LogWarning("BZM-SYNC creature=" + uid + " result=" + status);
+                }
+                return true;
+            }
             if (msg.Type == "ENTITY_FIELDS")
             {
                 if (msg.Args.Length < 5) return true;
-                if (msg.IntArg(0) == _plugin.NetworkPlayerId) return true;
+                if (msg.IntArg(0) == _plugin.NetworkPlayerId)
+                {
+                    if (msg.Arg(1) == "vehicle")
+                        _plugin.Vehicles.Confirm(msg.Arg(2), msg.Args, 3);
+                    return true;
+                }
                 if (_plugin.IsWorldGameplayReady
                     && IsImmediateMachineTransition(msg))
                 {
@@ -385,6 +447,16 @@ namespace BelowZeroMultiplayer.WorldState
             return true;
         }
 
+        internal void CancelDockRestore(string uid)
+        {
+            string key = "vehicle|" + uid;
+            _dockingRestores.Remove(key);
+            if (_pending.TryGetValue(key, out var pending))
+                foreach (string field in DockFields) pending.Fields.Remove(field);
+        }
+
+        private static readonly string[] DockFields = { "docked", "dock_bay", "dock_type" };
+
         private void RememberRestoredDocking(
             string kind, string uid, Dictionary<string, string> fields,
             DurableEntityObservation observation)
@@ -398,17 +470,13 @@ namespace BelowZeroMultiplayer.WorldState
                 _dockingRestores.Remove(key);
                 return;
             }
-            DockingRestore existing;
-            if (_dockingRestores.TryGetValue(key, out existing))
-            {
-                existing.Observation = observation.Clone();
-                return;
-            }
-            _dockingRestores[key] = new DockingRestore
-            {
-                Observation = observation.Clone(),
-                Deadline = -1f,
-            };
+            // Never replay stale power, health or motion while finalizing a dock.
+            if (!_dockingRestores.TryGetValue(key, out var restore))
+                _dockingRestores[key] = restore = new DockingRestore { Deadline = -1f };
+            restore.Observation = new DurableEntityObservation { Kind = kind, Uid = uid };
+            foreach (string field in DockFields)
+                if (observation.Fields.TryGetValue(field, out var value))
+                    restore.Observation.Fields[field] = value;
         }
 
         private void ReassertRestoredDocking()
@@ -428,7 +496,7 @@ namespace BelowZeroMultiplayer.WorldState
                 // through the first gameplay window.
                 if (restore.Deadline < 0f) restore.Deadline = now + 10f;
                 DurableEntityObservation observation = restore.Observation;
-                bool applied = _world.Apply(
+                _world.Apply(
                     observation.Kind, observation.Uid,
                     observation.Fields, observation.Present);
                 if (now >= restore.Deadline)
@@ -442,19 +510,22 @@ namespace BelowZeroMultiplayer.WorldState
                     _dockingRestores.Remove(remove[i]);
         }
 
-        private void FlushPending()
+        private void FlushPending(bool constructionOnly=false)
         {
             if (_pending.Count == 0) return;
             List<string> keys = new List<string>(_pending.Keys);
             for (int i = 0; i < keys.Count; i++)
             {
                 DurableEntityObservation pending = _pending[keys[i]];
+                if (constructionOnly && (pending.Kind!="vehicle" || !pending.Fields.ContainsKey("build"))) continue;
                 if (!_world.Apply(pending.Kind, pending.Uid,
                     pending.Fields, pending.Present)) continue;
                 _pending.Remove(keys[i]);
                 _last[pending.Key] = pending.Clone();
             }
         }
+
+        private static readonly string[] VehiclePose = { "x", "y", "z", "qx", "qy", "qz", "qw", "pose_rev" };
 
         private static Dictionary<string, string> ChangedFields(
             DurableEntityObservation previous, DurableEntityObservation current)
@@ -469,6 +540,11 @@ namespace BelowZeroMultiplayer.WorldState
                     || old != pair.Value)
                     changed[pair.Key] = pair.Value;
             }
+            // Position, rotation and their version form one atomic sample.
+            // A component-only diff otherwise drops the unchanged version tag.
+            if (current.Kind == "vehicle" && current.Fields.ContainsKey("pose_rev")
+                && Array.Exists(VehiclePose, changed.ContainsKey))
+                foreach (string field in VehiclePose) changed[field] = current.Fields[field];
             return changed;
         }
 
@@ -505,20 +581,18 @@ namespace BelowZeroMultiplayer.WorldState
         }
 
         private void SendFields(
-            string kind, string uid, Dictionary<string, string> fields)
+            string kind, string uid, Dictionary<string, string> fields, string requestId = null)
         {
             if (fields == null || fields.Count == 0) return;
             List<string> keys = new List<string>(fields.Keys);
             keys.Sort(StringComparer.Ordinal);
-            // The unified schema accepts at most 16 field/value pairs
-            // (kind + uid + 32 values = 34 args). Split larger snapshots
-            // while keeping them under the same entity lease.
-            const int maxFieldsPerMessage = 16;
+            // Creature patches carry one complete sample and receive one result.
+            int maxFieldsPerMessage = requestId == null ? 16 : keys.Count;
             for (int start = 0; start < keys.Count; start += maxFieldsPerMessage)
             {
                 int count = Math.Min(maxFieldsPerMessage, keys.Count - start);
                 string[] args = new string[2 + count * 2];
-                args[0] = kind;
+                args[0] = requestId ?? kind;
                 args[1] = uid;
                 int index = 2;
                 for (int i = 0; i < count; i++)
@@ -527,7 +601,7 @@ namespace BelowZeroMultiplayer.WorldState
                     args[index++] = key;
                     args[index++] = fields[key];
                 }
-                _plugin.SendWorldState("ENTITY_FIELDS", args);
+                _plugin.SendWorldState(requestId == null ? "ENTITY_FIELDS" : "CREATURE_PATCH", args);
             }
         }
 
@@ -555,8 +629,8 @@ namespace BelowZeroMultiplayer.WorldState
             }
             foreach (KeyValuePair<string, List<WorldEntityPosition>> pair in byKind)
             {
-                _plugin.ReportEntityCells(pair.Value);
-                _plugin.ReportLoadedEntities(pair.Key, pair.Value);
+                _plugin.Presence.ReportEntityCells(pair.Value);
+                _plugin.Presence.ReportLoadedEntities(pair.Key, pair.Value);
                 _simulations.ObserveLoaded(pair.Key, pair.Value);
             }
         }

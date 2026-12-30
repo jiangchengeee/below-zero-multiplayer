@@ -7,8 +7,8 @@ namespace BelowZeroMultiplayer.WorldState
 {
     /// <summary>
     /// Serializes World mutations behind short server leases. A mutation is not
-    /// sent until the server grants its entity lease; denial triggers a fresh
-    /// materialized restore instead of trying to undo an already-sent action.
+    /// sent until the server grants its entity lease; conflicts use a scoped
+    /// restore when the server can reconstruct the affected entity.
     /// </summary>
     internal sealed class WorldLeaseReplication
     {
@@ -51,6 +51,8 @@ namespace BelowZeroMultiplayer.WorldState
             new Dictionary<string, Queue<Mutation>>(StringComparer.Ordinal);
         private readonly HashSet<string> _inFlight =
             new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _repairing =
+            new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Request> _requests =
             new Dictionary<string, Request>(StringComparer.Ordinal);
 #if BZM_E2E
@@ -58,6 +60,7 @@ namespace BelowZeroMultiplayer.WorldState
             new Dictionary<string, HeldLease>(StringComparer.Ordinal);
 #endif
         private long _sequence;
+        private long _generation;
         private bool _paused;
 #if BZM_E2E
         private int _deniedCount;
@@ -67,9 +70,11 @@ namespace BelowZeroMultiplayer.WorldState
         public int DeniedCount { get { return _deniedCount; } }
         public int HeldCount { get { return _held.Count; } }
 #endif
+        private bool CanDispatch => _plugin.IsWorldRestoreReady && _plugin.CanSendWorldState;
+
         public bool HasPendingMutations
         {
-            get { return _queues.Count > 0 || _requests.Count > 0 || _inFlight.Count > 0; }
+            get { return _repairing.Count > 0 || _queues.Count > 0 || _requests.Count > 0 || _inFlight.Count > 0; }
         }
 
         public WorldLeaseReplication(Plugin plugin)
@@ -94,11 +99,6 @@ namespace BelowZeroMultiplayer.WorldState
                 _queues[entity] = queue;
             }
             queue.Enqueue(new Mutation { Entity = entity, Send = send });
-            if (!_plugin.IsWorldRestoreReady)
-            {
-                _paused = true;
-                return;
-            }
             StartNext(entity);
         }
 
@@ -107,8 +107,7 @@ namespace BelowZeroMultiplayer.WorldState
 #if BZM_E2E
             ReleaseExpiredHolds();
 #endif
-            if (_plugin.IsPersistentWorldSession && _paused
-                && _plugin.IsWorldRestoreReady)
+            if (_plugin.IsPersistentWorldSession && _paused && CanDispatch)
             {
                 _paused = false;
                 List<string> entities = new List<string>(_queues.Keys);
@@ -133,8 +132,10 @@ namespace BelowZeroMultiplayer.WorldState
             _requests.Remove(expired);
             _inFlight.Remove(entity);
             _queues.Remove(entity);
-            Plugin.Log.LogWarning("BZM-LEASE 超时，重新同步世界: " + entity);
-            _plugin.RequestMaterializedWorldResync();
+            _plugin.SendWorldState(Release, entity, expired);
+            Plugin.Log.LogWarning("BZM-LEASE 超时: " + entity);
+            if (BeginRepair(entity)) return;
+            _plugin.RequestMaterializedWorldResync("lease_timeout entity=" + entity + " req=" + expired);
         }
 
         public bool HandleNetworkMessage(NetMessage msg)
@@ -150,6 +151,8 @@ namespace BelowZeroMultiplayer.WorldState
 
         public void ResetSession()
         {
+            _generation++;
+            _repairing.Clear();
             _queues.Clear();
             _inFlight.Clear();
             _requests.Clear();
@@ -182,7 +185,7 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 // A late grant after timeout must not hold the server lease
                 // for the full TTL and block another client from writing.
-                _plugin.SendWorldState(Release, msg.Arg(1));
+                _plugin.SendWorldState(Release, msg.Arg(1), msg.Arg(0));
                 return true;
             }
             _requests.Remove(msg.Arg(0));
@@ -190,11 +193,20 @@ namespace BelowZeroMultiplayer.WorldState
             if (!string.Equals(entity, request.Mutation.Entity, StringComparison.Ordinal))
             {
                 ResetSession();
-                _plugin.RequestMaterializedWorldResync();
+                _plugin.RequestMaterializedWorldResync("grant_mismatch req=" + msg.Arg(0));
                 return true;
             }
 
-            _inFlight.Remove(entity);
+            // A loading screen can appear while the grant is in transit.
+            // Core would drop the send and never invoke its completion.
+            if (!CanDispatch)
+            {
+                _plugin.SendWorldState(Release, entity, msg.Arg(0));
+                _inFlight.Remove(entity);
+                _paused = true;
+                return true;
+            }
+            long generation = _generation;
             Queue<Mutation> queue;
             if (_queues.TryGetValue(entity, out queue) && queue.Count > 0
                 && ReferenceEquals(queue.Peek(), request.Mutation))
@@ -208,12 +220,13 @@ namespace BelowZeroMultiplayer.WorldState
                 bool released = false;
                 Action release = delegate
                 {
-                    if (released) return;
+                    if (released || generation != _generation) return;
                     released = true;
                     // Mutation and release are sent in order on the reliable
                     // lane. A delayed Core outbound queue invokes this only
                     // after the mutation actually reached the network sink.
-                    _plugin.SendWorldState(Release, entity);
+                    _plugin.SendWorldState(Release, entity, msg.Arg(0));
+                    _inFlight.Remove(entity);
                     StartNext(entity);
                 };
                 request.Mutation.Send(release);
@@ -221,8 +234,9 @@ namespace BelowZeroMultiplayer.WorldState
             catch (Exception e)
             {
                 Plugin.Log.LogWarning("BZM-LEASE mutation 执行失败: " + e.Message);
+                _plugin.SendWorldState(Release, entity, msg.Arg(0));
                 ResetSession();
-                _plugin.RequestMaterializedWorldResync();
+                _plugin.RequestMaterializedWorldResync("mutation_exception entity=" + entity);
                 return true;
             }
             return true;
@@ -238,7 +252,8 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 Plugin.Log.LogWarning("BZM-LEASE mutation 被拒绝: " + msg.Arg(1)
                     + " code=" + msg.Arg(2) + " → 重新同步");
-                _plugin.RequestMaterializedWorldResync();
+                if (BeginRepair(msg.Arg(1))) return;
+                _plugin.RequestMaterializedWorldResync("mutation_denied entity=" + msg.Arg(1) + " code=" + msg.Arg(2));
                 return;
             }
 
@@ -247,21 +262,39 @@ namespace BelowZeroMultiplayer.WorldState
             string entity = request.Mutation.Entity;
             _requests.Remove(requestId);
             _inFlight.Remove(entity);
-            Queue<Mutation> discarded;
-            if (_queues.TryGetValue(entity, out discarded))
-            {
-                // Local Unity has already applied every queued action. One
-                // materialized restore rolls all of them back coherently.
-                _queues.Remove(entity);
-            }
+            _queues.Remove(entity);
             Plugin.Log.LogWarning("BZM-LEASE 被拒绝: " + entity
                 + " code=" + msg.Arg(2) + " → 重新同步");
-            _plugin.RequestMaterializedWorldResync();
+            if (BeginRepair(entity)) return;
+            _plugin.RequestMaterializedWorldResync("lease_denied entity=" + entity + " req=" + requestId + " code=" + msg.Arg(2));
+        }
+
+        private bool BeginRepair(string entity)
+        {
+            if (_repairing.Contains(entity)) return true;
+            // Requesting a repair may synchronously start a full recovery,
+            // which resets this session and clears all pending UID guards.
+            _repairing.Add(entity);
+            if (_plugin.RequestEntityRepair(entity)) return true;
+            _repairing.Remove(entity);
+            return false;
+        }
+
+        public void FinishRepair(string entity)
+        {
+            if (!_repairing.Remove(entity)) return;
+            _plugin.RecordEntityRepair(entity);
+            StartNext(entity);
         }
 
         private void StartNext(string entity)
         {
-            if (_inFlight.Contains(entity) || !_plugin.IsWorldRestoreReady) return;
+            if (_repairing.Contains(entity) || _inFlight.Contains(entity)) return;
+            if (!CanDispatch)
+            {
+                _paused = true;
+                return;
+            }
             Queue<Mutation> queue;
             if (!_queues.TryGetValue(entity, out queue) || queue.Count == 0)
             {

@@ -21,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -45,6 +46,7 @@ func acceptLoop(ln transport.Listener, srv *server.Server, what string) {
 }
 
 func main() {
+	bind := flag.String("bind", "", "监听地址，单机测试使用 127.0.0.1")
 	port := flag.Int("port", 7888, "监听端口（TCP 和 UDP/KCP 用同一个数字）")
 	network := flag.String("net", "both", "传输方式: tcp | kcp | both（both = TCP 7888 + UDP 7888 都开）")
 	verbose := flag.Bool("verbose", false, "打印每一条收到的消息（调试用，10Hz 会刷屏）")
@@ -57,7 +59,7 @@ func main() {
 		return
 	}
 
-	addr := fmt.Sprintf(":%d", *port)
+	addr := net.JoinHostPort(*bind, fmt.Sprint(*port))
 	srv := server.New(*verbose)
 	if *worldRoot != "" {
 		store, err := worldstore.Open(*worldRoot)
@@ -92,6 +94,8 @@ func main() {
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	received := <-signals
 	log.Printf("收到 %s，开始优雅停机", received)
-	srv.Shutdown()
+	if err := srv.Shutdown(); err != nil {
+		log.Fatalf("BZM 停机保存失败: %v", err)
+	}
 	log.Printf("BZM 服务器已安全停止")
 }

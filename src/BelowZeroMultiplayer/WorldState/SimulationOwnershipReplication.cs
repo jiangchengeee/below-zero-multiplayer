@@ -49,6 +49,7 @@ namespace BelowZeroMultiplayer.WorldState
             public bool Interactive;
             public bool Sent;
             public double SentAt;
+            public double ClickAt;
             public Action Granted;
             public Action<string> Denied;
         }
@@ -283,6 +284,7 @@ namespace BelowZeroMultiplayer.WorldState
                 Entity = entity,
                 Exclusive = true,
                 Interactive = true,
+                ClickAt = MotionTiming.Now,
                 Sent = _plugin.IsWorldRestoreReady,
                 SentAt = Time.unscaledTime,
                 Granted = onGranted,
@@ -294,6 +296,19 @@ namespace BelowZeroMultiplayer.WorldState
                     "exclusive", LeaseTtlMs.ToString(CultureInfo.InvariantCulture));
             return false;
         }
+
+#if BZM_E2E
+        internal void CheckDriverBeforeSampleForTest(string uid)
+        {
+            // Force the half-second maintenance tick between a grant and the
+            // first 30 Hz vehicle sample, without advancing the vehicle clock.
+            TickRenewals();
+            Reconcile();
+            if (!CanPublishVehicleEntity(uid))
+                throw new InvalidOperationException("vehicle grant lost before first pose sample");
+            Plugin.Log.LogInfo("BZM-E2E grant survived maintenance before sample");
+        }
+#endif
 
         public void SyncLocalVehicleDrivers(HashSet<string> driven)
         {
@@ -442,11 +457,9 @@ namespace BelowZeroMultiplayer.WorldState
                 {
                     if (entity.StartsWith("vehicle:", StringComparison.Ordinal))
                     {
-                        if (!IsLocalPilotingVehicle(entity))
-                        {
-                            ReleaseIfOwned(entity);
-                            continue;
-                        }
+                        // This cache can predate an interactive grant in PumpNetwork.
+                        // Only SyncLocalVehicleDrivers sees a freshly sampled empty seat.
+                        if (!IsLocalPilotingVehicle(entity)) continue;
                         if (HasActiveLocalOwner(entity)) continue;
                         Owner vehicleOwner;
                         if (_owners.TryGetValue(entity, out vehicleOwner)
@@ -485,12 +498,6 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 string entity = entities[i];
                 Owner owner = _owners[entity];
-                if (entity.StartsWith("vehicle:", StringComparison.Ordinal)
-                    && !IsLocalPilotingVehicle(entity))
-                {
-                    ReleaseIfOwned(entity);
-                    continue;
-                }
                 if (entity.StartsWith("vehicle:", StringComparison.Ordinal)
                     && string.Equals(owner.Kind, "exclusive",
                         StringComparison.Ordinal))
@@ -588,6 +595,8 @@ namespace BelowZeroMultiplayer.WorldState
                 BaseMachineActivity.MarkOwnerReleased(request.Entity);
             if (request.Granted != null)
             {
+                MotionTiming.Record(MotionTiming.Stage.SeatQueue, msg.RecvTime);
+                MotionTiming.Record(MotionTiming.Stage.SeatGrant, request.ClickAt);
                 try { request.Granted(); }
                 catch (Exception e)
                 {
@@ -659,6 +668,9 @@ namespace BelowZeroMultiplayer.WorldState
         private void ReleaseIfOwned(string entity)
         {
             if (!HasActiveLocalOwner(entity)) return;
+            // Last pose and release share the ordered reliable channel.
+            if (entity.StartsWith("vehicle:", StringComparison.Ordinal))
+                _plugin.Motion.SendParkingPose(entity);
             _owners.Remove(entity);
             _plugin.SendWorldState(Release, entity);
             _retryAfter.Remove(entity);
@@ -693,7 +705,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (string.IsNullOrEmpty(entity)
                 || !entity.StartsWith("vehicle:", StringComparison.Ordinal))
                 return false;
-            return _plugin.IsLocalVehicleBeingDrivenForDurable(
+            return _plugin.Motion.IsLocalVehicleBeingDrivenForDurable(
                 entity.Substring("vehicle:".Length));
         }
 

@@ -31,7 +31,7 @@ from fake_player import ProtocolConnection
 
 REPO = Path(__file__).resolve().parent.parent
 SERVER_DIR = REPO / "server-go"
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 IS_WINDOWS = os.name == "nt"
 
 
@@ -73,6 +73,18 @@ class WorldClient:
 
     def close(self) -> None:
         self.connection.close()
+
+    def restore_and_enter(self, world_id: str) -> RestoreState:
+        """Finish restore and fence INWORLD before another connection joins."""
+        self.send("WORLD_RESTORE_REQ", world_id)
+        state = collect_restore(self, world_id)
+        self.send("INWORLD")
+        # INWORLD has no sender echo. A same-stream round trip avoids sleeps.
+        self.send("ROOM_INFO")
+        reply = self.wait_for({"ROOM_INFO_END", "ERROR", "WORLD_ERROR"})
+        if reply[0] != "ROOM_INFO_END":
+            raise RuntimeError(f"{self.name}: world entry failed: {reply}")
+        return state
 
     def acquire_lease(
         self, entity: str, expect_granted: bool = True,
@@ -409,10 +421,8 @@ def run_scenario(
         downloaded = download_base(host, world_id, port)
         if downloaded != base:
             raise RuntimeError("base save download does not match upload")
-        host.send("WORLD_RESTORE_REQ", world_id)
-        if collect_restore(host, world_id).revision != 0:
+        if host.restore_and_enter(world_id).revision != 0:
             raise RuntimeError("new world restore revision should be zero")
-        host.send("INWORLD")
 
         guest.send("WORLD_JOIN", world_id)
         joined = guest.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
@@ -420,10 +430,8 @@ def run_scenario(
             raise RuntimeError(f"join failed: {joined[1:]}")
         if int(opened[5]) != host.player_id or int(joined[5]) != host.player_id:
             raise RuntimeError("runtime host id mismatch")
-        guest.send("WORLD_RESTORE_REQ", world_id)
-        if collect_restore(guest, world_id).revision != 0:
+        if guest.restore_and_enter(world_id).revision != 0:
             raise RuntimeError("joined guest restore revision should be zero")
-        guest.send("INWORLD")
 
         host.send("POS", "0", "0", "0", "0", "0")
         guest.send("POS", "0", "0", "0", "0", "0")
@@ -486,13 +494,11 @@ def run_scenario(
         host.release_lease("fire:fire-e2e")
         guest.acquire_simulation("creature:fish-e2e")
         host.acquire_simulation("creature:fish-e2e", expect_granted=False)
-        guest.acquire_lease("creature:fish-e2e")
         guest.send("ENTITY_FIELDS", "creature", "fish-e2e",
                    "health", "0", "maxhealth", "100", "dead", "1",
                    "target_kind", "player", "target_uid", guest.player_id,
                    "target_locked", "1", "aggression", "0.75",
                    "action", "attack", "home_x", "10", "home_y", "-2", "home_z", "3.5")
-        guest.release_lease("creature:fish-e2e")
         guest.release_simulation("creature:fish-e2e")
         released = host.wait_for(
             {"SIM_CHANGED"},

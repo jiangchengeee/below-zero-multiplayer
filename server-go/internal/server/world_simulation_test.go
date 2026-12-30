@@ -135,9 +135,7 @@ func TestSimulationOwnershipAuthorizesOnlyCurrentOwner(t *testing.T) {
 	})
 	assertSessionMessage(t, f.host, "SIM_DENIED sim-host creature:fish-1 busy")
 
-	// The simulation owner does not have to be the room coordinator, but a
-	// real mutation still crosses the separate resource-lease boundary.
-	f.acquireLease(t, f.member, "lease-member", "creature:fish-1")
+	// A non-coordinator simulator needs no second resource lease.
 	f.server.handleEntityFields(f.member, proto.Message{
 		Type: proto.TypeEntityFields,
 		Args: []string{
@@ -150,9 +148,6 @@ func TestSimulationOwnershipAuthorizesOnlyCurrentOwner(t *testing.T) {
 	}
 	assertSessionMessage(t, f.host, "ENTITY_FIELDS 2 creature fish-1 "+
 		"qw 1 qx 0 qy 0 qz 0 x 4 y 5 z 6")
-	f.server.handleLeaseRelease(f.member, proto.Message{
-		Args: []string{"creature:fish-1"},
-	})
 
 	f.acquireLease(t, f.host, "lease-host", "creature:fish-1")
 	f.server.handleEntityFields(f.host, proto.Message{
@@ -306,4 +301,34 @@ func TestSimulationExclusiveCannotBeDowngradedByTransientRequest(t *testing.T) {
 	})
 	assertSessionMessage(t, f.member,
 		"SIM_DENIED sim-downgrade "+entity+" kind_change")
+}
+
+func TestSeaTruckDriverMotionSurvivesRestart(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	p, id := f.server.worldPersistence, f.record.ID
+	if _, _, err := p.applyDurableEntity(id, f.creator, "vehicle", "cab", map[string]string{"class": "seatruck", "docked": "0"}, false); err != nil {
+		t.Fatal(err)
+	}
+	acquireSimulationKind(t, f, f.host, "drive", "vehicle:cab", "exclusive")
+	move := func(x, q string) proto.Message {
+		return proto.Message{Type: proto.TypeEnt, Args: []string{"cab", x, "-5", "1", "0", "0", "0", q, "1"}}
+	}
+	f.server.handleEnt(f.host, move("32", "1"), 1)
+	f.server.handleEnt(f.host, move("141", "1"), 0)
+	f.server.handleEnt(f.host, move("999", "0"), 0)
+	f.server.handleEnt(f.member, move("999", "1"), 0)
+	f.server.handleSimRelease(f.host, proto.Message{Args: []string{"vehicle:cab"}})
+	f.server.handleEnt(f.host, move("999", "1"), 0)
+	p.finish(id)
+	if err := p.prepare(id, 0); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := p.currentDurableEntity(id, "vehicle", "cab")
+	if saved.Fields["x"] != "141" || saved.Fields["pose_rev"] != "2" {
+		t.Fatalf("parked pose lost or overwritten: %v", saved.Fields)
+	}
 }

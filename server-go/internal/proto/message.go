@@ -18,7 +18,7 @@ const (
 	// ProtocolVersion is bumped whenever a client/server wire contract changes
 	// incompatibly. Version 1.0 requires an exact match before a playerId is
 	// assigned or any room/world state can be read.
-	ProtocolVersion = 3
+	ProtocolVersion = 4
 
 	// 连接与身份
 	TypeHello            = "HELLO"             // C→S: HELLO <名字> [持久 identity] <protocolVersion>
@@ -29,13 +29,16 @@ const (
 	TypeProtocolRejected = "PROTOCOL_REJECTED" // S→C: <code> <clientVersion> <serverVersion>
 
 	// 位置
-	TypePos            = "POS"             // 双向: POS <playerId> <x> <y> <z> <yaw>
-	TypeEntityCells    = "ENTITY_CELLS"    // C→S: <container|energy> [uid x y z]... (最多 8 个)
-	TypeEntityLoaded   = "ENTITY_LOADED"   // C→S: <container|energy|base|ghost> <uid>...（该玩家当前激活的完整集合）
-	TypeEntityFields   = "ENTITY_FIELDS"   // C→S: <kind> <uid> <field> <value>...；S→C 在前面加 playerId
-	TypeEntityRemove   = "ENTITY_REMOVE"   // C→S: <kind> <uid>；S→C 在前面加 playerId
-	TypeEntityBaseline = "ENTITY_BASELINE" // C→S: <base64 lines>；仅协调者提交，只补 server 缺失字段，绝不覆盖已有权威值
-	TypePlayerState    = "PLAYER_STATE"    // C→S: <base64 personal inventory/equipment/vitals>
+	TypePos            = "POS"              // 双向: POS <playerId> <x> <y> <z> <yaw>
+	TypeEntityCells    = "ENTITY_CELLS"     // C→S: <container|energy> [uid x y z]... (最多 8 个)
+	TypeEntityLoaded   = "ENTITY_LOADED"    // C→S: <container|energy|base|ghost> <uid>...（该玩家当前激活的完整集合）
+	TypeCreaturePatch  = "CREATURE_PATCH"   // requestId, uid, field/value pairs
+	TypeCreatureResult = "CREATURE_RESULT"  // requestId, uid, outcome
+	TypeWorldRepairReq = "WORLD_REPAIR_REQ" // worldId, entity
+	TypeEntityFields   = "ENTITY_FIELDS"    // C→S: <kind> <uid> <field> <value>...；S→C 在前面加 playerId
+	TypeEntityRemove   = "ENTITY_REMOVE"    // C→S: <kind> <uid>；S→C 在前面加 playerId
+	TypeEntityBaseline = "ENTITY_BASELINE"  // C→S: <base64 lines>；仅协调者提交，只补 server 缺失字段，绝不覆盖已有权威值
+	TypePlayerState    = "PLAYER_STATE"     // C→S: <base64 personal inventory/equipment/vitals>
 
 	// 动画参数（动作同步）
 	// 双向: ANIM <playerId> <名字=值> <名字=值> ...

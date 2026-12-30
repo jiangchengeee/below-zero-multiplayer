@@ -72,18 +72,35 @@ namespace BelowZeroMultiplayer.WorldState
                 (int)pickupable.GetTechType(), newCharge / battery.capacity);
         }
 
+        // The installed cell can live outside the EnergyMixin hierarchy.
+        // Read the owned cab's actual slots on the health tick and at parking.
+        internal void SampleCab(SeaTruckSegment cab, string uid)
+        {
+            if (!_plugin.IsPersistentWorldSession || _world.IsApplying || !cab.isMainCab) return;
+            foreach (var mixin in cab.GetComponentsInChildren<EnergyMixin>(true))
+            {
+                if (!_world.DescribeForNotify(mixin, out string owner, out int index) || owner != uid)
+                    continue;
+                var cell = mixin.GetBatteryGameObject();
+                var item = cell == null ? null : cell.GetComponent<Pickupable>();
+                if (item == null || mixin.GetBattery() == null) continue;
+                _core.NotifyCharge(owner, index, UnityContainerWorld.ItemUid(item),
+                    (int)item.GetTechType(), mixin.GetBatteryChargeValue());
+            }
+        }
+
         public void ReportEntityCells()
         {
             if (!_plugin.IsPersistentWorldSession) return;
             List<WorldEntityPosition> positions = _world.CaptureEntityPositions();
-            _plugin.ReportEntityCells(positions);
-            _plugin.ReportLoadedEntities("energy", positions);
+            _plugin.Presence.ReportEntityCells(positions);
+            _plugin.Presence.ReportLoadedEntities("energy", positions);
         }
 
         public void ReportLoadedEntities()
         {
             if (!_plugin.IsPersistentWorldSession) return;
-            _plugin.ReportLoadedEntities("energy", _world.CaptureEntityPositions());
+            _plugin.Presence.ReportLoadedEntities("energy", _world.CaptureEntityPositions());
         }
 
         public void RequestPublish(float delaySeconds)
@@ -124,6 +141,21 @@ namespace BelowZeroMultiplayer.WorldState
         }
 
 #if BZM_E2E
+        // Drive the install path explicitly. Autonomous charge samples belong
+        // to the simulation owner and would be suppressed on the guest.
+        internal string ChangeBatteryForTest()
+        {
+            foreach (var slot in CaptureDebugState())
+            {
+                if (string.IsNullOrEmpty(slot.BatteryUid) || slot.Charge < 0.35) continue;
+                double charge = slot.Charge - 0.25;
+                _core.NotifyInstalled(slot.OwnerUid, slot.ComponentIndex,
+                    slot.BatteryUid, slot.TechType, charge);
+                return slot.BatteryUid + "|" + charge.ToString("R", CultureInfo.InvariantCulture);
+            }
+            return "";
+        }
+
         internal string DebugAdjustCharge(float delta)
         {
             EnergyMixin[] mixins = Resources.FindObjectsOfTypeAll<EnergyMixin>();
@@ -156,7 +188,7 @@ namespace BelowZeroMultiplayer.WorldState
             UnityEngine.Vector3 position;
             if (!_world.TryCaptureEntityPosition(ownerUid, componentIndex, out position))
                 return;
-            _plugin.ReportEntityCells(new List<WorldEntityPosition>
+            _plugin.Presence.ReportEntityCells(new List<WorldEntityPosition>
             {
                 new WorldEntityPosition
                 {

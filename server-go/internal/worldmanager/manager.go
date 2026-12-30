@@ -120,6 +120,17 @@ func (m *Manager) ImportBase(actor identity.ID, worldID string, source io.Reader
 	return m.store.Get(worldID)
 }
 
+func (m *Manager) CheckMember(actor identity.ID, worldID string) error {
+	ok, err := m.store.IsMember(worldID, actor)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotMember
+	}
+	return nil
+}
+
 func (m *Manager) GetForMember(actor identity.ID, worldID string) (world.Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -184,3 +184,68 @@ func TestReleaseHolderScopeIsWorldAndConnectionScoped(t *testing.T) {
 		t.Fatalf("other world lease was removed: %v", err)
 	}
 }
+
+func TestBatterySourceChecksSessionAndExpiry(t *testing.T) {
+	registry := New()
+	now := time.Unix(1000, 0)
+	registry.now = func() time.Time { return now }
+	holder, other := leaseActor(t, "holder"), leaseActor(t, "other")
+	const source = "energy:tool"
+	if _, err := registry.Acquire(source, holder, 1, Exclusive, MinTTL); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.CheckSource(source, holder, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.CheckSource(source, holder, 2); !errors.Is(err, ErrBusy) {
+		t.Fatalf("different session with same identity: %v", err)
+	}
+	if err := registry.CheckSource(source, other, 1); !errors.Is(err, ErrBusy) {
+		t.Fatalf("different identity with same player number: %v", err)
+	}
+	now = now.Add(MinTTL)
+	if err := registry.CheckSource(source, other, 2); err != nil {
+		t.Fatalf("expired source still blocked: %v", err)
+	}
+}
+
+func TestPendingGrantRequiresMatchingCompletion(t *testing.T) {
+	r := New()
+	now := time.Unix(1000, 0)
+	r.now = func() time.Time { return now }
+	a, b := leaseActor(t, "first"), leaseActor(t, "second")
+	const key = "container:source"
+	acquire := func(holder identity.ID, pid int, req string) *PendingGrant {
+		t.Helper()
+		if _, err := r.AcquireRequest(key, holder, pid, Transient, MinTTL, req); err != nil {
+			t.Fatal(err)
+		}
+		grant := r.TrackPending(key, holder, pid)
+		if grant == nil {
+			t.Fatal("no grant for accepted operation")
+		}
+		return grant
+	}
+	expired := acquire(a, 1, "expired")
+	now = now.Add(MinTTL)
+	g := acquire(a, 1, "current")
+	if r.ReleaseRequest(key, a, 1, "expired") || r.AuthorizePending(key, a, 1, expired) == nil {
+		t.Fatal("expired request reused a newer grant")
+	}
+	if !r.ReleaseRequest(key, a, 1, "current") || r.AuthorizePending(key, a, 1, g) != nil {
+		t.Fatal("ordered release lost pending write")
+	}
+	if r.Authorize(key, a, 1) == nil || r.AuthorizePending("container:other", a, 1, g) == nil || r.AuthorizePending(key, b, 1, g) == nil || r.AuthorizePending(key, a, 2, g) == nil {
+		t.Fatal("completion leaked authority")
+	}
+	acquire(b, 2, "other")
+	if !errors.Is(r.AuthorizePending(key, a, 1, g), ErrBusy) {
+		t.Fatal("overwrote another editor")
+	}
+	r.Release(key, b, 2)
+	acquire(a, 3, "reconnect")
+	r.Release(key, a, 3)
+	if r.AuthorizePending(key, a, 1, g) == nil {
+		t.Fatal("superseded session replayed")
+	}
+}

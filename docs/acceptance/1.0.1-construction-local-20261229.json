@@ -1,0 +1,680 @@
+{
+  "date": "2026-12-29",
+  "scope": "Local macOS dual Unity processes with v4 KCP and fresh Unity restart, isolated save. Machine batch on a disposable clone. Native vehicle bay after recipe acceptance, scripted spawn positions and attachment. No recipe costs or public network tested. Build hashes are for final binaries. Runs include intermediate builds. Four players used two Unity processes and two simulated connections. Load test uses TCP fault injection separately.",
+  "build": {
+    "production": "aa894f4c3fc431be2520a258b0002a4041e59767532c26f89acd8efc8cb176ac",
+    "e2e": "be7704b5a553249e94d95fdd40977d95794f3eddaf4aac0548bdd47ed137e6a2"
+  },
+  "runs": [
+    {
+      "label": "finalanim",
+      "scenario": "persistent-machines",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "23dbe4c6f4d9c47e4e961460c7f18ac9fe28e25db8c879067b8bedd82fbf2b64",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "db3d392d3615a3a72b050c5fd00aaf883726dc12c7b13c946519f3ff212206e6",
+      "guest_log_sha256": "40cd70522a8b8a46deda16abc4494ffabac5698b6c5d1c3414ef45fdaebc6b04",
+      "animation": {
+        "action-0.txt": "Scanner",
+        "action-1.txt": "Welder",
+        "action-2.txt": "LaserCutter",
+        "action-3.txt": "Reach",
+        "action-4.txt": "Eat",
+        "action-5.txt": "Drink",
+        "action-6.txt": "Heal",
+        "batch-0.txt": "Battery",
+        "batch-1.txt": "Battery",
+        "batch-2.txt": "HeatBlade",
+        "batch-3.txt": "cleared",
+        "bots-Exosuit.txt": "4",
+        "bots-Hoverbike.txt": "0",
+        "bots-SeaTruck.txt": "4",
+        "bots-SeaTruckStorageModule.txt": "4",
+        "life-death.txt": "Death",
+        "life-reset.txt": "standing",
+        "print-0.txt": "Battery@0.25 HeatBlade@0.25 SeaTruck@0.25 Exosuit@0.25 SeaTruckStorageModule@0.25 Hoverbike@0.25",
+        "print-1.txt": "Battery@0.80 HeatBlade@0.80 SeaTruck@0.80 Exosuit@0.80 SeaTruckStorageModule@0.80 Hoverbike@0.80",
+        "print-2.txt": "cleared"
+      },
+      "captures": {
+        "Battery-0-45.png": "f0268bbf7a4d0aae4617d41a61c1cdd2438edbda5e16f11bac899a261d6e1427",
+        "Battery-1-45.png": "6b54abb1f245d265b34f5537b46d58700ff10c2c2d454d6f2046246a712fc20e",
+        "Exosuit-0-45.png": "9e0cc4ba5e6c65b72e4dddb45f88ef320be1ecf1fd0460fd535074fd78eae4e1",
+        "Exosuit-1-45.png": "ea6aa62842b1a81b99c21a54a1fc6a62e94c562a2e9569acce7bb9db9e39a5b1",
+        "HeatBlade-0-45.png": "241cb50761fcb8fb02d5191405986929eb1344e7dd164c987d1cb1bf80b65b44",
+        "HeatBlade-1-45.png": "fabac4030737e86c21eca1e7153da8deb110788843955cf777f8252b2de74f01",
+        "Hoverbike-0-45.png": "c7dd53fc8aa75c8be3164c22277bdd5b328a54906bfc9b2d8e551c01a9373d5f",
+        "Hoverbike-1-45.png": "6cdf208be61bd9cf1969e433c9fb6c95a8fb0eb029ac53728bc520777d4358ec",
+        "SeaTruck-0-45.png": "42320cd2930318dbef430a46c659fbadeae22b1fcfaee58ea42d555c3797091f",
+        "SeaTruck-1-45.png": "a90ec1ba4ce6e8a2d0be172c1492f00c3361f879fec8de2803e3d02bc6f97494",
+        "SeaTruckStorageModule-0-45.png": "5f1191979acf131e78e716114aef10134950fd8acc2e8397d092d5256b664494",
+        "SeaTruckStorageModule-1-45.png": "e45174c4d489ba94e446d4b2dc5b87c3ed0f4df1a6648f148f12e1e505a8c5a3",
+        "grip-view-0.png": "d878cab4318560427240828ac27b379efc7bdc37d0bbaa5c6c25eee174c92640",
+        "grip-view-65.png": "e01d627743eb64a0241c5526fafd51e414645c5222092eea70341039b925d2b0"
+      }
+    },
+    {
+      "label": "finish-idle-physics",
+      "scenario": "persistent-idle-physics",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "4b774e6e21f730068710963a467edd2f5df2158290b3f5fdccf0a243f5774eda",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "b85b65904fb4bf96831d8ad4eac0dd47ac26d01727c12afb62bea3fe33cd1d8a",
+      "guest_log_sha256": "3083a95eddb73aeb186a0266aa3a39c63fb955563ce3bbc36fdb8a2aefccec96",
+      "physical_sample": "seaTruck_idle=0.000|exosuit=54003be8-b0a2-4928-968a-d57b5af19828|drop=21.372",
+      "undocked_after_restart": true,
+      "native_undock_positions": {
+        "host": "(-176.792, -27.294, -470.437)",
+        "guest": "(-156.619, -17.254, -484.244)",
+        "reopen": "(-153.742, -17.071, -483.552)"
+      },
+      "scripted_clearance": true
+    },
+    {
+      "label": "finish-seatruck-fault",
+      "scenario": "persistent-seatruck-fault",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "0898b1236f3ca0b2f4e346b7df273daa4dbaf66d4a456a4f74855890be12950c",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "e04b2f9a0fb389077216ea5ce61f6e8660933e5a10b60d1fc986270daebd67df",
+      "guest_log_sha256": "3fa3abd9d26ce265ac86e58b61af4adb3bbef335fac2b3d01d9a68f511aaca13"
+    },
+    {
+      "label": "integrated",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "e5e7395babf1bb572bf0aa18d23ca2c92359b678f2e70905f54deda0e5c5423f",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "a8c7989045e74e907fa16c97c416d3d15dc415063e55fcd4ecf9c1e46486ad3c",
+      "host_sync": {
+        "requested": 0,
+        "received": 0,
+        "full": 1
+      },
+      "guest_log_sha256": "584a3d9dbb57c0fe043d59bd5fa68a56f0102588e6e477a81806592e956a8d29",
+      "guest_sync": {
+        "requested": 1,
+        "received": 1,
+        "full": 1
+      },
+      "train": {
+        "built-guest.txt": "unique connected",
+        "built-host.txt": "unique connected",
+        "built-reopen.txt": "unique connected",
+        "joint-host.txt": "gap=0.0000",
+        "loss-guest.txt": "unique=1",
+        "loss-host.txt": "unique=1",
+        "native-exit.txt": "outside=True underwater=True",
+        "native-reentry.txt": "inside=True underwater=False local=(0.2, 0.0, 1.1)",
+        "native-respawn.txt": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+        "pickup-guest.txt": "0",
+        "pickup-host.txt": "1",
+        "pickup-reopen.txt": "0",
+        "ride-guest-report-guest.txt": "driver=guest role=guest moved=35.78 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=146.1 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+        "ride-guest-report-host.txt": "driver=guest role=host moved=35.78 turn=0.00 drift=1.62 start=(0.1, 0.0, 0.9) end=(0.1, -0.1, -0.7) inside=True visible=True sawPilot=True native=True reactionMs=31.8 remoteMotionMs=226.7 walk=1.62 vertical=0.09",
+        "ride-host-report-guest.txt": "driver=host role=guest moved=36.70 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=15.0 remoteMotionMs=197.3 walk=0.58 vertical=0.00",
+        "ride-host-report-host.txt": "driver=host role=host moved=36.70 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=110.4 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+        "solo-guest.txt": "launched",
+        "solo-host.txt": "launched",
+        "solo-reopen.txt": "launched"
+      },
+      "injected_module_gap_m": 4.85,
+      "cabinet_count": {
+        "host": 14,
+        "guest": 14,
+        "reopen": 14
+      },
+      "reopen_log_sha256": "daaa8ccc1b567050a87a65b6ab906da1efd2466f1e2e3923cb48ff965797523c",
+      "reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "late_join": "inside=True distance=1.15 bed=0.07 underwater=False held=5 fallSpeed=0.00"
+    },
+    {
+      "label": "joint1",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "503fb2bf08ea440d3f042ace8505ca519e1945d078edc51af96111305788111e",
+      "server": "9ed24a4b7272148789b5778d2b1c12a26ed7c37503c580efb537db10666dffc6",
+      "host_log_sha256": "fec7657d3d39bc8fc980c8bbe6888d9039e052bbafe96f808b2c73eb899b0a9c",
+      "guest_log_sha256": "9a39ca064e3ca6db0bd7cfd766cc3f8c458a3dc1e2cdfb97c3cc1d83a6ecf8b7",
+      "train": {
+        "built-guest.txt": "unique connected",
+        "built-host.txt": "unique connected",
+        "built-reopen.txt": "unique connected",
+        "joint-host.txt": "gap=0.0000",
+        "loss-guest.txt": "unique=1",
+        "loss-host.txt": "unique=1",
+        "loss-reopen.txt": "unique=1",
+        "native-exit.txt": "outside=True underwater=True",
+        "native-reentry.txt": "inside=True underwater=False local=(0.2, 0.0, 1.1)",
+        "native-respawn.txt": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+        "ride-guest-report-guest.txt": "driver=guest role=guest moved=36.70 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=171.7 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+        "ride-guest-report-host.txt": "driver=guest role=host moved=36.70 turn=0.00 drift=1.81 start=(0.1, 0.0, 0.9) end=(0.1, -0.1, -0.9) inside=True visible=True sawPilot=True native=True reactionMs=21.0 remoteMotionMs=245.0 walk=1.80 vertical=0.09",
+        "ride-host-report-guest.txt": "driver=host role=guest moved=36.69 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=50.0 remoteMotionMs=151.7 walk=0.58 vertical=0.00",
+        "ride-host-report-host.txt": "driver=host role=host moved=36.70 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=98.7 remoteMotionMs=0.0 walk=0.00 vertical=0.00"
+      },
+      "injected_module_gap_m": 4.85,
+      "cabinet_count": {
+        "host": 13,
+        "guest": 13,
+        "reopen": 13
+      },
+      "reopen_log_sha256": "43972027115acbddd30feb5241f9c3d47a6a91ea9d27ee197f581e33719f2bd5",
+      "reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "late_join": "inside=True distance=1.14 bed=0.08 underwater=False held=8 fallSpeed=0.00"
+    },
+    {
+      "label": "mobile",
+      "scenario": "persistent-machines",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "29621c721b16d169867521f14e3e31536c727294793148461373dddf1dcce2ef",
+      "server": "c12284f0096612f583d9e542f2bf5d30a45478adb210c2a195c242b2b4ead61a",
+      "host_log_sha256": "3989016c9ea7583d19cc6b02060b465fe8c4fa2873e352ba0ad395a7fe7a2beb",
+      "guest_log_sha256": "4f16fbe9978e5db46d9895c07dd14cdab4dd54881e71b9d303a11856bb53cdac",
+      "animation": {
+        "action-0.txt": "Scanner",
+        "action-1.txt": "Welder",
+        "action-2.txt": "LaserCutter",
+        "action-3.txt": "Reach",
+        "action-4.txt": "Eat",
+        "action-5.txt": "Drink",
+        "action-6.txt": "Heal",
+        "batch-0.txt": "Battery",
+        "batch-1.txt": "Battery",
+        "batch-2.txt": "HeatBlade",
+        "batch-3.txt": "cleared",
+        "bots-Exosuit.txt": "4",
+        "bots-Hoverbike.txt": "0",
+        "bots-SeaTruck.txt": "4",
+        "bots-SeaTruckStorageModule.txt": "4",
+        "life-death.txt": "Death",
+        "life-reset.txt": "standing",
+        "print-0.txt": "Battery@0.25 HeatBlade@0.25 SeaTruck@0.25 Exosuit@0.25 SeaTruckStorageModule@0.25 Hoverbike@0.25",
+        "print-1.txt": "Battery@0.80 HeatBlade@0.80 SeaTruck@0.80 Exosuit@0.80 SeaTruckStorageModule@0.80 Hoverbike@0.80",
+        "print-2.txt": "cleared"
+      },
+      "captures": {
+        "Battery-0-45.png": "d3bccc1cc3b75dcd39bd4242d07c353e48d929056dcf80e797818fffa99cc5cd",
+        "Battery-1-45.png": "595346c9c26239c2c58cb6aebaa9800121b1b6ac7ca5438b0ec215ef321be4b7",
+        "Exosuit-0-45.png": "8d256527c8e6a728e47dac44e9f8f2bf29e835a5919fd49f250e869bcc7ff606",
+        "Exosuit-1-45.png": "5d9fbe3d4b3e8f77aedb382f824b1d5cfad2386cfb65e9ba35222d6dd19ae675",
+        "HeatBlade-0-45.png": "ea2895c38794ff00ec189528db3bb1fb23f7a9dcd3b91032924bb5e20a10cde0",
+        "HeatBlade-1-45.png": "04a623b8f4e25da7ea2d1298494f2d6e3bdb5d85fe5cd503bdcb166463c48f76",
+        "Hoverbike-0-45.png": "7f7753bc7da1ad1208b3fc56e579206d57549d95ba1fcaf0082e1708175a7db4",
+        "Hoverbike-1-45.png": "4791db42eb2f70f92367cc2168c3d3e2ae97f92cc5fe6e3eee9d345afa207eb1",
+        "SeaTruck-0-45.png": "0664c8bfe673556bad2df7d384d7ce14cd5f7645d51b81d325d1d027894e4a2b",
+        "SeaTruck-1-45.png": "0b57e9aad253b9213aa4c6cde9dcc5b652e1132e7817dee2a7e10039af708611",
+        "SeaTruckStorageModule-0-45.png": "5e443b9e0222ec9c45cb3fd7dde9611f919a57f5156b234243cf1d3248403e24",
+        "SeaTruckStorageModule-1-45.png": "cf9f101b9240fc5224e75e6766300cf00a365166a7aef39b1c569666a38d207b",
+        "grip-view-0.png": "c6f5a0f2bb48a421d1f9fa215ea39b6b212bf93e43959a2ab979c1a6338ea076",
+        "grip-view-65.png": "67171f28dd905e335eb03e4658d7694106333c933bbdba92258ac6f23cc67fdd"
+      }
+    },
+    {
+      "label": "native-idle-physics",
+      "scenario": "persistent-idle-physics",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "f0751050ac351ec2920f7e25d774155d4e54ccd12718864604dc001bdcf5f2f3",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "7e75d9fff6fb36b5da86f72922dbd01a88aa3946f5e6aab2118b01ef68ab1691",
+      "guest_log_sha256": "749446343aa103b7426c30734f57757c6c947f531bac03bbba442ea86a806646",
+      "physical_sample": "seaTruck_idle=0.000|exosuit=54003be8-b0a2-4928-968a-d57b5af19828|drop=10.033",
+      "undocked_after_restart": true,
+      "native_undock_positions": {
+        "host": "(-156.618, -17.254, -484.243)",
+        "guest": "(-156.618, -17.254, -484.243)",
+        "reopen": "(-155.997, -17.222, -484.104)"
+      },
+      "scripted_clearance": false
+    },
+    {
+      "label": "race3",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "929448d9e34ae25ee847ee4f37964224212b388a150e5ce7e6707c7a31889fb8",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "0c22d63b49a8e91b7880061d82072092f348db61be5c4269004ec2d81278f317",
+      "host_sync": {
+        "requested": 1,
+        "received": 1,
+        "full": 1
+      },
+      "guest_log_sha256": "0e957fdb92da340880aec8af2e7bdb91b65d974e77dfbec04f9389ce04e3ba2e",
+      "guest_sync": {
+        "requested": 0,
+        "received": 0,
+        "full": 1
+      },
+      "train": {
+        "built-guest.txt": "unique connected",
+        "built-host.txt": "unique connected",
+        "built-reopen.txt": "unique connected",
+        "loss-guest.txt": "unique=1",
+        "loss-host.txt": "unique=1",
+        "native-exit.txt": "outside=True underwater=True",
+        "native-reentry.txt": "inside=True underwater=False local=(0.2, 0.0, 1.1)",
+        "native-respawn.txt": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+        "pickup-guest.txt": "1",
+        "pickup-host.txt": "0",
+        "pickup-reopen.txt": "1",
+        "ride-guest-report-guest.txt": "driver=guest role=guest moved=36.69 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=40.0 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+        "ride-guest-report-host.txt": "driver=guest role=host moved=36.68 turn=0.00 drift=1.89 start=(0.1, 0.0, 0.9) end=(0.2, -0.1, -0.9) inside=True visible=True sawPilot=True native=True reactionMs=51.5 remoteMotionMs=189.1 walk=1.88 vertical=0.09",
+        "ride-host-report-guest.txt": "driver=host role=guest moved=36.71 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=40.8 remoteMotionMs=210.4 walk=0.58 vertical=0.00",
+        "ride-host-report-host.txt": "driver=host role=host moved=36.71 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=108.8 remoteMotionMs=0.0 walk=0.00 vertical=0.00"
+      },
+      "cabinet_count": {
+        "host": 13,
+        "guest": 13,
+        "reopen": 13
+      },
+      "reopen_log_sha256": "e76701565dab12b80704bfd96a5607c302c06d1e05cfd228e4e1239da3a6b527",
+      "reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "late_join": "inside=True distance=1.15 bed=0.07 underwater=False held=8 fallSpeed=0.00"
+    },
+    {
+      "label": "reg-ai",
+      "scenario": "persistent-ai",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "6f7193f84d096b6eeba1e4366dd7f0af371defab504cea26b2cde9d6d42d546a",
+      "server": "863276e405bbcf940b8161beb078984980bfddc51428a4432d6e9f94f4e0616f",
+      "host_log_sha256": "fa8e56090dc91ab728f131c8ddae0b1f610c4098fd2c28f66fdb8013666da269",
+      "guest_log_sha256": "03c1e4c0c45fbdebc1a104b25d3c84d6eb918d92002af87178de51d3513ae355"
+    },
+    {
+      "label": "reg-attack-missing",
+      "scenario": "persistent-attack-missing",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "1e892f8bbc91f87634e0a881a5b7ccc94b7bc2448381a7f77283dce8868d61e4",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "2910cf85fcd3279be3ef72523842ac49ef105f8810c7f798fb6fc3ba1b6cf0bd",
+      "guest_log_sha256": "6b66aa798d874d29fd00a4d642f6c4b0a8cb5167634712bfe5618d0ba63d2d73"
+    },
+    {
+      "label": "reg-attack",
+      "scenario": "persistent-attack",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "27020d98db267fe152843b3e1fd78ccfdf394336e60c900fa06c88a491a4718c",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "ae0cc8ab0b36dc7da484ffbcece871f87c9aea2638fcf7a4945e30d5cb3edaff",
+      "guest_log_sha256": "f68ff8bb612cf3c8cfb4e92aa0dbce6db1b0be4181fa685c64648ea68cf2c412"
+    },
+    {
+      "label": "reg-conditional-base",
+      "scenario": "persistent-conditional-base",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "4ae8fcf813c0c0d14ddf1703112f17e5691c9453662df084334f3393c41c4e59",
+      "server": "863276e405bbcf940b8161beb078984980bfddc51428a4432d6e9f94f4e0616f",
+      "host_log_sha256": "b9919d2e7ecd5655252f69f3e8ed224a5ff02a8d500ecdead5251c2d485f9ec9",
+      "guest_log_sha256": "f44bc7991718a6692e837442e66ef22534eb3e4a71e5e55a6878b6bbabcadfbe"
+    },
+    {
+      "label": "reg-conflict",
+      "scenario": "persistent-conflict",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "14ed320ef0aaac23531b31940769b6755ae472d12e0adb40d055136fcf79894c",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "6006104b048f921467e680e93a4587a3c0aed6e81ad969f6377fd0ee6a612b3e",
+      "guest_log_sha256": "2742157301d1d5ebaf4d4cb9cda715109abc2b41a730012ec512afa4af7475c3"
+    },
+    {
+      "label": "reg-control-room",
+      "scenario": "persistent-control-room",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "baae625968c91f4920829c972f4971ef71e3fc994cf41cd6613072646823f074",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "8c8f505518b97e361196baf8ffdde0ad1e3c37a8003cbc50f77e9b7ea9353cd4",
+      "guest_log_sha256": "9b72be24dd648d1fdde214c12e23aa03426cd892c0da4f5703824e398ec752fc"
+    },
+    {
+      "label": "reg-handoff",
+      "scenario": "persistent-handoff",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "5b422140df1e16e4fb676a5a768f14a404f811b4f3ae111792f40ca5e1623e3d",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "abc64c25a134970d75d0ea8f88cb9bfa126acd200241d4f698d79081c9f803a2",
+      "guest_log_sha256": "1a273cbb0c73b4e02e4f023430ca8aaebde7b4aa23d807a241078fa2b56127ef"
+    },
+    {
+      "label": "reg-machine-conflict",
+      "scenario": "persistent-machine-conflict",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "603fa2e9a4f78dcfe356aa9f6fc59a456f0ab1b19e1a9ca99613e6095dd2208e",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "ad2a6da9d5666dd074c9cc631c8e5df88ce1d68faf544e616928bbf5920e3a40",
+      "guest_log_sha256": "d4ae48dd157c4cf153ff78d0aff4c379ab05a22a31e24798cfa260202f13c6a2"
+    },
+    {
+      "label": "reg-newgame",
+      "scenario": "persistent-newgame",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "637b297db30d78eaf66c82ea9f61cded97fddb86c493383b4cfeba0556c64f5d",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "97285c35a3a7629ba543ed4a4b40c65f807eff4c91ed4f7fab8e9fa41a44e05e",
+      "guest_log_sha256": "b80dd2f7a15915caffcf97d4025d93797b5e5c064522c014252fab38a46908a7"
+    },
+    {
+      "label": "reg-playerstate",
+      "scenario": "persistent-playerstate",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "a203d957f95b4c86b6955fd369f70728121bb95bcc70d8e2a35d71738314bac6",
+      "server": "863276e405bbcf940b8161beb078984980bfddc51428a4432d6e9f94f4e0616f",
+      "host_log_sha256": "af3297442546dc3a9b1f701c27e94393985043d14651d63d57f44405e327a412",
+      "guest_log_sha256": "7ff448780c12949b8a9e8976a5c4a1bb34457734023e37363dfc8a088b339e45"
+    },
+    {
+      "label": "reg-resync-storm",
+      "scenario": "persistent-resync-storm",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "cc170cb586b39e7157dc39e6137885cda21ce855e7ca74e91e0001a736ecef8d",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "0379995ca05be57af11297eba4951c0015f235503bc4c65aebc19f51ed2837b6",
+      "guest_log_sha256": "f6de6db27ef2cd0c09e44f411b127c1873864655812fdca0c3d717e544b8ced6"
+    },
+    {
+      "label": "reg-seatruck-passenger",
+      "scenario": "persistent-seatruck-passenger",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "cb2e9791afb129f9a5413d40be13b2e23da9a82b25cbac262d1da5c3b6944133",
+      "server": "863276e405bbcf940b8161beb078984980bfddc51428a4432d6e9f94f4e0616f",
+      "host_log_sha256": "d902d30bfe54a9d51115c2a47838bde0fef7f29fb412157f335d38c125678225",
+      "guest_log_sha256": "0a46f82152f2c77f8a30ec4b61517c9d9b2cc6941e9b9f31cc50b76ffcfa20e0"
+    },
+    {
+      "label": "reg-seatruck",
+      "scenario": "persistent-seatruck",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "5615c9ede03e3ba1ee7210f99d99895a71205cb429a19f72eae63ac327b0acb0",
+      "server": "863276e405bbcf940b8161beb078984980bfddc51428a4432d6e9f94f4e0616f",
+      "host_log_sha256": "5baf6863857baec80409facc9fa6acdd20cf996cd3e753d0c6c89befa63e2541",
+      "guest_log_sha256": "ad16c53d2480c7d1d7552fdfcdf5c690a27af4c78c92ae018ec7682b81748cde"
+    },
+    {
+      "label": "reg-vehicle-entry",
+      "scenario": "persistent-vehicle-entry",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "731ab4d8c84399bee4c39bf8568dee1a06fb94f2b0fb5b6ae133a5226f51dc77",
+      "server": "863276e405bbcf940b8161beb078984980bfddc51428a4432d6e9f94f4e0616f",
+      "host_log_sha256": "c063a2d6a5046625a4b0574ce101f77f7d92d044ce671d916b631508db727c6a",
+      "guest_log_sha256": "669c5d49cac7593079911cf00791f78eb65be597747dcc9fd5db1a82dcf2247a"
+    },
+    {
+      "label": "reg-world",
+      "scenario": "persistent-world",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "e0ade10837f9eb1d093ffac22524156341728bac29b3a9c73d2827c62a29a011",
+      "server": "863276e405bbcf940b8161beb078984980bfddc51428a4432d6e9f94f4e0616f",
+      "host_log_sha256": "f34af8f601124e4010d468020c0d9e988288f62b4c7c26108a1ac4c10ff74bf4",
+      "guest_log_sha256": "ef6566a8a0e63cce3287f28bffa6206edf3e5d82d7f5e90359b0f48ee03c3af2"
+    },
+    {
+      "label": "solo2",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "81eb3055d0512599497c06d84e2cb95056c3a54da7ff3a3ffa084075ba45485a",
+      "server": "863276e405bbcf940b8161beb078984980bfddc51428a4432d6e9f94f4e0616f",
+      "host_log_sha256": "f2e645bec14a484d68285cb1ff47b1661eb9c3b7ed84b857824b07866e53ec5d",
+      "guest_log_sha256": "764d4cae0e9f32642f6bf2c736e210b0d67ed72dafafc276872df633d0196b23",
+      "train": {
+        "built-guest.txt": "unique connected",
+        "built-host.txt": "unique connected",
+        "built-reopen.txt": "unique connected",
+        "native-exit.txt": "outside=True underwater=True",
+        "native-reentry.txt": "inside=True underwater=False local=(0.2, 0.0, 1.1)",
+        "native-respawn.txt": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+        "ride-guest-report-guest.txt": "driver=guest role=guest moved=36.70 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=147.1 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+        "ride-guest-report-host.txt": "driver=guest role=host moved=36.70 turn=0.00 drift=2.24 start=(0.1, 0.0, 0.9) end=(0.2, -0.1, -1.3) inside=True visible=True sawPilot=True native=True reactionMs=34.5 remoteMotionMs=204.4 walk=2.24 vertical=0.09",
+        "ride-host-report-guest.txt": "driver=host role=guest moved=36.70 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=29.4 remoteMotionMs=222.6 walk=0.58 vertical=0.00",
+        "ride-host-report-host.txt": "driver=host role=host moved=36.70 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=111.8 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+        "solo-guest.txt": "launched",
+        "solo-host.txt": "launched",
+        "solo-reopen.txt": "launched"
+      },
+      "cabinet_count": {
+        "host": 14,
+        "guest": 14,
+        "reopen": 14
+      },
+      "reopen_log_sha256": "7f09248f63ccee74a3846b3e2ef2e03c625c6e8ad431760a0b726360cb8098ad",
+      "reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "late_join": "inside=True distance=1.15 bed=0.07 underwater=False held=13 fallSpeed=0.00"
+    },
+    {
+      "label": "stable-four-players",
+      "scenario": "persistent-four-players",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "df4848a64092a7963072031952bdb094e5dc2d804cd5742ee5f99ad899ceb0f1",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "5425ac1216e06461e25b4dc1fd58499f781fefcc0d65bfc509aa1cd4c90a238a",
+      "guest_log_sha256": "597edbe641400cb53e14cb568ab4e37204123815a739e432053e8e8b3e92a0cd"
+    },
+    {
+      "label": "stable-newgame",
+      "scenario": "persistent-newgame",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "3bbfeca5c4dc37a5fb22fa75c49c7d80abff4e0c16acbd06d4637f8cf85b7be1",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "a5b40ec0dafcf202eacddcdde92c79b5550e9e658625a7a0a3bd1d88805f4097",
+      "guest_log_sha256": "b069eb68ffbaaec6018fc011f60d952f204733cc9f1b6f116955b226b377303d",
+      "progress_counts": {
+        "known_tech": 0,
+        "story_goals": 2,
+        "pda_log": 0,
+        "encyclopedia": 10
+      }
+    },
+    {
+      "label": "stable-world",
+      "scenario": "persistent-world",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "ba8c8ff36e4a0cafb55feb412cfd41f3c43c8d0b728435437f3f9351d78cf85f",
+      "server": "442b7ec59735b2b300de55201de17bfb69719d16449600a38e9bda908b87d0a5",
+      "host_log_sha256": "261fa2ca649074b7e9ce6c2b86959c8c14e7e161ecfa3923dbc6eb5c8c457a4a",
+      "guest_log_sha256": "e2a5da8038f128dd5e0b672b89a98b176e53ffb2e889da35b8e28d680dacb15b",
+      "progress_counts": {
+        "known_tech": 177,
+        "story_goals": 239,
+        "pda_log": 74,
+        "encyclopedia": 170
+      }
+    }
+  ],
+  "load": {
+    "duration_seconds": 1202.939,
+    "worlds": 4,
+    "connections": 16,
+    "messages_sent": 350420,
+    "messages_per_second": 291.3,
+    "rss_mib": {
+      "average": 15.1,
+      "peak": 16.55,
+      "budget": 64.0
+    },
+    "cpu_percent": {
+      "average": 2.27,
+      "peak": 13.8,
+      "budget": 30.0
+    },
+    "fault_injection": {
+      "clients_with_proxy": 16,
+      "rules": [
+        "drop/duplicate/delay across machine, creature, topology and POS",
+        "deterministic final pass rules followed by restore verification"
+      ],
+      "fault_counts": 1037,
+      "proxy_stats": [
+        {
+          "name": "w0-c0-fault",
+          "matched": 47151,
+          "fired": 76,
+          "drop": 29,
+          "duplicate": 32,
+          "delay": 12,
+          "pass": 3
+        },
+        {
+          "name": "w0-c1-fault",
+          "matched": 49597,
+          "fired": 67,
+          "drop": 25,
+          "duplicate": 28,
+          "delay": 12,
+          "pass": 2
+        },
+        {
+          "name": "w0-c2-fault",
+          "matched": 61558,
+          "fired": 63,
+          "drop": 21,
+          "duplicate": 28,
+          "delay": 12,
+          "pass": 2
+        },
+        {
+          "name": "w0-c3-fault",
+          "matched": 50259,
+          "fired": 70,
+          "drop": 26,
+          "duplicate": 32,
+          "delay": 10,
+          "pass": 2
+        },
+        {
+          "name": "w1-c0-fault",
+          "matched": 55210,
+          "fired": 73,
+          "drop": 29,
+          "duplicate": 29,
+          "delay": 12,
+          "pass": 3
+        },
+        {
+          "name": "w1-c1-fault",
+          "matched": 38371,
+          "fired": 48,
+          "drop": 21,
+          "duplicate": 17,
+          "delay": 8,
+          "pass": 2
+        },
+        {
+          "name": "w1-c2-fault",
+          "matched": 62150,
+          "fired": 66,
+          "drop": 24,
+          "duplicate": 34,
+          "delay": 6,
+          "pass": 2
+        },
+        {
+          "name": "w1-c3-fault",
+          "matched": 56292,
+          "fired": 60,
+          "drop": 23,
+          "duplicate": 26,
+          "delay": 9,
+          "pass": 2
+        },
+        {
+          "name": "w2-c0-fault",
+          "matched": 63691,
+          "fired": 66,
+          "drop": 29,
+          "duplicate": 26,
+          "delay": 8,
+          "pass": 3
+        },
+        {
+          "name": "w2-c1-fault",
+          "matched": 62980,
+          "fired": 63,
+          "drop": 24,
+          "duplicate": 25,
+          "delay": 12,
+          "pass": 2
+        },
+        {
+          "name": "w2-c2-fault",
+          "matched": 46257,
+          "fired": 69,
+          "drop": 29,
+          "duplicate": 26,
+          "delay": 12,
+          "pass": 2
+        },
+        {
+          "name": "w2-c3-fault",
+          "matched": 54722,
+          "fired": 67,
+          "drop": 24,
+          "duplicate": 32,
+          "delay": 9,
+          "pass": 2
+        },
+        {
+          "name": "w3-c0-fault",
+          "matched": 55442,
+          "fired": 66,
+          "drop": 29,
+          "duplicate": 31,
+          "delay": 3,
+          "pass": 3
+        },
+        {
+          "name": "w3-c1-fault",
+          "matched": 54854,
+          "fired": 63,
+          "drop": 26,
+          "duplicate": 26,
+          "delay": 9,
+          "pass": 2
+        },
+        {
+          "name": "w3-c2-fault",
+          "matched": 47062,
+          "fired": 55,
+          "drop": 22,
+          "duplicate": 22,
+          "delay": 9,
+          "pass": 2
+        },
+        {
+          "name": "w3-c3-fault",
+          "matched": 41910,
+          "fired": 65,
+          "drop": 23,
+          "duplicate": 28,
+          "delay": 12,
+          "pass": 2
+        }
+      ]
+    },
+    "ok": true
+  },
+  "load_sha256": "4fd4e0797f544d9993829d9f6bbc538d83c94f0b04f2517301cc02f35707e62e"
+}

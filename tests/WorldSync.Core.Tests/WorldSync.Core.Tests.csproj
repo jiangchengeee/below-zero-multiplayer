@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../src/BelowZeroMultiplayer/WorldState/WorldLeaseReplication.cs" Link="WorldLeaseReplication.cs" />
     <ProjectReference Include="../../src/WorldSync.Core/WorldSync.Core.csproj" />
   </ItemGroup>
 

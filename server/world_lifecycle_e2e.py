@@ -105,6 +105,7 @@ def create_world(creator: WorldClient, port: int) -> str:
     opened = creator.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
     if opened[0] != "WORLD_OPENED":
         raise RuntimeError(f"open failed: {opened[1:]}")
+    creator.restore_and_enter(world_id)
     return world_id
 
 
@@ -113,6 +114,7 @@ def join_world(member: WorldClient, world_id: str) -> None:
     joined = member.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
     if joined[0] != "WORLD_OPENED":
         raise RuntimeError(f"{member.name}: join failed {joined[1:]}")
+    member.restore_and_enter(world_id)
 
 
 def kick_and_rejoin_scenario(port: int) -> dict[str, Any]:
@@ -162,12 +164,11 @@ def kick_and_rejoin_scenario(port: int) -> dict[str, Any]:
         creator.release_lease(machine)
         room_info_ping(creator)
 
-        member.send("WORLD_JOIN", world_id)
-        rejoined = member.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
-        if rejoined[0] != "WORLD_OPENED":
-            raise RuntimeError(f"kicked member could not rejoin: {rejoined}")
+        join_world(member, world_id)
         creator.send("WORLD_CLOSE", world_id)
-        creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
+        closed = creator.wait_for({"WORLD_CLOSED", "WORLD_ERROR"})
+        if closed[0] != "WORLD_CLOSED":
+            raise RuntimeError(f"close after rejoin failed: {closed}")
         return {
             "world_id": world_id,
             "kick": {

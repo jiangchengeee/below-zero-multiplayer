@@ -48,6 +48,14 @@ func newWorldSessionFixture(t *testing.T) *worldSessionFixture {
 	}
 	srv := New(false)
 	srv.SetWorldManager(manager)
+	t.Cleanup(func() {
+		p := srv.worldPersistence
+		if p != nil {
+			for _, id := range p.activeIDs() {
+				_ = p.detach(id)
+			}
+		}
+	})
 	f := &worldSessionFixture{
 		server:  srv,
 		manager: manager,

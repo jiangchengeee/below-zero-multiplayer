@@ -1,4 +1,6 @@
 import base64
+import errno
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +17,308 @@ def report(role, containers):
         "role": role,
         "containers": containers,
     }
+
+
+class PortTests(unittest.TestCase):
+    def test_kcp_retries_busy_udp_port_only_for_auto_selection(self):
+        with mock.patch.object(run_container_e2e.socket, "socket") as factory:
+            self.assertEqual(7888, run_container_e2e.choose_port(7888, udp=True))
+            factory.assert_not_called()
+            tcp, udp = mock.MagicMock(), mock.MagicMock()
+            factory.side_effect = [tcp, udp, tcp, udp]
+            tcp.__enter__.return_value.getsockname.side_effect = [("", 5001), ("", 5002)]
+            udp.__enter__.return_value.bind.side_effect = [OSError(errno.EADDRINUSE, "busy"), None]
+            self.assertEqual(5002, run_container_e2e.choose_port(0, udp=True))
+
+
+class HandoffTests(unittest.TestCase):
+    def test_loot_must_be_in_exactly_one_inventory(self):
+        uid = "titanium"
+        def inventory(*rows):
+            raw = ("1\n" + "\n".join(rows)).encode()
+            return {"payload": {"payload": base64.urlsafe_b64encode(raw).decode()}}
+
+        item = "INV\ttitanium\t9"
+        state = {
+            "entity:worlditem:titanium": {"payload": {"present": False}},
+            "playerstate:guest": inventory(item, "QUICK\t0\ttitanium"),
+            "playerstate:host": inventory("INV\ttitanium-other\t9"),
+        }
+        read = run_container_e2e.loot_inventory_owner
+        self.assertEqual("guest", read(state, uid))
+        for key, bad in [
+            ("playerstate:guest", inventory()),
+            ("playerstate:guest", inventory(item, item)),
+            ("playerstate:host", inventory("EQUIP\ttitanium\t9")),
+            ("entity:worlditem:titanium", {"payload": {"present": True}}),
+            ("container:box", {"payload": {"items": [{"item_uid": uid}]}}),
+        ]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                read({**state, key: bad}, uid)
+
+    def test_loot_reopen_matches_actual_survivor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoints = root / "worlds/w/checkpoints"
+            checkpoints.mkdir(parents=True)
+            (checkpoints.parent / "manifest.json").write_text(json.dumps({"creator": "original"}))
+            (root / "loss.txt").write_text("ore")
+            (root / "handoff-loot").write_text("guest-lease")
+            (root / "unity-guest.log").write_text("test hold granted: worlditem:ore")
+            for role in ("guest", "host"):
+                (root / f"attempt-{role}.txt").touch()
+            guest = {"identity": "survivor", "containers": []}
+            inv = base64.urlsafe_b64encode(b"1\nINV\tore\t42\n").decode()
+            entities = {
+                "playerstate:survivor": {"payload": {"payload": inv}},
+                "entity:worlditem:ore": {"payload": {"present": False}},
+            }
+            for rev, role in enumerate(("guest", "reopen")):
+                path = checkpoints / f"checkpoint-{rev}.json"
+                path.write_text(json.dumps({"snapshot": {"entities": entities}}))
+                run_container_e2e.record_loot_checkpoint(root, role, guest)
+                (root / f"pickup-{role}.txt").write_text("1")
+            check = run_container_e2e.handoff_loot_errors
+            self.assertEqual([], check(root, guest, guest))
+            (root / "pickup-reopen.txt").write_text("0")
+            self.assertTrue(check(root, guest, guest))
+            (root / "owner-reopen.txt").write_text("host")
+            self.assertIn("争抢物品的重开归属改变", check(root, guest, guest))
+            entities["playerstate:unknown"] = entities.pop("playerstate:survivor")
+            path.write_text(json.dumps({"snapshot": {"entities": entities}}))
+            run_container_e2e.record_loot_checkpoint(root, "reopen", guest)
+            self.assertIn("身份不符", (root / "owner-reopen.txt").read_text())
+
+    def test_third_picker_can_win_but_must_report_the_same_item_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoints = root / "worlds/w/checkpoints"
+            checkpoints.mkdir(parents=True)
+            (checkpoints.parent / "manifest.json").write_text(json.dumps({"creator": "original"}))
+            (root / "loss.txt").write_text("ore")
+            (root / "handoff-loot").write_text("race")
+            (root / "third-picker").touch()
+            for role in ("host", "guest", "member2"):
+                (root / f"attempt-{role}.txt").touch()
+            guest = {"identity": "survivor", "world_id": "w", "containers": []}
+            third = dict(guest, identity="third", ok=True)
+            inv = base64.urlsafe_b64encode(b"1\nINV\tore\t42\n").decode()
+            entities = {
+                "playerstate:third": {"payload": {"payload": inv}},
+                "entity:worlditem:ore": {"payload": {"present": False}},
+            }
+            for rev, role in enumerate(("guest", "reopen")):
+                path = checkpoints / f"checkpoint-{rev}.json"
+                path.write_text(json.dumps({"snapshot": {"entities": entities}}))
+                run_container_e2e.record_loot_checkpoint(root, role, guest, third)
+                (root / f"pickup-{role}.txt").write_text("0")
+            check = run_container_e2e.handoff_loot_errors
+            (root / "pickup-member2.txt").write_text("1")
+            self.assertEqual([], check(root, guest, guest, third))
+            self.assertTrue(check(root, guest, guest))
+            (root / "pickup-member2.txt").write_text("0")
+            self.assertTrue(check(root, guest, guest, third))
+            (root / "pickup-member2.txt").write_text("1")
+            (root / "attempt-member2.txt").unlink()
+            self.assertTrue(check(root, guest, guest, third))
+
+    def test_requires_real_transition_and_final_owners(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory)
+            guest = report("guest", [{"uid": "dest", "items": [{"uid": "item", "tech": 42}]}])
+            guest.update(action_result="item,source,dest", energy=[{"battery": "cell", "charge": 0.55}])
+            reopen = dict(guest)
+            (p / "server.log").write_text("协调者交接")
+            (p / "unity-guest.log").write_text("已接管持久世界协调者")
+            (p / "handoff-cell.txt").write_text("cell|0.55")
+
+            def check():
+                return run_container_e2e.handoff_errors(p, guest, reopen, True)
+
+            self.assertEqual([], check())
+            reopen["energy"] = [{"battery": "cell", "charge": 0.80}]
+            self.assertIn("reopen 未保留交接期间的电池电量", check())
+            reopen["containers"] = guest["containers"] + [
+                {"uid": "source", "items": [{"uid": "item", "tech": 42}]}]
+            self.assertIn("reopen 物品未唯一落入目标容器", check())
+            (p / "server.log").write_text("普通停机")
+            (p / "unity-guest.log").write_text("进入世界")
+            self.assertIn("服务器没有实际交接", check())
+            self.assertIn("客机未确认接管", check())
+
+
+class ConflictTraceTests(unittest.TestCase):
+    def test_requires_matching_repairs_and_no_global_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertTrue(run_container_e2e.check_conflict_trace(root))
+            path = root / "sync-1-guest.log"
+            trace = "".join(f"stage={stage} reason=entry\n" for stage in ("sent", "begin", "completed"))
+            trace += "stage=repair_request reason=container:a\n"
+            path.write_text(trace + "stage=repair_received reason=container:b\n")
+            self.assertTrue(run_container_e2e.check_conflict_trace(root))
+            trace += "stage=repair_received reason=container:a\n"
+            path.write_text(trace)
+            self.assertEqual([], run_container_e2e.check_conflict_trace(root))
+            path.write_text(trace + "stage=sent reason=lease_denied\n")
+            self.assertTrue(run_container_e2e.check_conflict_trace(root))
+
+
+class MotionLatencyTests(unittest.TestCase):
+    def test_pair_across_clients_and_ignore_unmatched_samples(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "unity-host.log").write_text(
+                "BZM-MOVE tx id=1 seq=11 utc=10000\n"
+                "BZM-MOVE tx id=1 seq=22 utc=30000\n"
+                "BZM-MOVE rx id=2 seq=11 utc=30000 applied=60000\n")
+            (path / "unity-guest.log").write_text(
+                "BZM-MOVE tx id=2 seq=11 utc=20000\n"
+                "BZM-MOVE rx id=1 seq=11 utc=20000 applied=40000\n")
+            rows = run_container_e2e.motion_latency(path)
+            self.assertEqual(rows["host"]["matched"], 1)
+            self.assertEqual(rows["host"]["to_handler_ms"]["p95"], 3)
+            self.assertEqual(rows["guest"]["main_queue_ms"]["p95"], 3)
+            self.assertEqual(rows["guest"]["to_receive_ms"]["p95"], 1)
+
+
+class MachineAnimationTests(unittest.TestCase):
+    def test_completion_marker_alone_cannot_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "fx-verified.txt").write_text("ok")
+            errors = run_container_e2e.machine_animation_errors(path)
+            self.assertTrue(any("设备" in error for error in errors))
+            self.assertTrue(any("握姿" in error for error in errors))
+            self.assertTrue(any("Battery" in error for error in errors))
+
+            self.assertTrue(any("打印" in error for error in errors))
+            self.assertTrue(any("Scanner" in error for error in errors))
+
+    def test_progress_without_changed_picture_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for i in range(2):
+                (path / f"SeaTruck-{i}-45.png").write_bytes(b"x" * 600)
+            errors = run_container_e2e.machine_animation_errors(path)
+            self.assertIn("两阶段建造画面完全相同 SeaTruck", errors)
+
+
+class ParkingTests(unittest.TestCase):
+    def test_tilt_reopen_must_preserve_guest_bed_for_the_next_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "ride-parked.txt").write_text("cab\n")
+            checkpoints = root / "worlds/w/checkpoints"
+            checkpoints.mkdir(parents=True)
+            def check(rev, uid):
+                rows = f"1\nCABIN_EXIT\nRESPAWN\t0\t-5\t0\t1\t{uid}\n"
+                encoded = base64.urlsafe_b64encode(rows.encode()).decode()
+                entities = {"playerstate:guest": {"payload": {"payload": encoded}}}
+                (checkpoints / f"checkpoint-{rev}.json").write_text(
+                    json.dumps({"snapshot": {"entities": entities}}))
+                return run_container_e2e.check_exit_checkpoint(root, "guest", "reopen")
+
+            self.assertEqual([], check(1, "cab"))
+            self.assertTrue(check(2, "old-cab"))
+            self.assertTrue(run_container_e2e.check_exit_checkpoint(root, "other", "reopen"))
+
+
+    def test_tilt_requires_unwalkable_connected_cab_and_both_views(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            before = root / "ride-guest-before-exit.txt"
+            before.write_text("walkable=False attached=True attack=False angles=(60,0,0)")
+            for side in ("host", "guest"):
+                for frame in range(3):
+                    (root / f"tilt-{side}-{frame}.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            check = run_container_e2e.tilt_exit_errors
+            self.assertEqual([], check(root))
+            (root / "tilt-guest-1.png").write_bytes(b"broken")
+            self.assertEqual(1, len(check(root)))
+            before.write_text("walkable=True attached=False attack=False angles=(0,0,0)")
+            self.assertEqual(2, len(check(root)))
+
+
+    def test_missing_pose_stale_pose_and_equivalent_rotation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parked = Path(directory) / "ride-parked.txt"
+            parked.write_text("cab\n1\n2\n3\n0\n0\n0\n1\n")
+            checkpoint = Path(directory) / "checkpoint.json"
+            fields = dict(y=2, z=3, qx=0, qy=0, qz=0, qw=-1)
+
+            def check():
+                cab = {"payload": {"present": True, "fields": fields}}
+                checkpoint.write_text(json.dumps({"snapshot": {"entities": {"entity:vehicle:cab": cab}}}))
+                return run_container_e2e.compare_parked_checkpoint(parked, checkpoint)
+
+            self.assertTrue(check())
+            fields["x"] = 129
+            self.assertTrue(check())
+            fields["x"] = 1
+            self.assertFalse(check())
+            fields["qw"] = "NaN"
+            self.assertTrue(check())
+
+
+class FiltrationTraceTests(unittest.TestCase):
+    def test_output_after_snapshot_is_not_part_of_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "filter-reopen.log").write_text(
+                "INFO container-snapshot\nINFO spawn box=b uid=a tech=9\n")
+            (root / "world-reopen.log").write_text("收到 CONT_MOVE sender=1 item=a container=b\n")
+            expected = {"b": {}}
+            self.assertEqual([], run_container_e2e.replay_filtration_outputs(root, expected, 1))
+            self.assertEqual({"b": {}}, expected)
+
+    def test_shutdown_output_requires_producer_ack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "filter-host.log").write_text(
+                "INFO container-snapshot\nINFO spawn box=b uid=a tech=9\n")
+            (root / "result-host.json").write_text('{"player_id": 7}')
+            log = root / "world-host.log"
+            expected = {"b": {}}
+            log.write_text("收到 CONT_MOVE sender=1 item=a container=b\n")
+            self.assertTrue(run_container_e2e.replay_filtration_outputs(root, expected, 1))
+            log.write_text("收到 CONT_MOVE sender=7 item=a container=b\n")
+            self.assertEqual([], run_container_e2e.replay_filtration_outputs(root, expected, 1))
+            self.assertEqual({"b": {"a": (9, "")}}, expected)
+
+    def test_acknowledged_double_salt_across_midnight(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "filter-reopen.log").write_text(
+                "23:59:57.900 INFO spawn box=b uid=a tech=9\n"
+                "00:00:02.900 INFO spawn box=b uid=c tech=9\n")
+            (root / "world-reopen.log").write_text(
+                "收到 CONT_MOVE sender=1 item=a container=b\n"
+                "收到 CONT_MOVE sender=1 item=c container=b\n")
+            errors = run_container_e2e.replay_filtration_outputs(root, {"b": {}}, 1)
+            self.assertEqual(1, len(errors))
+            self.assertIn("重复产出", errors[0])
+            self.assertFalse(run_container_e2e.replay_filtration_outputs(root, {"b": {}}, 1, "100"))
+
+
+    def test_reopen_requires_spawn_and_ack_and_preserves_all_other_items(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            host = report("guest", [{"uid": "box", "items": [{"uid": "kept", "tech": 3}]}])
+            reopened = report("reopen", [{"uid": "box", "items": [
+                {"uid": "kept", "tech": 3}, {"uid": "salt", "tech": 9}]}])
+            reopened["player_id"] = 1
+            def compare():
+                return run_container_e2e.compare_reports(host, reopened, reopen_dir=root)
+            self.assertTrue(compare())
+            (root / "filter-reopen.log").write_text("spawn box=box uid=salt tech=9\n")
+            log = root / "world-reopen.log"
+            log.write_text("收到 CONT_MOVE sender=2 item=salt container=box\n")
+            self.assertTrue(compare())
+            log.write_text("收到 CONT_MOVE sender=1 item=salt container=box\n")
+            self.assertEqual([], compare())
+            reopened["containers"][0]["items"].pop(0)
+            self.assertTrue(compare())
 
 
 class PlatformTests(unittest.TestCase):
@@ -235,28 +539,18 @@ class ReportComparisonTests(unittest.TestCase):
             any("不足 13.5 秒" in error for error in errors))
 
     def idle_physics_reports(self):
-        host = {
-            "ok": True,
-            "action_result": (
-                "seaTruck_idle=0.000|exosuit=exo-1|drop=1.250"
-            ),
-        }
-        guest = {
-            "ok": True,
-            "durable_entities": [{
-                "kind": "vehicle",
-                "uid": "exo-1",
-                "fields": {"docked": "0"},
-            }],
-        }
-        reopen = {
-            "ok": True,
-            "durable_entities": [{
-                "kind": "vehicle",
-                "uid": "exo-1",
-                "fields": {"docked": "0"},
-            }],
-        }
+        def report():
+            return {
+                "ok": True,
+                "durable_entities": [{
+                    "kind": "vehicle",
+                    "uid": "exo-1",
+                    "fields": {"docked": "0"},
+                }],
+            }
+
+        host, guest, reopen = report(), report(), report()
+        host["action_result"] = "seaTruck_idle=0.000|exosuit=exo-1|drop=1.250"
         return host, guest, reopen
 
     def test_idle_physics_requires_stable_truck_and_sinking_exosuit(self):
@@ -274,6 +568,12 @@ class ReportComparisonTests(unittest.TestCase):
             host, guest, reopen)
         self.assertTrue(any("静置漂移" in error for error in errors))
         self.assertTrue(any("docked=0" in error for error in errors))
+
+    def test_idle_physics_rejects_host_redock_after_drop(self):
+        host, guest, reopen = self.idle_physics_reports()
+        host["durable_entities"][0]["fields"]["docked"] = "1"
+        errors = run_container_e2e.compare_idle_physics_acceptance(host, guest, reopen)
+        self.assertTrue(any("host" in error and "docked=0" in error for error in errors))
 
     def test_identical_containers_pass(self):
         containers = [{

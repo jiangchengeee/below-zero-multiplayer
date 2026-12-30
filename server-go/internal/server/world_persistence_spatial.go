@@ -103,7 +103,7 @@ func (p *worldPersistence) updatePosition(
 		if strings.HasPrefix(entity, "entity:") {
 			if reported, loaded := explicitEntityLoaded(
 				entity, state.loadedEntities[playerID], state.loadedKinds[playerID],
-			); reported && !loaded {
+			); reported && !loaded && state.durableEntities[entity].Fields["build"] == "" {
 				continue
 			}
 			key := strings.TrimPrefix(entity, "entity:")
@@ -239,7 +239,7 @@ func (p *worldPersistence) shouldDeliverEntityLocked(
 	}
 	if reported, loaded := explicitEntityLoaded(
 		entity, state.loadedEntities[playerID], state.loadedKinds[playerID],
-	); reported {
+	); reported && state.durableEntities[entity].Fields["build"] == "" {
 		return loaded
 	}
 	position, positioned := state.positions[playerID]
@@ -738,5 +738,52 @@ func buildArtifactRestore(
 		return proto.Build(proto.TypeWorldRestoreGhost, args...)
 	default:
 		return nil
+	}
+}
+
+// A repair is a point read. Do not reset interest, replay private state or
+// mark a loading connection as restored. Missing data is not a tombstone.
+func (s *Server) handleWorldRepair(c *hub.Client, msg proto.Message) {
+	worldID, entity := msg.Arg(0), msg.Arg(1)
+	actor, code := s.sessionActor(c)
+	if code != "" || c.Room.ID != worldID || !s.inWorld[c] {
+		s.worldError(c, "repair", "not_in_session")
+		return
+	}
+	kind, uid, ok := strings.Cut(entity, ":")
+	if !ok || !validDurableUID(uid) || (kind != "container" && kind != "worlditem" && kind != "creature") ||
+		(len(msg.Args) > 2 && (kind != "worlditem" || msg.Arg(2) != "inventory")) {
+		s.worldError(c, "repair", "invalid_entity_kind")
+		return
+	}
+	if kind != "container" {
+		entity = durableEntityKey(kind, uid)
+	}
+	p := s.worldPersistence
+	p.mu.Lock()
+	state := p.active[worldID]
+	var messages [][]byte
+	if state != nil && p.shouldDeliverEntityLocked(state, c.PlayerID, entity, true) {
+		revision := state.store.LatestRevision()
+		messages = loadedEntityRestoreMessages(state, worldID, revision, entity)
+		if len(messages) > 0 && kind == "worlditem" && msg.Arg(2) == "inventory" {
+			// A tombstone alone cannot distinguish winner from loser. Only
+			// the requester receives its own inventory before the item reply.
+			player := state.playerStates[playerStateEntity(actor)]
+			if !player.Present {
+				messages = nil
+			} else {
+				own := proto.Build(proto.TypeWorldRestorePlayerState, worldID, strconv.FormatUint(revision, 10), "1", player.Payload, uid)
+				messages = append([][]byte{own}, messages...)
+			}
+		}
+	}
+	p.mu.Unlock()
+	if len(messages) == 0 {
+		s.worldError(c, "repair", "state_unavailable")
+		return
+	}
+	for _, message := range messages {
+		c.SendMessage(message)
 	}
 }

@@ -1,0 +1,308 @@
+{
+  "base": "4b7d7e1fcc03cd6e9af92bcf6ba2f289af3255e9",
+  "dirty": true,
+  "scope": "本机隔离服与游戏副本。脚本驱动，无真实键鼠、公网或跨机结论。",
+  "audits": {
+    "release": {
+      "sha256": "626e39153c7b64e015bab8ba7065e4dbd5ea29f815c5da8beb9da96f36ab49f3",
+      "production": "0625d14d91eb8552533e0a5c69d90b87641a67e5471cb8a036c99f6134333c61",
+      "e2e": "652173db8b4c338b52477bce8b1c9b0ad72649b9f57aea78b326eddfe853dae3"
+    },
+    "mirror-audit": {
+      "sha256": "c83332e6eed17963d3af7db9dbf1ec5ada74ab469b47c4bc3e2b226362d0fda2",
+      "production": "0625d14d91eb8552533e0a5c69d90b87641a67e5471cb8a036c99f6134333c61",
+      "e2e": "9945726e79e7198be474612b6367dd5b2a48c0c83fde4fd371f277af0d4970a0"
+    },
+    "exit-audit": {
+      "sha256": "10be6ced540528d4e1b6be5d5eb217bdbdaa0ad1e80a79f4fbe03636472f46be",
+      "production": "0625d14d91eb8552533e0a5c69d90b87641a67e5471cb8a036c99f6134333c61",
+      "e2e": "4514b3b338a2fbddf9e8b19b70243db41fe0da4cd0b4201e58503c0d61d79c60"
+    },
+    "return-audit": {
+      "sha256": "463a764f6c4b1fc614af143c73f045465131951fd123cee5bcf67f7e1f0e3dd4",
+      "production": "0625d14d91eb8552533e0a5c69d90b87641a67e5471cb8a036c99f6134333c61",
+      "e2e": "ede3d47022801604ab0b98758317b95a1120b43b814d5acadce6d462fb839c76"
+    }
+  },
+  "checks": {
+    "go": "530dd82a11f8e61fd7cf5c0642f458e457c02377d2a3e44083ed82a161cbcc44",
+    "concurrent": "7bb57246d6e8fa02e47160c039899c3a9287269df69417fd67eba038e08f5f7c",
+    "focused": "94d39ad1f3317149436fc656d8a52be39831a0a76644b9c0732370b9127eb5bd",
+    "tools-final": "885d26011ac42a9a8c5570a4173d7d3c0241910063432e1865e710775aa1b84c",
+    "core": "ff6ce090422d73ae3d87ce63295ac126920c6d7b440a907ed57c7d26e0e135f1",
+    "production": "71dbb3301bf6ffff34746246caa3bdd32591f3bae410e7da6a9691c828d1a7ec",
+    "passed": [
+      "go test -race ./...",
+      "go vet ./...",
+      "TestPickupRaceAndPendingDepositDuringHandoff x5 (host + guest)",
+      "TestConcurrentInventoryClaimsAcrossHandoff x10 (four identities, persistence layer)",
+      "Python 40",
+      "WorldSync.Core 44",
+      "Release BzmE2E=false"
+    ]
+  },
+  "runs": [
+    {
+      "label": "confirmed-kcp",
+      "scenario": "persistent-handoff",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "c7fce470e3f9d1da78066e5260cde63a92e5e1a71207bb17498796b24102ece4",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "460533245cb869fe9fbb029c847729ec4d1365d5a5c5d25ca9a99184abc55c29",
+      "unity-host_sha256": "451cc9c91a5953a10c894f97b7cb4445f2c4733252d399cb3e4f4d05cb7d65c2",
+      "unity-reopen_sha256": "9394013c54bd18d00072416f0db47ba80248ab331666c2219f10cd9dbc4f808b",
+      "audit": "release",
+      "handoff_loot": "race",
+      "interrupt_snapshot": true,
+      "checkpoint_sha256": {
+        "guest": "6895a2c8366365a16bffeb12cab94259ee8f83130f6efb7ff4884cc495d4031f",
+        "reopen": "9ac275190f8fc99a4fa467e23cb67c0c4f4494b777c06edb1c9145e93efea228"
+      },
+      "handoff_seconds": 20.208,
+      "checkpoints": {
+        "guest": {
+          "owner": "host",
+          "guest_inventory": 0
+        },
+        "reopen": {
+          "owner": "host",
+          "guest_inventory": 0
+        }
+      }
+    },
+    {
+      "label": "confirmed-tcp",
+      "scenario": "persistent-handoff",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "0ea0de01ebdb4c88ad24642935ce3ecbebe6250b8992d35586ae3c01aa334ef4",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "23cac35bdae905d1543ee52a66e014330ac8703a9b2193e3ac69c598d0205682",
+      "unity-host_sha256": "99317caa3ea72864aae39eeeaac16b0773b221afce0875bc2192789901905104",
+      "unity-reopen_sha256": "9603040cc011fb53f5465b98b1ae5e214b9eee783db5207118ce48c5676b89dc",
+      "audit": "release",
+      "handoff_loot": "race",
+      "interrupt_snapshot": true,
+      "checkpoint_sha256": {
+        "guest": "b70440c6435415fae37d164fba7fdb1c96975854eb5ddd4f8546ba0293df9773",
+        "reopen": "30db43cc2bd695a6bceb8bd85e4e265e5b20d5131144647e6e07aa71ddf0134e"
+      },
+      "handoff_seconds": 0.312,
+      "checkpoints": {
+        "guest": {
+          "owner": "host",
+          "guest_inventory": 0
+        },
+        "reopen": {
+          "owner": "host",
+          "guest_inventory": 0
+        }
+      }
+    },
+    {
+      "label": "extended",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "7b3ab010925bb7c8829f679ad332ed2178b50b60eab8df45e7a22682d713a24f",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "48bad6ec9cdfa617a48b873c2baeb31a57eaa34e7b73abeaaa9ea6e1deac0757",
+      "unity-host_sha256": "961a2d704ab01907a7b8b9848eb99989020656d410a6db91bf246686229428e2",
+      "unity-reopen_sha256": "f2b326ae494e9b0d6a63435013889a37d63c011e07e6ca02cc683e81d49f8d47",
+      "audit": "release",
+      "seconds_per_leg": 30,
+      "return_leg": false,
+      "before_exit": {},
+      "reports": {
+        "ride-guest-report-guest": "driver=guest role=guest moved=179.60 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=123.4 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+        "ride-guest-report-host": "driver=guest role=host moved=179.60 turn=0.00 drift=1.81 start=(0.1, 0.0, 0.9) end=(0.1, -0.1, -0.9) inside=True visible=True sawPilot=True native=True reactionMs=65.7 remoteMotionMs=201.7 walk=1.80 vertical=0.09",
+        "ride-host-report-guest": "driver=host role=guest moved=179.60 turn=0.00 drift=0.63 start=(0.2, 0.0, 1.1) end=(0.4, 0.0, 1.7) inside=True visible=True sawPilot=True native=True reactionMs=41.9 remoteMotionMs=293.3 walk=0.63 vertical=0.00",
+        "ride-host-report-host": "driver=host role=host moved=179.60 turn=0.00 drift=0.00 start=(0.1, 0.0, 0.9) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=167.0 remoteMotionMs=0.0 walk=0.00 vertical=0.00"
+      },
+      "native-respawn": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.09",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True"
+    },
+    {
+      "label": "priority-tcp",
+      "scenario": "persistent-handoff",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "71aaeb529b9901479fdcbcf6addbfdcf1b05110c8d8997526522e06d171fed31",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "bd2fe06cc7ddd6e69de66715e7cd68790abef5e0a9bf66d21bcfaf05a7e0f6b8",
+      "unity-host_sha256": "a84291d994b01b0a3afddf3397635cf771d14f56ea6763ecebc7e93e3531b558",
+      "unity-reopen_sha256": "8112b1133b5bdbd97f9a3bfc9e1f9157df2aaba01ee96a6c72b31d79b1c3f337",
+      "audit": "mirror-audit",
+      "handoff_loot": "guest-lease",
+      "interrupt_snapshot": true,
+      "checkpoint_sha256": {
+        "guest": "942dcca05326283fd6b965d719f70720ffedd9595af09ed6370487de9350f061",
+        "reopen": "4252209a792925bf408ffe119437e44018960d21b3cbc156e75d1a9ddd535bcf"
+      },
+      "handoff_seconds": 0.413,
+      "checkpoints": {
+        "guest": {
+          "owner": "guest",
+          "guest_inventory": 1
+        },
+        "reopen": {
+          "owner": "guest",
+          "guest_inventory": 1
+        }
+      }
+    },
+    {
+      "label": "priority-kcp",
+      "scenario": "persistent-handoff",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "91bc6eaa860e5be52ddec4fe95413bcd4f3b6ff8e7826146dc377738a9ad3452",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "59e697fe68769d380b3d5c1a23ad602e0b93664914ed29846e0613064ee33d15",
+      "unity-host_sha256": "b871cde95938123daf0990c830adfa8263facff6954951ad6f84d3ccc3711136",
+      "unity-reopen_sha256": "8667e4f669f5f39546d8a4a8dab051b8cfab7a7f1c5cbcd95788a99d586bac55",
+      "audit": "mirror-audit",
+      "handoff_loot": "guest-lease",
+      "interrupt_snapshot": true,
+      "checkpoint_sha256": {
+        "guest": "40adbaa2cd7dc40b9dfccabed01259a699c158591082e8b156dd533699da7344",
+        "reopen": "e8bbf20b03473e6cfbe9bc0c454dadf35b2885954417c9469bd2ff0672f9698f"
+      },
+      "handoff_seconds": 20.075,
+      "checkpoints": {
+        "guest": {
+          "owner": "guest",
+          "guest_inventory": 1
+        },
+        "reopen": {
+          "owner": "guest",
+          "guest_inventory": 1
+        }
+      }
+    },
+    {
+      "label": "four",
+      "scenario": "persistent-four-players",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "c736fbd7df214186721b6bbec2df9d8fafd1d1baa6a22b5778b23c48b733bbd2",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "5bd2cf24e1f20c62adb94a18f6bb2cc3d56d945d8ef009e1e312b72c80fbf56f",
+      "unity-host_sha256": "c14957942049608e237b3b3a49ffa643e4bc0faf20cb18f53efb7263db9592ca",
+      "unity-reopen_sha256": "5240597c842bc85d4a37c9e71c3b7f81b2abfda04226ed536f0f491186203689",
+      "audit": "mirror-audit",
+      "clients": "2 Unity + 2 TCP"
+    },
+    {
+      "label": "combined",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": false,
+      "summary_sha256": "7b61aca0fc463d05416ae4c21c31cc6482b526e15f72b5f645595a7e62f10fd7",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "56738b9c512aec5997c8b0304ef191ba4c04ce8218a4ac491a9c01a7d8db9c79",
+      "unity-host_sha256": "203573c3b2e2c2c72d9ee22777bc2f8003f5365b357f45599c98fdf665735144",
+      "unity-reopen_sha256": "69ad737ff4a82570170e90779d96b2a988c5f60a78c533808c02cab69f344d63",
+      "audit": "mirror-audit",
+      "seconds_per_leg": 30,
+      "return_leg": false,
+      "before_exit": {},
+      "failure": "第二程离座进水，未满足双端留舱条件，未完成停车重开。",
+      "reports": {
+        "ride-guest-report-guest": "driver=guest role=guest moved=257.80 turn=61.95 drift=2.95 start=(0.2, 0.0, 1.1) end=(3.0, -0.5, 0.8) inside=False visible=True sawPilot=False native=True reactionMs=113.8 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+        "ride-guest-report-host": "driver=guest role=host moved=257.80 turn=61.92 drift=1.39 start=(0.1, 0.0, 0.9) end=(0.2, -0.6, -0.3) inside=True visible=False sawPilot=True native=True reactionMs=122.9 remoteMotionMs=189.0 walk=1.77 vertical=0.65",
+        "ride-host-report-guest": "driver=host role=guest moved=275.37 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=75.0 remoteMotionMs=189.2 walk=0.58 vertical=0.00",
+        "ride-host-report-host": "driver=host role=host moved=275.38 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=122.9 remoteMotionMs=0.0 walk=0.00 vertical=0.00"
+      },
+      "native-respawn": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+      "joint-host": "gap=0.0001",
+      "extra_flags": "--settle 4 --after-action 5 --solo-launch --race-loot --death-loss --inject-module-gap --build-vehicle"
+    },
+    {
+      "label": "repeat",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": false,
+      "summary_sha256": "1986222a0ab5a19734cbedc006862745020f5aa24cb75279e54dfed6b665a47f",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "f8358f360d39d26268a05f92ba0284a899089dece200bb1c3212dbdb5b145a90",
+      "unity-host_sha256": "289b0ff14657f03e4793c154063bc32d23cf80d4d72b37b50564bef15f276716",
+      "unity-reopen_sha256": "3bd683f7905faf4fedd321a58d31f38abee524b12f3a626131abe9183dffc8f4",
+      "audit": "exit-audit",
+      "seconds_per_leg": 30,
+      "return_leg": false,
+      "before_exit": {
+        "ride-guest-before-exit": "walkable=False attached=True attack=False angles=(60.2, 283.0, 359.5) position=(-774.4, -4.4, -476.2)",
+        "ride-host-before-exit": "walkable=True attached=True attack=False angles=(0.0, 270.0, 0.0) position=(-516.6, -5.8, -475.0)"
+      },
+      "failure": "第二程离座进水，未满足双端留舱条件，未完成停车重开。",
+      "reports": {
+        "ride-guest-report-guest": "driver=guest role=guest moved=257.81 turn=61.57 drift=2.95 start=(0.2, 0.0, 1.1) end=(3.0, -0.5, 0.8) inside=False visible=True sawPilot=False native=True reactionMs=129.5 remoteMotionMs=0.0 walk=0.00 vertical=0.00 visibleOutside=False underwater=True",
+        "ride-guest-report-host": "driver=guest role=host moved=257.81 turn=61.54 drift=1.39 start=(0.1, 0.0, 0.9) end=(0.2, -0.6, -0.3) inside=True visible=False sawPilot=True native=True reactionMs=44.7 remoteMotionMs=269.9 walk=1.76 vertical=0.64 visibleOutside=True underwater=False",
+        "ride-host-report-guest": "driver=host role=guest moved=275.37 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=56.9 remoteMotionMs=119.2 walk=0.58 vertical=0.00 visibleOutside=False underwater=False",
+        "ride-host-report-host": "driver=host role=host moved=275.38 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=59.5 remoteMotionMs=0.0 walk=0.00 vertical=0.00 visibleOutside=False underwater=False"
+      },
+      "native-respawn": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+      "joint-host": "gap=0.0000",
+      "extra_flags": "--settle 4 --after-action 5 --solo-launch --race-loot --death-loss --inject-module-gap --build-vehicle"
+    },
+    {
+      "label": "shorter",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "a9889f37ef4676b861be434422b2d4b47e0edd82a7ec0e2d5ff9c03240bb2c67",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "5d5ff1c3c218ed911f1dc2dafc2fde36cf93814916be32858472cd57c147aee2",
+      "unity-host_sha256": "4d2501eea0d7c739cfee63c6d26b50ab4770890d2da2380b25df73adaedffc8f",
+      "unity-reopen_sha256": "5cb92c266d4c75d949761c4d665512f237b750505e455f20b268f14a27814c90",
+      "audit": "exit-audit",
+      "seconds_per_leg": 15,
+      "return_leg": false,
+      "before_exit": {
+        "ride-guest-before-exit": "walkable=True attached=True attack=False angles=(0.0, 270.1, 0.0) position=(-517.5, -5.7, -474.9)",
+        "ride-host-before-exit": "walkable=True attached=True attack=False angles=(0.0, 270.1, 0.0) position=(-379.8, -5.8, -475.0)"
+      },
+      "reports": {
+        "ride-guest-report-guest": "driver=guest role=guest moved=137.68 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=113.8 remoteMotionMs=0.0 walk=0.00 vertical=0.00 visibleOutside=False underwater=False",
+        "ride-guest-report-host": "driver=guest role=host moved=137.68 turn=0.00 drift=1.19 start=(0.1, 0.0, 0.9) end=(0.1, -0.1, -0.2) inside=True visible=True sawPilot=True native=True reactionMs=47.5 remoteMotionMs=181.6 walk=1.19 vertical=0.09 visibleOutside=False underwater=False",
+        "ride-host-report-guest": "driver=host role=guest moved=138.55 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=14.7 remoteMotionMs=114.7 walk=0.58 vertical=0.00 visibleOutside=False underwater=False",
+        "ride-host-report-host": "driver=host role=host moved=138.55 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=44.5 remoteMotionMs=0.0 walk=0.00 vertical=0.00 visibleOutside=False underwater=False"
+      },
+      "native-respawn": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "joint-host": "gap=0.0000",
+      "extra_flags": "--settle 4 --after-action 5 --solo-launch --race-loot --death-loss --inject-module-gap --build-vehicle"
+    },
+    {
+      "label": "return",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "d35baf8cd29c7e394f29e51a26da2db99b55c0879f00137c868695f84196e509",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "0e500a4964d74c8e2b2c093a75528f5c1681e480ae79d496f667fea47456a0c1",
+      "unity-host_sha256": "6a840d488cab08e7eb0cfc03198b165035be53721464594774e3c4235be9b763",
+      "unity-reopen_sha256": "5d50a548f0e14be8c55b3a87f60ec4415104f43841b1df8574c7a7d9345874ac",
+      "audit": "return-audit",
+      "seconds_per_leg": 30,
+      "return_leg": true,
+      "before_exit": {
+        "ride-guest-before-exit": "walkable=True attached=True attack=False angles=(0.0, 270.0, 0.0) position=(-240.3, -5.9, -475.0)",
+        "ride-host-before-exit": "walkable=True attached=True attack=False angles=(0.0, 270.0, 0.0) position=(-515.7, -5.8, -475.0)"
+      },
+      "reports": {
+        "ride-guest-report-guest": "driver=guest role=guest moved=275.38 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=128.3 remoteMotionMs=0.0 walk=0.00 vertical=0.00 visibleOutside=False underwater=False reverseMeters=275.38",
+        "ride-guest-report-host": "driver=guest role=host moved=275.38 turn=0.00 drift=2.05 start=(0.1, 0.0, 0.9) end=(0.2, -0.1, -1.1) inside=True visible=True sawPilot=True native=True reactionMs=15.9 remoteMotionMs=310.5 walk=2.05 vertical=0.09 visibleOutside=False underwater=False reverseMeters=275.38",
+        "ride-host-report-guest": "driver=host role=guest moved=274.45 turn=0.00 drift=0.58 start=(0.2, 0.0, 1.1) end=(-0.4, 0.0, 1.1) inside=True visible=True sawPilot=True native=True reactionMs=45.2 remoteMotionMs=219.4 walk=0.58 vertical=0.00 visibleOutside=False underwater=False",
+        "ride-host-report-host": "driver=host role=host moved=274.46 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=141.5 remoteMotionMs=0.0 walk=0.00 vertical=0.00 visibleOutside=False underwater=False"
+      },
+      "native-respawn": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "joint-host": "gap=0.0000",
+      "extra_flags": "--settle 4 --after-action 5 --solo-launch --race-loot --death-loss --inject-module-gap --build-vehicle"
+    }
+  ],
+  "excluded": "早期 race-tcp 原型缺少独立检查点复核。首次 15 秒对照因测试端口占用未启动。"
+}

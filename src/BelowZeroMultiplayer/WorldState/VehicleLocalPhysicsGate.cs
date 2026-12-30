@@ -1,6 +1,6 @@
+using System.Reflection;
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 
 namespace BelowZeroMultiplayer.WorldState
@@ -30,10 +30,6 @@ namespace BelowZeroMultiplayer.WorldState
         }
 
         private readonly Plugin _plugin;
-        private static readonly FieldInfo DockBayField =
-            typeof(Dockable).GetField(
-                "bay",
-                BindingFlags.Instance | BindingFlags.NonPublic);
         private readonly Dictionary<int, FrozenForces> _forces =
             new Dictionary<int, FrozenForces>();
         private readonly Dictionary<int, bool> _bodyFrozen =
@@ -46,6 +42,23 @@ namespace BelowZeroMultiplayer.WorldState
         private readonly HashSet<int> _seenBodies = new HashSet<int>();
         private readonly HashSet<int> _seenDocks = new HashSet<int>();
         private float _timer;
+        private float _refreshAt;
+        private SeaTruckSegment[] _trucks;
+        private Hoverbike[] _bikes;
+        private Exosuit[] _suits;
+        private static bool _added;
+
+        [HarmonyLib.HarmonyPatch]
+        private static class VehicleLoaded
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                yield return HarmonyLib.AccessTools.Method(typeof(SeaTruckSegment), "Start");
+                yield return HarmonyLib.AccessTools.Method(typeof(Exosuit), "OnEnable");
+                yield return HarmonyLib.AccessTools.Method(typeof(Hoverbike), "Start");
+            }
+            private static void Postfix() { _added = true; }
+        }
 
         public VehicleLocalPhysicsGate(Plugin plugin)
         {
@@ -60,6 +73,9 @@ namespace BelowZeroMultiplayer.WorldState
         public void ResetSession()
         {
             RestoreAll();
+            _trucks = null;
+            _suits = null;
+            _bikes = null;
             _intentionalUndocks.Clear();
             _seen.Clear();
             _seenBodies.Clear();
@@ -82,12 +98,24 @@ namespace BelowZeroMultiplayer.WorldState
             _seen.Clear();
             _seenBodies.Clear();
 
-            SeaTruckSegment[] trucks =
-                UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+            // Cache discovery only. Ownership, child bodies, attachment and
+            // gravity are still checked on each physics gate tick.
+            if (_trucks == null || _added || Time.unscaledTime >= _refreshAt)
+            {
+                _trucks = UnityEngine.Object.FindObjectsOfType<SeaTruckSegment>();
+                _suits = UnityEngine.Object.FindObjectsOfType<Exosuit>();
+                _bikes = UnityEngine.Object.FindObjectsOfType<Hoverbike>();
+                _refreshAt = Time.unscaledTime + 0.5f;
+                _added = false;
+            }
+            SeaTruckSegment[] trucks = _trucks;
             for (int i = 0; i < trucks.Length; i++)
             {
                 SeaTruckSegment segment = trucks[i];
-                if (segment == null) continue;
+                if (segment == null || !segment.gameObject.activeInHierarchy) continue;
+                if (_plugin.Vehicles.NativeLaunch(Plugin.UidOf(segment.transform))) continue;
+                if (segment.isFrontConnected && !segment.IsDocking())
+                    UnitySeaTruckTopology.AlignModule(segment);
                 SeaTruckSegment main = MainCab(segment);
                 string mainUid = main != null
                     ? Plugin.UidOf(main.transform) : "";
@@ -103,11 +131,11 @@ namespace BelowZeroMultiplayer.WorldState
                     docked, false);
             }
 
-            Exosuit[] suits = UnityEngine.Object.FindObjectsOfType<Exosuit>();
+            Exosuit[] suits = _suits;
             for (int i = 0; i < suits.Length; i++)
             {
                 Exosuit suit = suits[i];
-                if (suit == null) continue;
+                if (suit == null || !suit.gameObject.activeInHierarchy) continue;
                 string uid = Plugin.UidOf(suit.transform);
                 Dockable dock = FindDockable(suit);
                 bool docked = EffectiveDocked(dock);
@@ -119,12 +147,11 @@ namespace BelowZeroMultiplayer.WorldState
                     docked, true);
             }
 
-            Hoverbike[] bikes =
-                UnityEngine.Object.FindObjectsOfType<Hoverbike>();
+            Hoverbike[] bikes = _bikes;
             for (int i = 0; i < bikes.Length; i++)
             {
                 Hoverbike bike = bikes[i];
-                if (bike == null) continue;
+                if (bike == null || !bike.gameObject.activeInHierarchy) continue;
                 string uid = Plugin.UidOf(bike.transform);
                 Dockable dock = FindDockable(bike);
                 bool docked = EffectiveDocked(dock);
@@ -245,10 +272,10 @@ namespace BelowZeroMultiplayer.WorldState
         private static void EnsureNativeAttachment(
             Dockable dock, Transform vehicle)
         {
-            if (dock == null || vehicle == null || DockBayField == null)
+            if (dock == null || vehicle == null)
                 return;
             SeaTruckDockingBay bay =
-                DockBayField.GetValue(dock) as SeaTruckDockingBay;
+                VehicleDocking.Bay(dock) as SeaTruckDockingBay;
             if (bay == null || bay.dockingPosition == null) return;
             if (vehicle.parent != bay.dockingPosition)
                 vehicle.SetParent(bay.dockingPosition, false);

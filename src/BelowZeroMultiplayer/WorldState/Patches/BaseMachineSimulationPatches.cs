@@ -184,6 +184,7 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         private static void Postfix(CrafterLogic __instance, bool __result)
         {
             if (!__result || __instance == null) return;
+            Plugin.ObservePrint(__instance);
             string uid = UnityBaseMachineWorld.CrafterUid(__instance);
             if (string.IsNullOrEmpty(uid)) return;
             BaseMachineActivity.MarkLocal(__instance);
@@ -198,8 +199,7 @@ namespace BelowZeroMultiplayer.WorldState.Patches
         private static bool Prefix(FiltrationMachine __instance)
         {
             string uid = UnityBaseMachineWorld.FiltrationUid(__instance);
-            if (string.IsNullOrEmpty(uid)) return true;
-            bool allowed = Plugin.CanRunNativeMachineAI("basemachine:" + uid);
+            bool allowed = Plugin.CanAdvanceFiltration(uid);
 #if BZM_E2E
             if (!allowed) BaseMachineActivity.NoteBlockedFiltrationUpdate();
 #endif

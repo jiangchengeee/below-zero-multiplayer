@@ -47,8 +47,9 @@ namespace BelowZeroMultiplayer.WorldState
         public void Apply(string domain, string key, string value, bool exists)
         {
             string composite = domain + "|" + key;
-            _pending[composite] = new PendingValue(domain, key, value, exists);
-            TryApply(composite, _pending[composite]);
+            var pending = new PendingValue(domain, key, value, exists);
+            if (TryApply(pending)) _pending.Remove(composite);
+            else _pending[composite] = pending;
         }
 
         public void FlushPending()
@@ -64,7 +65,7 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 PendingValue pending;
                 if (!_pending.TryGetValue(ready[i], out pending)) continue;
-                if (TryApply(ready[i], pending)) _pending.Remove(ready[i]);
+                if (TryApply(pending)) _pending.Remove(ready[i]);
             }
         }
 
@@ -140,6 +141,10 @@ namespace BelowZeroMultiplayer.WorldState
 
         private bool ApplyProgress(PendingValue pending)
         {
+            if (pending.Domain == StoryGoalDomain && StoryGoalManager.main == null) return false;
+            if (pending.Domain == PdaLogDomain && !PDALog.initialized) return false;
+            // A snapshot describes membership. Replaying native completion
+            // events can grant rewards even for already-completed goals.
             RunApplying(delegate
             {
                 switch (pending.Domain)
@@ -149,20 +154,23 @@ namespace BelowZeroMultiplayer.WorldState
                         if (!int.TryParse(pending.Key, NumberStyles.Integer,
                             CultureInfo.InvariantCulture, out rawTech)) return;
                         TechType tech = (TechType)rawTech;
+                        if (KnownTech.Contains(tech) == pending.Exists) return;
                         if (pending.Exists) KnownTech.Add(tech, false, false);
                         else KnownTech.Remove(tech);
                         break;
                     case StoryGoalDomain:
                         StoryGoalManager goals = StoryGoalManager.main;
-                        if (goals == null) return;
+                        if (goals.IsGoalComplete(pending.Key) == pending.Exists) return;
                         if (pending.Exists) goals.OnGoalComplete(pending.Key);
                         else goals.OnGoalReset(pending.Key);
                         break;
                     case PdaLogDomain:
+                        if (PDALog.Contains(pending.Key) == pending.Exists) return;
                         if (pending.Exists) PDALog.Add(pending.Key, false);
                         else PDALog.Remove(pending.Key);
                         break;
                     case EncyclopediaDomain:
+                        if (PDAEncyclopedia.ContainsEntry(pending.Key) == pending.Exists) return;
                         if (pending.Exists) PDAEncyclopedia.Add(pending.Key, false, false);
                         else PDAEncyclopedia.Remove(pending.Key);
                         break;
@@ -171,7 +179,7 @@ namespace BelowZeroMultiplayer.WorldState
             return true;
         }
 
-        private bool TryApply(string composite, PendingValue pending)
+        private bool TryApply(PendingValue pending)
         {
             if (pending.Domain == TimeDomain) return ApplyTime(pending);
             return ApplyProgress(pending);

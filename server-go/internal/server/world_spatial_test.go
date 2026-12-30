@@ -313,3 +313,48 @@ func TestExplicitLoadedFarBaseRestoresWithoutMovingPlayer(t *testing.T) {
 		t.Fatalf("explicit loaded far base live update = %#v", live)
 	}
 }
+
+func TestPassengerPoseUsesWorldPositionAndVerifiedDriver(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	msg := proto.Message{Type: proto.TypePos, Args: strings.Fields("0 500 -9 1 45 cab 1 0 -3 5 1")}
+	if err := proto.ValidateClientMessage(msg); err != nil {
+		t.Fatal(err)
+	}
+	f.server.handlePos(f.member, msg, 0)
+	assertSessionMessage(t, f.host, "POS 2 500 -9 1 45 cab 1 0 -3 5 0")
+	acquireSimulationKind(t, f, f.member, "drive", "vehicle:cab", "exclusive")
+	drainSessionMessages(f.host)
+	f.server.handlePos(f.member, msg, 0)
+	assertSessionMessage(t, f.host, "POS 2 500 -9 1 45 cab 1 0 -3 5 1")
+	msg.Args[6] = "NaN"
+	f.server.handlePos(f.member, msg, 0)
+	assertSessionMessage(t, f.host, "POS 2 500 -9 1 45")
+	msg.Args = msg.Args[:9]
+	if proto.ValidateClientMessage(msg) == nil {
+		t.Fatal("partial cabin anchor accepted")
+	}
+}
+
+func TestLoadingMemberNotVisibleUntilInWorld(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	delete(f.server.inWorld, f.member)
+	pos := proto.Message{Type: proto.TypePos, Args: strings.Fields("0 -180 -5 -490 0")}
+	for _, seq := range []uint32{0, 1} {
+		f.server.handlePos(f.member, pos, seq)
+		f.server.handleAnim(f.member, proto.Message{Type: proto.TypeAnim, Args: []string{"is_underwater=1"}}, seq)
+		f.server.handleHand(f.member, proto.Message{Type: proto.TypeHand, Args: []string{"Seaglide"}}, seq)
+	}
+	select {
+	case raw := <-f.host.Send:
+		t.Fatalf("loading player leaked: %s", raw)
+	default:
+	}
+	f.server.handleInWorld(f.member)
+	assertSessionMessage(t, f.host, "INWORLD 2 guest")
+	f.server.handlePos(f.member, pos, 0)
+	assertSessionMessage(t, f.host, "POS 2 -180 -5 -490 0")
+}

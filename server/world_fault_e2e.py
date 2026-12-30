@@ -32,9 +32,7 @@ def enter_world(client: WorldClient, world_id: str, owner: bool) -> None:
     opened = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
     if opened[0] == "WORLD_ERROR":
         raise RuntimeError(f"{client.name}: world entry failed {opened[1:]}")
-    client.send("WORLD_RESTORE_REQ", world_id)
-    collect_restore(client, world_id)
-    client.send("INWORLD")
+    client.restore_and_enter(world_id)
 
 
 def restore(
@@ -184,9 +182,13 @@ def run(binary: Path, work: Path, port: int) -> dict:
         host.acquire_lease(machine, expect_granted=False)
 
         # The dropped live delta is recovered from materialized server state.
-        # Machine continuous values use the documented 2-second dirty batch:
-        # the next sample after the window flushes the latest water/salt pair.
-        time.sleep(2.2)
+        # The timer must commit water without a subsequent message or restore.
+        manifest = root / world_id / "manifest.json"
+        deadline = time.monotonic() + 4
+        while json.loads(manifest.read_text())["latest_revision"] == 1 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        if json.loads(manifest.read_text())["latest_revision"] != 2:
+            raise RuntimeError("idle timer did not commit exactly one machine batch")
         guest.send(
             "ENTITY_FIELDS", "basemachine", "fault-machine",
             "salt_time", "1",
@@ -210,7 +212,9 @@ def run(binary: Path, work: Path, port: int) -> dict:
                 "guest resync did not recover the dropped machine delta: "
                 f"revision={machine_restore.revision} "
                 f"entities={machine_restore.durable_entities}")
-        if machine_restore.revision != 2:
+        if machine_restore.durable_entities["basemachine|fault-machine"].get("salt_time") != "1":
+            raise RuntimeError("restore did not flush the next machine batch")
+        if machine_restore.revision != 3:
             raise RuntimeError(
                 f"machine mutations produced unexpected revision "
                 f"{machine_restore.revision}")
@@ -274,7 +278,6 @@ def run(binary: Path, work: Path, port: int) -> dict:
         # ownership moves to the guest.
         creature = "creature:fault-creature"
         host.acquire_simulation(creature)
-        host.acquire_lease(creature)
         host.send(
             "ENTITY_FIELDS", "creature", "fault-creature",
             "health", "0.8", "maxhealth", "100", "dead", "0",
@@ -291,19 +294,17 @@ def run(binary: Path, work: Path, port: int) -> dict:
         )
         host_proxy.add_rule(
             "c2s",
-            "ENTITY_FIELDS creature fault-creature aggression 0.9",
+            "CREATURE_PATCH stale fault-creature aggression 0.9",
             "delay",
             delay_seconds=1.5,
         )
         host.send(
-            "ENTITY_FIELDS", "creature", "fault-creature",
+            "CREATURE_PATCH", "stale", "fault-creature",
             "aggression", "0.9",
         )
         host.release_simulation(creature)
-        host.release_lease(creature)
         settle_proxy()
         guest.acquire_simulation(creature)
-        guest.acquire_lease(creature, ttl_ms=10000)
         guest.send(
             "ENTITY_FIELDS", "creature", "fault-creature",
             "aggression", "0.1",
@@ -317,15 +318,9 @@ def run(binary: Path, work: Path, port: int) -> dict:
                 and field(message, "aggression") == "0.1"
             ),
         )
-        host.wait_for(
-            {"LEASE_DENIED"},
-            timeout=4.0,
-            predicate=lambda message: (
-                len(message) >= 4
-                and message[2] == creature
-                and message[3] == "not_owned"
-            ),
-        )
+        denied = host.wait_for({"CREATURE_RESULT"}, timeout=4.0)
+        if denied != ["CREATURE_RESULT", "stale", "fault-creature", "simulation_not_owned"]:
+            raise RuntimeError(f"stale creature owner denial mismatch: {denied}")
         host.acquire_simulation(creature, expect_granted=False)
 
         # Trigger the documented dirty-batch flush with the next real sample.

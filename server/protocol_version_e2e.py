@@ -20,7 +20,7 @@ from world_restart_e2e import (
     stop_server,
 )
 
-PROTOCOL_VERSION = "3"
+PROTOCOL_VERSION = "4"
 IDENTITY = "anon:74f9c1a83bd47e2e9613a6f4d2e8c105"
 
 
@@ -85,7 +85,7 @@ def main() -> int:
             ),
             handshake_case(
                 port, "previous-client",
-                ["Explorer-4C2A", IDENTITY, "2"],
+                ["Explorer-4C2A", IDENTITY, "3"],
             ),
             handshake_case(
                 port, "newer-client",
@@ -103,7 +103,7 @@ def main() -> int:
                 "PROTOCOL_REJECTED", "version_required", "0", PROTOCOL_VERSION]:
             raise RuntimeError(f"malformed response: {by_name['malformed-version']}")
         if by_name["previous-client"]["response"] != [
-                "PROTOCOL_REJECTED", "version_mismatch", "2",
+                "PROTOCOL_REJECTED", "version_mismatch", "3",
                 PROTOCOL_VERSION]:
             raise RuntimeError(
                 f"previous client response: {by_name['previous-client']}")

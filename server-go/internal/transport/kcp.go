@@ -120,15 +120,25 @@ func newKCPConn(s *kcp.UDPSession, l *kcpListener) *kcpConn {
 	return &kcpConn{s: s, r: bufio.NewReader(s), l: l}
 }
 
+// ReadSessionMessage applies a shorter inactivity limit only after INWORLD.
+// Non-KCP transports and save transfers keep their own framing and deadlines.
+func ReadSessionMessage(conn Conn, inWorld bool) ([]byte, error) {
+	if c, ok := conn.(*kcpConn); ok && inWorld {
+		// Ten missing two-second heartbeats, matching the client gameplay timeout.
+		return c.readWithin(20 * time.Second)
+	}
+	return conn.ReadMessage()
+}
+
 func (c *kcpConn) ReadMessage() ([]byte, error) {
-	// 60 秒没收到任何东西 → 认为这条连接死了（客户端每 2 秒有 PING 心跳，不会误判）。
-	// 这样重连之后，旧的 KCP 会话/房间成员会被清掉。
-	_ = c.s.SetReadDeadline(time.Now().Add(60 * time.Second))
-	line, err := readBoundedLine(c.r)
-	if err != nil {
+	return c.readWithin(60 * time.Second)
+}
+
+func (c *kcpConn) readWithin(limit time.Duration) ([]byte, error) {
+	if err := c.s.SetReadDeadline(time.Now().Add(limit)); err != nil {
 		return nil, err
 	}
-	return line, nil
+	return readBoundedLine(c.r)
 }
 
 func (c *kcpConn) WriteMessage(msg []byte) error {

@@ -126,6 +126,11 @@ func (s *Server) handleSimRelease(c *hub.Client, msg proto.Message) {
 	}
 	if s.worldSimulations.Release(
 		scopedLeaseEntity(c.Room.ID, msg.Arg(0)), string(actor), c.PlayerID) {
+		if p := s.worldPersistence; p != nil && strings.HasPrefix(msg.Arg(0), "vehicle:") {
+			if err := p.flushParkedVehicle(c.Room.ID, strings.TrimPrefix(msg.Arg(0), "vehicle:")); err != nil {
+				s.worldError(c, "vehicle", "state_write_failed")
+			}
+		}
 		s.broadcastSimChanged(c.Room.ID, msg.Arg(0), 0, "", "", 0)
 	}
 }
@@ -159,7 +164,7 @@ func (s *Server) canWriteSimulation(
 }
 
 // canPublishVehicleMotion protects the legacy high-frequency ENT/VEHH lanes.
-// Protocol v3 has no rolling-upgrade compatibility mode: in a persistent
+// Protocol v4 has no rolling-upgrade compatibility mode: in a persistent
 // World only the current sticky driver may publish vehicle motion or HUD state.
 func (s *Server) canPublishVehicleMotion(c *hub.Client, uid string) bool {
 	if c == nil || c.Room == nil || uid == "" {

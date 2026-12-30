@@ -7,16 +7,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/proto"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worlddelta"
+	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldlease"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/worldspatial"
 )
-
-const energyWriteInterval = 2 * time.Second
 
 type persistedEnergySlot struct {
 	OwnerUID   string  `json:"owner_uid"`
@@ -179,7 +177,7 @@ func (p *worldPersistence) applyEnergy(
 }
 
 func (p *worldPersistence) authorizeEnergyMutation(
-	worldID string, actor identity.ID, playerID int, msg proto.Message,
+	worldID string, actor identity.ID, playerID int, msg proto.Message, grant *worldlease.PendingGrant,
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -192,10 +190,33 @@ func (p *worldPersistence) authorizeEnergyMutation(
 		return nil
 	}
 	entity := "energy:" + ownerUID
-	if err := p.leases.Authorize(
-		scopedLeaseEntity(worldID, entity), actor, playerID,
+	if err := p.leases.AuthorizePending(
+		scopedLeaseEntity(worldID, entity), actor, playerID, grant,
 	); err != nil {
 		return fmt.Errorf("lease %s: %w", entity, err)
+	}
+	if msg.Type == proto.TypeEnergySet {
+		return p.checkBatterySources(worldID, state, actor, playerID, msg.Arg(2), true)
+	}
+	return nil
+}
+
+func (p *worldPersistence) checkBatterySources(worldID string, state *persistentWorldState, actor identity.ID, playerID int, uid string, fromBox bool) error {
+	if fromBox {
+		for box, items := range state.containers {
+			if _, ok := items[uid]; ok {
+				if err := p.leases.CheckSource(scopedLeaseEntity(worldID, "container:"+box), actor, playerID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for _, slot := range state.energy {
+		if slot.Exists && slot.BatteryUID == uid {
+			if err := p.leases.CheckSource(scopedLeaseEntity(worldID, "energy:"+slot.OwnerUID), actor, playerID); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -262,11 +283,10 @@ func (p *worldPersistence) applyEnergyLocked(
 		previous.BatteryUID == slot.BatteryUID && previous.TechType == slot.TechType
 	if slot.Exists && sameBattery && len(claimedContainerUIDs) == 0 &&
 		len(clearedSlots) == 0 {
-		last := state.energyWroteAt[key]
-		if !last.IsZero() && time.Since(last) < energyWriteInterval {
-			state.energyDirty[key] = dirtyEnergySlot{Slot: slot, Actor: actor}
-			return nil
-		}
+		state.energyDirty[key] = dirtyEnergySlot{Slot: slot, Actor: actor}
+		state.energy[key] = slot
+		p.scheduleFlushLocked(worldID, state)
+		return nil
 	}
 	if slot.Exists {
 		return p.persistEnergyClaimLocked(
@@ -324,8 +344,8 @@ func (p *worldPersistence) persistEnergyClaimLocked(
 		changes = append(changes, containerChange(
 			uid, containers[uid], cell, known))
 	}
-	result, err := state.store.Apply(
-		state.nextActionID("energy-claim"), actor, state.epoch, changes,
+	result, err := state.commitPlacement(
+		state.nextActionID("energy-claim"), actor, changes, target.BatteryUID,
 	)
 	if err != nil {
 		return err
@@ -336,7 +356,6 @@ func (p *worldPersistence) persistEnergyClaimLocked(
 		if cell, ok := worldspatial.ParseCellKey(slot.Cell); ok {
 			state.energyCells[key] = cell
 		}
-		state.energyWroteAt[key] = time.Now()
 		delete(state.energyDirty, key)
 	}
 	for _, uid := range containerKeys {
@@ -435,7 +454,6 @@ func (p *worldPersistence) persistEnergySnapshotLocked(
 				if cell, ok := worldspatial.ParseCellKey(slot.Cell); ok {
 					state.energyCells[key] = cell
 				}
-				state.energyWroteAt[key] = time.Now()
 				delete(state.energyDirty, key)
 			} else if strings.HasPrefix(change.Entity, "container:") {
 				uid := strings.TrimPrefix(change.Entity, "container:")
@@ -502,7 +520,6 @@ func (p *worldPersistence) persistEnergySlotsLocked(
 			if cell, ok := worldspatial.ParseCellKey(slots[key].Cell); ok {
 				state.energyCells[key] = cell
 			}
-			state.energyWroteAt[key] = time.Now()
 			delete(state.energyDirty, key)
 		}
 		if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {

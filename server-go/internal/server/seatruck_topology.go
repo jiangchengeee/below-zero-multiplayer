@@ -52,7 +52,7 @@ func (s *Server) handleSeaTruckTopologyFields(
 			generation = previous + 1
 		}
 	}
-	changed, err := s.worldPersistence.applyDurableEntity(
+	changed, _, err := s.worldPersistence.applyDurableEntity(
 		c.Room.ID, actor, "seatrucktopology", "world",
 		map[string]string{
 			"generation": strconv.FormatUint(generation, 10),

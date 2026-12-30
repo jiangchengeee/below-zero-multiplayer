@@ -22,6 +22,8 @@ namespace BelowZeroMultiplayer
         /// <summary>收到这条消息的时刻（距 Plugin.Clock 启动的秒数）。
         /// 位置插值要用"到达时刻"，不是"被处理的时刻"。</summary>
         public double RecvTime;
+        internal uint TraceSeq;
+        internal long TraceReceived;
 
         public string Arg(int i)
         {
@@ -90,7 +92,7 @@ namespace BelowZeroMultiplayer
     public class Net
     {
         // ---- 配置 ----
-        public const int ProtocolVersion = 3;
+        public const int ProtocolVersion = 4;
 
         public string Host = "127.0.0.1";
         public int Port = 7888;
@@ -99,10 +101,7 @@ namespace BelowZeroMultiplayer
         public int SendIntervalMs = 100;
 
         /// <summary>位置来源。返回 null = 还没拿到位置，先不发。</summary>
-        public Func<Vector3?> GetPosition;
-
-        /// <summary>朝向来源（度）。返回 0 就朝北。</summary>
-        public Func<float> GetYaw;
+        internal Func<PlayerPose?> GetPosition;
 
         // "tcp" = 原来的 TCP 一条长连接；"kcp" = UDP（KCP 可靠通道 + 裸 UDP 不可靠通道）
         public string Transport = "tcp";
@@ -112,7 +111,7 @@ namespace BelowZeroMultiplayer
         private Socket _kcpSocket;
         private kcp2k.Kcp _kcp;
         private long _unrelSeq;
-        private readonly Dictionary<int, uint> _rawLastSeq = new Dictionary<int, uint>();
+        private readonly Dictionary<long, uint> _rawLastSeq = new Dictionary<long, uint>();
         private readonly StringBuilder _kcpLineBuf = new StringBuilder();
         private readonly System.Random _rng = new System.Random();
 
@@ -259,7 +258,9 @@ namespace BelowZeroMultiplayer
                 SendReliableCore(line + "\n");
                 return;
             }
-            try { s.Send(bytes); } catch { }
+            long sent = type == "ENT" && seq % 11 == 0 ? DateTime.UtcNow.Ticks : 0;
+            try { s.Send(bytes); } catch { return; }
+            if (sent != 0) Plugin.Log.LogInfo($"BZM-MOVE tx id={_playerId} seq={seq} utc={sent}");
         }
 
         // ---------------- 连接 + 接收 ----------------
@@ -410,15 +411,24 @@ namespace BelowZeroMultiplayer
             if (!int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out senderId)) return;
             if (senderId == 0 || senderId == _playerId) return;
 
-            // 规则 5：每个 sender 维护 lastSeq；seq <= lastSeq 的旧包/重复包直接丢
+            // POS and ENT originate on different threads. A newer animation
+            // or position must not invalidate an in-flight vehicle sample.
+            int stream = parts[2] == "POS" ? 0 : parts[2] == "ENT" ? 1
+                : parts[2] == "ANIM" ? 2 : 3;
+            long key = ((long)senderId << 2) | (uint)stream;
             uint last;
-            if (_rawLastSeq.TryGetValue(senderId, out last) && seq <= last) return;
-            _rawLastSeq[senderId] = seq;
+            if (_rawLastSeq.TryGetValue(key, out last) && unchecked((int)(seq - last)) <= 0) return;
+            _rawLastSeq[key] = seq;
 
             NetMessage m = new NetMessage();
             m.RecvTime = Plugin.Clock.Elapsed.TotalSeconds;
             m.Session = Interlocked.Read(ref _session);
             m.Type = parts[2];
+            if (m.Type == "ENT" && seq % 11 == 0)
+            {
+                m.TraceSeq = seq;
+                m.TraceReceived = DateTime.UtcNow.Ticks;
+            }
             m.Args = new string[parts.Length - 3];
             for (int i = 3; i < parts.Length; i++)
             {
@@ -448,7 +458,7 @@ namespace BelowZeroMultiplayer
                     _kcpSocket = sock;
 
                     uint conv = (uint)_rng.Next(1, int.MaxValue);
-                    if ((conv & 0xFF) == 0xF7) conv ^= 0x100;   // 别和裸包的 rawMagic 撞
+                    if ((conv & 0xFF) == 0xF7) conv ^= 1;   // 别和裸包的 rawMagic 撞
 
                     kcp2k.Kcp k = new kcp2k.Kcp(conv, KcpOutput);
                     k.SetNoDelay(1, 10, 2, true);   // 回退：开拥塞控制后上传也变慢了(26s→40s)。存档 blob 已改走 TCP
@@ -467,17 +477,23 @@ namespace BelowZeroMultiplayer
 
                     byte[] dbuf = new byte[4096];
                     byte[] rbuf = new byte[65536];
-                    long lastRecv = Environment.TickCount;
-                    long lastPing = 0;
+                    long lastRecv = Plugin.Clock.ElapsedMilliseconds;
+                    long lastPing = lastRecv;
+                    uint transportAt = 0, previousRto = 0;
+                    int peakPending = 0;
 
                     while (_running && !_protocolRejected)
                     {
-                        if (sock.Available > 0)
+                        // Drain a bounded burst before sleeping. A catch-up
+                        // snapshot can queue many datagrams ahead of live ENT.
+                        int packets = 0;
+                        while (packets < 64 && sock.Available > 0)
                         {
+                            packets++;
                             int n = sock.Receive(dbuf);
                             if (n > 0)
                             {
-                                lastRecv = Environment.TickCount;
+                                lastRecv = Plugin.Clock.ElapsedMilliseconds;
                                 if (dbuf[0] == 0xF7) HandleRawDatagram(dbuf, n);
                                 else lock (_writeLock) { k.Input(dbuf, 0, n); }
                             }
@@ -486,6 +502,7 @@ namespace BelowZeroMultiplayer
                         uint now = (uint)Plugin.Clock.ElapsedMilliseconds;
                         lock (_writeLock)
                         {
+                            peakPending = Math.Max(peakPending, k.WaitSnd);
                             k.Update(now);
                             k.Flush();
                         }
@@ -500,22 +517,31 @@ namespace BelowZeroMultiplayer
                             if (_protocolRejected) break;
                         }
 
-                        if (Environment.TickCount - lastPing > 2000)
+                        if (now - transportAt >= 5000)
                         {
-                            lastPing = Environment.TickCount;
-                            SendReliable("PING");   // 心跳（服务器会忽略；KCP 的 ACK 也算“收到”）
+                            Plugin.Log.LogInfo($"BZM-KCP rttMs={k.rx_srtt} pendingMax={peakPending} timeoutRetransmits={k.xmit - previousRto} inbox={_inbox.Count}");
+                            previousRto = k.xmit;
+                            peakPending = 0;
+                            transportAt = now;
+                        }
+
+                        long elapsed = Plugin.Clock.ElapsedMilliseconds;
+                        if (elapsed - lastPing >= 2000)
+                        {
+                            lastPing = elapsed;
+                            SendReliable("PING");   // 服务端按可靠消息刷新读超时。
                         }
 
                         // 加载存档时主线程卡住 30~60s，这期间可能收不到包 → 不要把连接判死
                         // （重连会拿到新的 playerId → 房间状态被清 → 窗口就卡在那了）
                         int timeoutMs = Plugin.IsLoadingScene ? 180000 : 20000;
-                        if (Environment.TickCount - lastRecv > timeoutMs)
+                        if (elapsed - lastRecv > timeoutMs)
                         {
                             Plugin.Log.LogWarning("BZM: KCP " + (timeoutMs / 1000) + " 秒没收到任何包 → 重连");
                             break;
                         }
 
-                        Thread.Sleep(2);
+                        if (packets < 64) Thread.Sleep(2);
                     }
                 }
                 catch (Exception e)
@@ -545,16 +571,11 @@ namespace BelowZeroMultiplayer
                 {
                     if (_connected && _playerId != 0 && GetPosition != null)
                     {
-                        Vector3? p = GetPosition();
-                        if (p.HasValue)
+                        PlayerPose? pose = GetPosition();
+                        if (pose.HasValue)
                         {
-                            Vector3 v = p.Value;
-                            float yaw = GetYaw != null ? GetYaw() : 0f;
-                            Send("POS", _playerId.ToString(),
-                                v.x.ToString("F1", CultureInfo.InvariantCulture),
-                                v.y.ToString("F1", CultureInfo.InvariantCulture),
-                                v.z.ToString("F1", CultureInfo.InvariantCulture),
-                                yaw.ToString("F1", CultureInfo.InvariantCulture));
+                            MotionTiming.Record(MotionTiming.Stage.PoseAge, pose.Value.Captured);
+                            Send("POS", pose.Value.Args(_playerId));
                         }
                     }
                 }

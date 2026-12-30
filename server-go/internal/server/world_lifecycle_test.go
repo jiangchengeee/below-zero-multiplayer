@@ -278,3 +278,120 @@ func TestStaleCleanupCannotRevokeReconnectedConnection(t *testing.T) {
 		t.Fatalf("current connection resource lease was not revoked: %v", err)
 	}
 }
+
+func TestHandoffDuringSnapshots(t *testing.T) {
+	for _, route := range []string{"box-last", "tool-last", "released"} {
+		t.Run(route, func(t *testing.T) {
+			f := newWorldSessionFixture(t)
+			f.openAndRead(t, f.host, false)
+			f.openAndRead(t, f.member, true)
+			f.markRestored(t, f.host)
+			f.markRestored(t, f.member)
+			f.acquireLease(t, f.member, "box", "container:box")
+			f.acquireLease(t, f.member, "tool", "energy:tool")
+			s, id := f.server, f.record.ID
+			begin := proto.Message{Args: []string{"pending"}}
+			s.handleContSyncBegin(f.host, begin)
+			s.handleEnergySyncBegin(f.host, begin)
+			s.handleCont(f.host, proto.Message{Type: proto.TypeContSync,
+				Args: []string{"old", "pending", "0", "1", "stale", "42", ""}})
+			s.handleEnergy(f.host, proto.Message{Type: proto.TypeEnergySnapshot,
+				Args: []string{"pending", "old", "0", "stale-cell", "42", "0.5"}})
+			box := proto.Message{Type: proto.TypeContMove, Args: []string{"cell", "box", "42"}}
+			tool := proto.Message{Type: proto.TypeEnergySet, Args: []string{"tool", "0", "cell", "42", "0.7"}}
+			if route == "box-last" {
+				s.handleEnergy(f.member, tool)
+				s.handleCont(f.member, box)
+			} else {
+				s.handleCont(f.member, box)
+				s.handleEnergy(f.member, tool)
+			}
+			if route == "released" {
+				for _, key := range []string{"container:box", "energy:tool"} {
+					s.handleLeaseRelease(f.member, proto.Message{Args: []string{key}})
+				}
+			}
+			state := s.worldPersistence.active[id]
+			if len(state.containerSyncs) != 1 || len(state.energySyncs) != 1 || len(s.containerSyncs[id].buffered) != 1 || len(s.energySyncs[id].buffered) != 1 {
+				t.Fatal("missing snapshot or queued mutation before handoff")
+			}
+			drainSessionMessages(f.member)
+			s.leaveRoom(f.host, "disconnected")
+			if !f.member.Room.IsHost(f.member.PlayerID) || s.containerSyncs[id] != nil || s.energySyncs[id] != nil || len(state.containerSyncs)+len(state.energySyncs) != 0 {
+				t.Fatal("handoff left the old snapshot barriers active")
+			}
+			first, second := box.Type, tool.Type
+			switch route {
+			case "box-last":
+				first, second = second, first
+			case "released":
+				first, second = proto.TypeLeaseDenied, proto.TypeLeaseDenied
+			}
+			for _, want := range []string{first, second, proto.TypeWorldCoordinator, proto.TypeRoomLeft} {
+				if got := assertSessionMessage(t, f.member, ""); got.Type != want {
+					t.Fatalf("got %v, want %s", got, want)
+				}
+			}
+			check := func() {
+				t.Helper()
+				state := s.worldPersistence.active[id]
+				_, inBox := state.containers["box"]["cell"]
+				slot := state.energy[energyKey("tool", 0)]
+				if inBox != (route == "box-last") || slot.Exists != (route == "tool-last") ||
+					(slot.Exists && slot.BatteryUID != "cell") || len(state.containers["old"]) != 0 ||
+					state.energy[energyKey("old", 0)].Exists {
+					t.Fatalf("unexpected state after handoff: box=%v slot=%+v", inBox, slot)
+				}
+			}
+			check()
+			revision := state.store.LatestRevision()
+			if err := s.worldPersistence.detach(id); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.worldPersistence.prepare(id, revision); err != nil {
+				t.Fatal(err)
+			}
+			check()
+		})
+	}
+}
+
+func TestHandoffPreservesOrderedItemTransfer(t *testing.T) {
+	f := newWorldSessionFixture(t)
+	f.openAndRead(t, f.host, false)
+	f.openAndRead(t, f.member, true)
+	f.markRestored(t, f.host)
+	f.markRestored(t, f.member)
+	s, id := f.server, f.record.ID
+	f.acquireLease(t, f.member, "source", "container:source")
+	f.acquireLease(t, f.member, "dest", "container:dest")
+	f.acquireLease(t, f.host, "third", "container:third")
+	move := func(to string) proto.Message {
+		return proto.Message{Type: proto.TypeContMove, Args: []string{"item", to, "42"}}
+	}
+	s.handleCont(f.member, move("source"))
+	s.handleContSyncBegin(f.host, proto.Message{Args: []string{"partial"}})
+	s.handleCont(f.member, proto.Message{Type: proto.TypeContTake, Args: []string{"item", "source"}})
+	s.handleLeaseRelease(f.member, proto.Message{Args: []string{"container:source", "source"}})
+	drainSessionMessages(f.host)
+	s.handleCont(f.host, move("third"))
+	if got := assertSessionMessage(t, f.host, ""); got.Type != proto.TypeLeaseDenied {
+		t.Fatal("another player used pending take")
+	}
+	s.handleCont(f.member, move("dest"))
+	s.handleLeaseRelease(f.member, proto.Message{Args: []string{"container:dest", "dest"}})
+	if len(s.containerSyncs[id].worldMutations) != 2 {
+		t.Fatal("valid take/move not queued")
+	}
+	drainSessionMessages(f.member)
+	s.leaveRoom(f.host, "disconnected")
+	for _, kind := range []string{proto.TypeContTake, proto.TypeContMove, proto.TypeWorldCoordinator} {
+		if got := assertSessionMessage(t, f.member, ""); got.Type != kind {
+			t.Fatalf("got %v want %s", got, kind)
+		}
+	}
+	boxes := s.worldPersistence.active[id].containers
+	if _, ok := boxes["dest"]["item"]; !ok || len(boxes["source"])+len(boxes["third"]) != 0 {
+		t.Fatal("incorrect final item owner")
+	}
+}

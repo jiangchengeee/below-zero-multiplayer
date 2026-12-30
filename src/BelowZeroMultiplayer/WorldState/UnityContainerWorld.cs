@@ -417,7 +417,7 @@ namespace BelowZeroMultiplayer.WorldState
 
             foreach (SyncContainerItem item in desired.Items.Values)
             {
-                Pickupable pickupable = Plugin.FindPickupableByUid(item.ItemUid);
+                Pickupable pickupable = WorldItems.FindPickupableByUid(item.ItemUid);
                 if (pickupable != null) InstallInItemsContainer(container, pickupable);
                 else SpawnMissing(containerUid, item, desired.Version, false);
             }
@@ -454,7 +454,7 @@ namespace BelowZeroMultiplayer.WorldState
                 if (occupied != null && occupied.item != null
                     && ItemUid(occupied.item) == wanted.ItemUid) continue;
 
-                Pickupable pickupable = Plugin.FindPickupableByUid(wanted.ItemUid);
+                Pickupable pickupable = WorldItems.FindPickupableByUid(wanted.ItemUid);
                 if (pickupable != null) InstallInEquipment(equipment, wanted.Slot, pickupable);
                 else SpawnMissing(containerUid, wanted, desired.Version, true);
             }

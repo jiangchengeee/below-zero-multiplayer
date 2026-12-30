@@ -181,10 +181,7 @@ func (r *Registry) Renew(
 }
 
 func (r *Registry) Authorize(entity, holder string, playerID int) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.pruneLocked(r.now())
-	current, exists := r.leases[entity]
+	current, exists := r.Get(entity)
 	if !exists || current.Holder != holder || current.PlayerID != playerID {
 		return ErrNoOwner
 	}
@@ -194,8 +191,11 @@ func (r *Registry) Authorize(entity, holder string, playerID int) error {
 func (r *Registry) Get(entity string) (Lease, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.pruneLocked(r.now())
 	lease, ok := r.leases[entity]
+	if ok && !leaseActive(lease, r.now()) {
+		delete(r.leases, entity)
+		return Lease{}, false
+	}
 	return lease, ok
 }
 

@@ -22,6 +22,7 @@ import (
 const playerStateSchemaVersion = 1
 
 type persistedPlayerState struct {
+	items         map[string]bool
 	SchemaVersion int    `json:"schema_version,omitempty"`
 	Present       bool   `json:"present"`
 	Payload       string `json:"payload,omitempty"`
@@ -41,6 +42,7 @@ func validatePlayerState(raw []byte) error {
 		return errors.New("invalid player state header")
 	}
 	seenItems := make(map[string]bool)
+	var cabin, outside, bed, seenRespawn bool
 	for _, line := range lines[1:] {
 		if line == "" {
 			continue
@@ -89,8 +91,18 @@ func validatePlayerState(raw []byte) error {
 				available < 0 || capacity < 0 || available > capacity+0.05 {
 				return errors.New("invalid oxygen values")
 			}
+		case "CABIN_EXIT":
+			if len(parts) != 1 || outside {
+				return errors.New("invalid cabin exit")
+			}
+			outside = true
+		case "CABIN":
+			if cabin || len(parts) != 2 || !validDurableUID(parts[1]) {
+				return errors.New("invalid cabin")
+			}
+			cabin = true
 		case "RESPAWN":
-			if len(parts) != 6 {
+			if seenRespawn || len(parts) != 6 {
 				return errors.New("invalid respawn state")
 			}
 			for index := 1; index <= 3; index++ {
@@ -105,9 +117,14 @@ func validatePlayerState(raw []byte) error {
 				strings.ContainsAny(parts[5], "\r\n\x00") {
 				return errors.New("invalid respawn interior")
 			}
+			seenRespawn = true
+			bed = parts[4] == "1" && validDurableUID(parts[5])
 		default:
 			return errors.New("unknown player state record")
 		}
+	}
+	if outside && (cabin || !bed) {
+		return errors.New("cabin exit requires one respawn interior")
 	}
 	return nil
 }
@@ -125,6 +142,11 @@ func validPlayerItem(uid, techRaw string) bool {
 	return err == nil && tech >= 0
 }
 
+func newPlayerState(raw []byte) persistedPlayerState {
+	digest := sha256.Sum256(raw)
+	return persistedPlayerState{SchemaVersion: playerStateSchemaVersion, Present: true, Payload: base64.RawURLEncoding.EncodeToString(raw), Fingerprint: hex.EncodeToString(digest[:]), items: inventoryItems(raw)}
+}
+
 func (p *worldPersistence) applyPlayerState(
 	worldID string, actor identity.ID, raw []byte,
 ) error {
@@ -138,17 +160,14 @@ func (p *worldPersistence) applyPlayerState(
 		return errors.New("world persistence session is not active")
 	}
 	entity := playerStateEntity(actor)
-	digest := sha256.Sum256(raw)
-	fingerprint := hex.EncodeToString(digest[:])
-	current := state.playerStates[entity]
-	if current.Present && current.Fingerprint == fingerprint {
-		return nil
+	next := newPlayerState(raw)
+	var correction error
+	if conflicts := state.inventoryConflicts(entity, next.items); len(conflicts) > 0 {
+		next = newPlayerState(removeInventoryItems(raw, conflicts))
+		correction = errItemClaimed
 	}
-	next := persistedPlayerState{
-		SchemaVersion: playerStateSchemaVersion,
-		Present:       true,
-		Payload:       base64.RawURLEncoding.EncodeToString(raw),
-		Fingerprint:   fingerprint,
+	if current := state.playerStates[entity]; current.Present && current.Fingerprint == next.Fingerprint {
+		return correction
 	}
 	payload, err := json.Marshal(next)
 	if err != nil {
@@ -165,7 +184,10 @@ func (p *worldPersistence) applyPlayerState(
 	}
 	state.nextMutation++
 	state.playerStates[entity] = next
-	return p.recordMutationLocked(worldID, state, result.Revision)
+	if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {
+		return err
+	}
+	return correction
 }
 
 func decodePersistedPlayerState(
@@ -194,6 +216,7 @@ func decodePersistedPlayerState(
 			state.Fingerprint != hex.EncodeToString(digest[:]) {
 			return persistedPlayerState{}, errors.New("invalid persisted player state")
 		}
+		state.items = inventoryItems(raw)
 	}
 	return state, nil
 }
@@ -215,6 +238,20 @@ func (s *Server) handlePlayerState(c *hub.Client, msg proto.Message) {
 	if err := s.worldPersistence.applyPlayerState(
 		c.Room.ID, actor, raw,
 	); err != nil {
+		if errors.Is(err, errItemClaimed) {
+			p := s.worldPersistence
+			p.mu.Lock()
+			state := p.active[c.Room.ID]
+			if state != nil {
+				saved := state.playerStates[playerStateEntity(actor)]
+				if saved.Present {
+					sendRestorePlayerState(c, c.Room.ID, state.store.LatestRevision(), saved)
+				}
+			}
+			p.mu.Unlock()
+			s.worldError(c, "player", "item_claimed")
+			return
+		}
 		log.Printf("[玩家] 私人状态写入失败: %v", err)
 		s.worldError(c, "player", "state_write_failed")
 	}
@@ -232,4 +269,21 @@ func sendRestorePlayerState(
 		args = append(args, state.Payload)
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldRestorePlayerState, args...))
+}
+
+func (s persistedPlayerState) holdsItem(uid, tech string) bool {
+	if !s.Present || !s.items[uid] {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(s.Payload)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		cols := strings.Split(line, "\t")
+		if len(cols) >= 3 && (cols[0] == "INV" || cols[0] == "EQUIP") && cols[1] == uid && cols[2] == tech {
+			return true
+		}
+	}
+	return false
 }

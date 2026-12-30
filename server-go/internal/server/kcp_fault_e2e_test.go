@@ -304,7 +304,7 @@ type kcpE2EClient struct {
 }
 
 func newKCPClient(
-	t *testing.T, proxy *udpFaultProxy, conv uint32, name string,
+	t *testing.T, addr *net.UDPAddr, conv uint32, name string,
 ) *kcpE2EClient {
 	t.Helper()
 	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
@@ -313,10 +313,10 @@ func newKCPClient(
 	}
 	mux := &rawPacketMux{
 		conn: udp,
-		addr: proxy.address(),
+		addr: addr,
 		raw:  make(chan []byte, 256),
 	}
-	session, err := kcp.NewConn4(conv, proxy.address(), nil, 0, 0, false, mux)
+	session, err := kcp.NewConn4(conv, addr, nil, 0, 0, false, mux)
 	if err != nil {
 		_ = udp.Close()
 		t.Fatal(err)
@@ -409,11 +409,11 @@ func messageField(message proto.Message, name string) string {
 }
 
 func helloKCP(
-	t *testing.T, proxy *udpFaultProxy, conv uint32, name, identity string,
+	t *testing.T, addr *net.UDPAddr, conv uint32, name, identity string,
 	tcpAddress net.Addr,
 ) (*kcpE2EClient, string) {
 	t.Helper()
-	client := newKCPClient(t, proxy, conv, name)
+	client := newKCPClient(t, addr, conv, name)
 	client.id = identity
 	client.send(proto.TypeHello, name, identity,
 		strconv.Itoa(proto.ProtocolVersion))
@@ -543,69 +543,7 @@ func TestKCPFaultCoverageForP2State(t *testing.T) {
 	if testing.Short() {
 		t.Skip("KCP fault integration takes about 10 seconds")
 	}
-	store, err := worldstore.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := New(false)
-	srv.SetWorldManager(worldmanager.New(store))
-
-	kcpListener, err := transport.ListenKCP(
-		"127.0.0.1:0", srv.HandleRaw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer kcpListener.Close()
-	tcpListener, err := transport.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tcpListener.Close()
-	go func() {
-		for {
-			conn, err := kcpListener.Accept()
-			if err != nil {
-				return
-			}
-			go srv.HandleConn(conn)
-		}
-	}()
-	go func() {
-		for {
-			conn, err := tcpListener.Accept()
-			if err != nil {
-				return
-			}
-			go srv.HandleConn(conn)
-		}
-	}()
-	defer srv.Shutdown()
-
-	proxy := startUDPFaultProxy(t, kcpListener.Addr().(*net.UDPAddr))
-	defer proxy.close()
-	host, worldID := helloKCP(
-		t, proxy, 1, "kcp-host",
-		"anon:11111111111111111111111111111111", tcpListener.Addr())
-	defer host.close()
-	guest := newKCPClient(t, proxy, 2, "kcp-guest")
-	guest.id = "anon:22222222222222222222222222222222"
-	defer guest.close()
-	guest.send(proto.TypeHello, "kcp-guest", guest.id,
-		strconv.Itoa(proto.ProtocolVersion))
-	welcome := guest.waitFor(8*time.Second, nil, proto.TypeWelcome)
-	guest.playerID, _ = strconv.Atoi(welcome.Arg(0))
-
-	host.enterWorld(worldID, true)
-	guest.send(proto.TypePos, "0", "0", "0", "0", "0")
-	guest.send(proto.TypeWorldJoin, worldID)
-	joined := guest.waitFor(8*time.Second, nil,
-		proto.TypeWorldOpened, proto.TypeWorldError)
-	if joined.Type == proto.TypeWorldError {
-		t.Fatalf("guest join failed: %v", joined.Args)
-	}
-	guest.restore(worldID)
-	guest.send(proto.TypeInWorld)
-
+	host, guest, worldID, proxy := openKCPPair(t, true)
 	machine := "basemachine:kcp-fault-machine"
 	host.acquireSimulation(machine, true)
 	host.acquireLease(machine, true)
@@ -655,23 +593,24 @@ func TestKCPFaultCoverageForP2State(t *testing.T) {
 
 	creature := "creature:kcp-fault-creature"
 	host.acquireSimulation(creature, true)
-	host.acquireLease(creature, true)
-	host.send(proto.TypeEntityFields, "creature", "kcp-fault-creature",
+	host.send(proto.TypeCreaturePatch, "patch-0", "kcp-fault-creature",
 		"health", "0.8", "maxhealth", "100", "dead", "0",
 		"aggression", "0.4", "action", "idle")
 	guest.waitField(8*time.Second, "creature", "kcp-fault-creature",
 		"health", "0.8")
+	result := host.waitFor(8*time.Second, nil, proto.TypeCreatureResult)
+	if result.Arg(0) != "patch-0" || result.Arg(1) != "kcp-fault-creature" || result.Arg(2) != "buffered" {
+		t.Fatalf("unexpected creature result: %#v", result)
+	}
 	host.send(proto.TypeSimRelease, creature)
-	host.send(proto.TypeLeaseRelease, creature)
 	time.Sleep(100 * time.Millisecond)
 	guest.acquireSimulation(creature, true)
-	guest.acquireLease(creature, true)
-	guest.send(proto.TypeEntityFields, "creature", "kcp-fault-creature",
+	guest.send(proto.TypeCreaturePatch, "patch-1", "kcp-fault-creature",
 		"aggression", "0.1")
 	host.waitField(8*time.Second, "creature", "kcp-fault-creature",
 		"aggression", "0.1")
 	time.Sleep(2200 * time.Millisecond)
-	guest.send(proto.TypeEntityFields, "creature", "kcp-fault-creature",
+	guest.send(proto.TypeCreaturePatch, "patch-2", "kcp-fault-creature",
 		"health", "0.7")
 	host.waitField(8*time.Second, "creature", "kcp-fault-creature",
 		"health", "0.7")
@@ -761,4 +700,82 @@ rawDone:
 		t.Fatal(err)
 	}
 	t.Logf("KCP_FAULT_REPORT=%s", report)
+}
+
+func openKCPPair(t *testing.T, faults bool) (*kcpE2EClient, *kcpE2EClient, string, *udpFaultProxy) {
+	store, err := worldstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(false)
+	srv.SetWorldManager(worldmanager.New(store))
+
+	kcpListener, err := transport.ListenKCP(
+		"127.0.0.1:0", srv.HandleRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { kcpListener.Close() })
+	tcpListener, err := transport.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tcpListener.Close() })
+	go func() {
+		for {
+			conn, err := kcpListener.Accept()
+			if err != nil {
+				return
+			}
+			go srv.HandleConn(conn)
+		}
+	}()
+	go func() {
+		for {
+			conn, err := tcpListener.Accept()
+			if err != nil {
+				return
+			}
+			go srv.HandleConn(conn)
+		}
+	}()
+	t.Cleanup(func() { srv.Shutdown() })
+
+	addr := kcpListener.Addr().(*net.UDPAddr)
+	var proxy *udpFaultProxy
+	if faults {
+		proxy = startUDPFaultProxy(t, addr)
+		t.Cleanup(proxy.close)
+		addr = proxy.address()
+	}
+	host, worldID := helloKCP(
+		t, addr, 1, "kcp-host",
+		"anon:11111111111111111111111111111111", tcpListener.Addr())
+	t.Cleanup(host.close)
+	guest := newKCPClient(t, addr, 2, "kcp-guest")
+	guest.id = "anon:22222222222222222222222222222222"
+	t.Cleanup(guest.close)
+	guest.send(proto.TypeHello, "kcp-guest", guest.id,
+		strconv.Itoa(proto.ProtocolVersion))
+	welcome := guest.waitFor(8*time.Second, nil, proto.TypeWelcome)
+	guest.playerID, _ = strconv.Atoi(welcome.Arg(0))
+
+	host.enterWorld(worldID, true)
+	// A reply on the same ordered connection proves INWORLD reached dispatch
+	// before the second connection tries to join under injected reordering.
+	host.send(proto.TypeWorldList)
+	host.waitFor(8*time.Second, nil, proto.TypeWorldListEnd)
+	guest.send(proto.TypePos, "0", "0", "0", "0", "0")
+	guest.send(proto.TypeWorldJoin, worldID)
+	joined := guest.waitFor(8*time.Second, nil,
+		proto.TypeWorldOpened, proto.TypeWorldError)
+	if joined.Type == proto.TypeWorldError {
+		t.Fatalf("guest join failed: %v", joined.Args)
+	}
+	guest.restore(worldID)
+	guest.send(proto.TypeInWorld)
+	guest.send(proto.TypeWorldList)
+	guest.waitFor(8*time.Second, nil, proto.TypeWorldListEnd)
+
+	return host, guest, worldID, proxy
 }

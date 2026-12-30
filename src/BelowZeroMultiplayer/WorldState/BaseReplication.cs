@@ -112,7 +112,7 @@ namespace BelowZeroMultiplayer.WorldState
                     ActiveInHierarchy = true,
                 });
             }
-            _plugin.ReportLoadedEntities("base", samples);
+            _plugin.Presence.ReportLoadedEntities("base", samples);
         }
 
         public void ReportEntityCells()
@@ -132,7 +132,7 @@ namespace BelowZeroMultiplayer.WorldState
                     ActiveInHierarchy = true,
                 });
             }
-            _plugin.ReportEntityCells(samples);
+            _plugin.Presence.ReportEntityCells(samples);
         }
 
         public void ForgetLocalBase(string key)

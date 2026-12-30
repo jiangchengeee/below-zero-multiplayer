@@ -32,7 +32,18 @@ var (
 	ErrKindChange = errors.New("release the lease before changing its kind")
 )
 
+// PendingGrant belongs only to mutations already validated before a snapshot
+// barrier. A normal, request-bound release finishes the send, not the write.
+type PendingGrant struct {
+	entity    string
+	holder    identity.ID
+	playerID  int
+	completed bool
+}
+
 type Lease struct {
+	pending   *PendingGrant
+	requestID string
 	Entity    string      `json:"entity"`
 	Holder    identity.ID `json:"holder"`
 	PlayerID  int         `json:"player_id"`
@@ -61,6 +72,11 @@ func New() *Registry {
 func (r *Registry) Acquire(
 	entity string, holder identity.ID, playerID int, kind Kind, ttl time.Duration,
 ) (Lease, error) {
+	return r.AcquireRequest(entity, holder, playerID, kind, ttl, "")
+}
+
+// AcquireRequest binds a late release to the grant it was issued for.
+func (r *Registry) AcquireRequest(entity string, holder identity.ID, playerID int, kind Kind, ttl time.Duration, requestID string) (Lease, error) {
 	if entity == "" || len(entity) > 1024 || !holder.Valid() || playerID <= 0 ||
 		(kind != Transient && kind != Exclusive) || ttl < MinTTL || ttl > MaxTTL {
 		return Lease{}, ErrInvalid
@@ -94,7 +110,7 @@ func (r *Registry) Acquire(
 	}
 	lease := Lease{
 		Entity: entity, Holder: holder, PlayerID: playerID,
-		Kind: kind, ExpiresAt: now.Add(ttl),
+		Kind: kind, ExpiresAt: now.Add(ttl), requestID: requestID,
 	}
 	active[holder] = lease
 	r.leases[entity] = active
@@ -121,6 +137,61 @@ func (r *Registry) Renew(
 	return lease, nil
 }
 
+// CheckSource protects an implicitly cleared battery source. An idle source
+// needs no second grant, but another session's active edit must win.
+func (r *Registry) CheckSource(entity string, holder identity.ID, playerID int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, lease := range r.pruneEntityLocked(entity, r.now()) {
+		if lease.Holder != holder || lease.PlayerID != playerID {
+			return ErrBusy
+		}
+	}
+	return nil
+}
+
+// TrackPending pins the grant identity without extending its TTL or blocking
+// another editor after release. All access to the token is under r.mu.
+func (r *Registry) TrackPending(entity string, holder identity.ID, playerID int) *PendingGrant {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	active := r.pruneEntityLocked(entity, r.now())
+	lease, ok := active[holder]
+	if !ok || lease.PlayerID != playerID {
+		return nil
+	}
+	if lease.pending == nil {
+		lease.pending = &PendingGrant{entity: entity, holder: holder, playerID: playerID}
+		active[holder] = lease
+	}
+	return lease.pending
+}
+
+func (r *Registry) AuthorizePending(entity string, holder identity.ID, playerID int, grant *PendingGrant) error {
+	if grant == nil {
+		return r.Authorize(entity, holder, playerID)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if grant.entity != entity || grant.holder != holder || grant.playerID != playerID ||
+		playerID < r.highSeenLocked(entity, holder) {
+		return ErrNoLease
+	}
+	active := r.pruneEntityLocked(entity, r.now())
+	if lease, ok := active[holder]; ok && lease.pending == grant {
+		return nil
+	}
+	if !grant.completed {
+		return ErrNoLease
+	}
+	for _, lease := range active {
+		if lease.Holder != holder || lease.PlayerID != playerID {
+			return ErrBusy
+		}
+	}
+	return nil
+}
+
 // Authorize verifies that holder may mutate entity through a current lease.
 func (r *Registry) Authorize(entity string, holder identity.ID, playerID int) error {
 	r.mu.Lock()
@@ -134,12 +205,19 @@ func (r *Registry) Authorize(entity string, holder identity.ID, playerID int) er
 }
 
 func (r *Registry) Release(entity string, holder identity.ID, playerID int) bool {
+	return r.ReleaseRequest(entity, holder, playerID, "")
+}
+
+func (r *Registry) ReleaseRequest(entity string, holder identity.ID, playerID int, requestID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	active := r.pruneEntityLocked(entity, r.now())
 	lease, exists := active[holder]
-	if !exists || lease.PlayerID != playerID {
+	if !exists || lease.PlayerID != playerID || (requestID != "" && lease.requestID != requestID) {
 		return false
+	}
+	if requestID != "" && lease.pending != nil {
+		lease.pending.completed = true
 	}
 	delete(active, holder)
 	if len(active) == 0 {
@@ -229,6 +307,18 @@ func (r *Registry) Prune() int {
 		removed += before - len(active)
 	}
 	return removed
+}
+
+// OwnerPlayerID is a diagnostic snapshot, never an authorization check.
+func (r *Registry) OwnerPlayerID(entity string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, lease := range r.leases[entity] {
+		if lease.ExpiresAt.After(r.now()) {
+			return lease.PlayerID
+		}
+	}
+	return 0
 }
 
 func (r *Registry) List() []Lease {

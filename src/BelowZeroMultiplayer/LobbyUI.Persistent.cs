@@ -23,8 +23,24 @@ namespace BelowZeroMultiplayer
         private string _pendingWorldRestoreID;
         private ulong _worldRestoreRevision;
         private bool _worldResyncInFlight;
-        private float _lastWorldResyncAt = -10f;
+        private string _restoreReason = "entry";
+        private int _restoreSequence;
+        private static readonly int SyncPid = System.Diagnostics.Process.GetCurrentProcess().Id;
+        private static readonly WorldState.PluginWorldSyncLog SyncLog =
+            new WorldState.PluginWorldSyncLog("BZM-SYNC", "sync-" + SyncPid);
+
+        internal void TraceRestore(string stage, string reason)
+        {
+            SyncLog.Info("pid=" + SyncPid + " player=" + (MyIdGetter == null ? 0 : MyIdGetter())
+                + " world=" + _worldSessionId + " seq=" + _restoreSequence
+                + " stage=" + stage + " reason=" + reason);
+        }
+        private float _lastWorldRestoreCompletedAt = -10f;
+        private float _lastRepairFallback = float.NegativeInfinity;
+        private bool _repairWarningShown;
 #if BZM_E2E
+        private float _sampleTime;
+        private int _sampleFrame;
         private int _worldResyncRequestedForTest;
         private int _worldResyncSentForTest;
         private int _worldResyncCompletedForTest;
@@ -407,6 +423,7 @@ namespace BelowZeroMultiplayer
                     if (msg.Arg(0) == _worldSessionId)
                     {
                         _hint.text = Loc.T("正在恢复房间变化…", "Restoring room changes…");
+                        TraceRestore("begin", _restoreReason + " entities=" + msg.Arg(2));
                         Plugin.Log.LogInfo("BZM: 世界 delta 恢复开始 revision="
                             + msg.Arg(1) + " entities=" + msg.Arg(2));
                     }
@@ -417,6 +434,11 @@ namespace BelowZeroMultiplayer
                     {
                         _worldRestoreRevision = ParseULong(msg.Arg(1));
                         _hint.text = Loc.T("房间变化已同步", "Room changes synchronized");
+                        TraceRestore("completed", _restoreReason + " revision=" + _worldRestoreRevision);
+                        _restoreReason = "entry";
+                        // A large snapshot may take longer than the entire
+                        // cooldown. The in-flight flag already covers transit.
+                        _lastWorldRestoreCompletedAt = Time.realtimeSinceStartup;
                         _worldResyncInFlight = false;
 #if BZM_E2E
                         _worldResyncCompletedForTest++;
@@ -526,8 +548,12 @@ namespace BelowZeroMultiplayer
             _worldDownloadRetryRequested = false;
             _worldDownloadAttempts = 0;
             _pendingWorldRestoreID = null;
+            _restoreReason = "entry";
             _worldRestoreRevision = 0;
             _worldResyncInFlight = false;
+            _lastWorldRestoreCompletedAt = -10f;
+            _lastRepairFallback = float.NegativeInfinity;
+            _repairWarningShown = false;
             // A finished room must not leave the previous room's save selected
             // for the next Create Room click. Require an explicit fresh choice;
             // otherwise “New Game” can silently reuse the old imported save.
@@ -538,12 +564,32 @@ namespace BelowZeroMultiplayer
             Plugin.ResetWorldAnnounce();
         }
 
-        public void RequestWorldResync()
+        internal void OnRepairFailed(string code)
+        {
+            // A missing authoritative record cannot be reconstructed by
+            // repeatedly loading the same snapshot. Keep failed UIDs paused.
+            if (_worldResyncInFlight || !string.IsNullOrEmpty(_pendingWorldRestoreID)) return;
+            if (Time.unscaledTime - _lastRepairFallback >= 60f
+                && Time.realtimeSinceStartup - _lastWorldRestoreCompletedAt >= 2f)
+            {
+                _lastRepairFallback = Time.unscaledTime;
+                RequestWorldResync("repair_unavailable code=" + code);
+                return;
+            }
+            TraceRestore("repair_failed", code);
+            if (_repairWarningShown) return;
+            _repairWarningShown = true;
+            ErrorMessage.AddMessage(Loc.T("物品状态无法确认，请退出并重新加入房间。",
+                "Item state could not be verified. Leave and rejoin the room."));
+        }
+
+        public void RequestWorldResync(string reason)
         {
             if (!IsInWorldSession || Sender == null) return;
             if (_worldResyncInFlight || !string.IsNullOrEmpty(_pendingWorldRestoreID)
-                || Time.unscaledTime - _lastWorldResyncAt < 2f)
+                || Time.realtimeSinceStartup - _lastWorldRestoreCompletedAt < 2f)
             {
+                TraceRestore("suppressed", reason);
 #if BZM_E2E
                 _worldResyncSuppressedForTest++;
 #endif
@@ -552,6 +598,9 @@ namespace BelowZeroMultiplayer
 #if BZM_E2E
             _worldResyncRequestedForTest++;
 #endif
+            _restoreReason = reason;
+            _restoreSequence++;
+            TraceRestore("requested", reason);
             Plugin.ResetWorldAnnounce();
             _pendingWorldRestoreID = _worldSessionId;
             _worldRestoreRevision = 0;
@@ -751,6 +800,20 @@ namespace BelowZeroMultiplayer
 
         private void TickWorldUi()
         {
+#if BZM_E2E
+            float elapsed = Time.realtimeSinceStartup - _sampleTime;
+            if (elapsed >= 10f)
+            {
+                if (IsInWorldSession && _sampleTime > 0f)
+                    TraceRestore("sample", "interval fps=" +
+                        ((Time.frameCount - _sampleFrame) / elapsed).ToString("F1",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " completed=" + _worldResyncCompletedForTest
+                        + " suppressed=" + _worldResyncSuppressedForTest);
+                _sampleTime = Time.realtimeSinceStartup;
+                _sampleFrame = Time.frameCount;
+            }
+#endif
             TickNewGameWorldUpload();
             if (_worldUploadStarted && _worldUploadBlob != null && _hint != null)
             {
@@ -766,6 +829,7 @@ namespace BelowZeroMultiplayer
                     EnterRoomUi(_downloadedWorldID, _downloadedWorldName,
                         _downloadedWorldMax, _downloadedWorldMode,
                         _downloadedWorldPublic, _downloadedWorldHostPid);
+                    Plugin.BeginWorldJoinSpawn(_downloadedWorldHostPid);
                     _downloadedWorldID = null;
                 }
                 string slot = _worldReadySlot;
@@ -779,7 +843,8 @@ namespace BelowZeroMultiplayer
                 string restoreID = _pendingWorldRestoreID;
                 _pendingWorldRestoreID = null;
                 _worldResyncInFlight = true;
-                _lastWorldResyncAt = Time.unscaledTime;
+                if (_restoreReason == "entry") _restoreSequence++;
+                TraceRestore("sent", _restoreReason);
 #if BZM_E2E
                 _worldResyncSentForTest++;
 #endif
@@ -945,6 +1010,8 @@ namespace BelowZeroMultiplayer
                     return Loc.T("附近物体同步失败，已跳过并会自动重试", "An object sync failed and will retry automatically");
                 case "invalid_state":
                     return Loc.T("当前房间状态不允许此操作", "The room state does not allow that action");
+                case "item_claimed":
+                    return Loc.T("物品已在其他位置，背包已同步", "Item already stored elsewhere. Inventory synchronized.");
                 case "state_unavailable":
                     return Loc.T("房间状态暂时不可用，请重新打开", "Room state is temporarily unavailable; open it again");
                 case "state_write_failed":

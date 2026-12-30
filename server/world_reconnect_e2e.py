@@ -57,9 +57,7 @@ def join_world(
     opened = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
     if opened[0] == "WORLD_ERROR" or opened[2] != "ACTIVE":
         raise RuntimeError(f"{client.name} failed to enter world: {opened[1:]}")
-    client.send("WORLD_RESTORE_REQ", world_id)
-    restored = collect_restore(client, world_id)
-    client.send("INWORLD")
+    restored = client.restore_and_enter(world_id)
     return opened, restored
 
 

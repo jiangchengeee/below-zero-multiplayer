@@ -42,9 +42,7 @@ def join(client: WorldClient, world_id: str, owner: bool) -> None:
     opened = client.wait_for({"WORLD_OPENED", "WORLD_ERROR"})
     if opened[0] == "WORLD_ERROR":
         raise RuntimeError(f"{client.name}: world entry failed {opened}")
-    client.send("WORLD_RESTORE_REQ", world_id)
-    collect_restore(client, world_id)
-    client.send("INWORLD")
+    client.restore_and_enter(world_id)
 
 
 def seed_containers(host: WorldClient, count: int) -> None:
@@ -157,7 +155,6 @@ def run(binary: Path, work: Path, port: int) -> dict:
                 raise RuntimeError(f"machine {index}: {machine_echo}")
 
             client.acquire_simulation(creature)
-            client.acquire_lease(creature)
             client.send(
                 "ENTITY_FIELDS", "creature", f"concurrent-{index}",
                 "health", "0.75", "maxhealth", "100", "dead", "0",
@@ -274,7 +271,6 @@ def run(binary: Path, work: Path, port: int) -> dict:
 
         stale_creature = "creature:stale-epoch"
         clients[0].acquire_simulation(stale_creature)
-        clients[0].acquire_lease(stale_creature)
         clients[0].send(
             "ENTITY_FIELDS", "creature", "stale-epoch",
             "health", "0.8", "maxhealth", "100", "dead", "0",
@@ -285,10 +281,8 @@ def run(binary: Path, work: Path, port: int) -> dict:
             or message[2] == "creature",
         )
         clients[0].release_simulation(stale_creature)
-        clients[0].release_lease(stale_creature)
         time.sleep(0.1)
         clients[1].acquire_simulation(stale_creature)
-        clients[1].acquire_lease(stale_creature)
         clients[1].send(
             "ENTITY_FIELDS", "creature", "stale-epoch", "health", "0.3",
         )
@@ -311,7 +305,9 @@ def run(binary: Path, work: Path, port: int) -> dict:
         clients[0].send(
             "ENTITY_FIELDS", "creature", "stale-epoch", "health", "0.1",
         )
-        wait_mutation_denied(clients[0], stale_creature)
+        denied = clients[0].wait_for({"WORLD_ERROR", "LEASE_DENIED"})
+        if denied != ["WORLD_ERROR", "entity", "simulation_not_owned"]:
+            raise RuntimeError(f"stale creature mutation denial mismatch: {denied}")
 
         clients[0].acquire_lease("seatrucktopology:world")
         clients[0].send(

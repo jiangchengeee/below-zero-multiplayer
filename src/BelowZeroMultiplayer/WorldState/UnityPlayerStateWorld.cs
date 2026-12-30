@@ -28,6 +28,8 @@ namespace BelowZeroMultiplayer.WorldState
         public float MaxHeat = 100f;
         public float OxygenAvailable;
         public float OxygenCapacity;
+        public string BuiltCabin;
+        public bool AtCabinExit;
         public bool RespawnPresent;
         public float RespawnX;
         public float RespawnY;
@@ -154,11 +156,31 @@ namespace BelowZeroMultiplayer.WorldState
                     snapshot.OxygenCapacity = player.oxygenMgr.GetOxygenCapacity();
                 }
                 CaptureRespawn(player, snapshot);
+                snapshot.BuiltCabin = _plugin.BuiltInterior();
+                snapshot.AtCabinExit = snapshot.BuiltCabin == null && snapshot.RespawnPresent
+                    && _plugin.AtBuiltCabinExit(player, snapshot.RespawnInteriorUid);
             }
             return snapshot;
         }
 
-        public bool Apply(PlayerStateSnapshot snapshot)
+        internal void RepairItem(string uid, PlayerStateSnapshot authority)
+        {
+            if (string.IsNullOrEmpty(uid) || Inventory.main == null) return;
+            var local = Capture();
+            local.Inventory.RemoveAll(item => item.Uid == uid);
+            local.Equipment.RemoveAll(item => item.Uid == uid);
+            foreach (var item in authority.Inventory)
+                if (item.Uid == uid) local.Inventory.Add(item);
+            foreach (var item in authority.Equipment)
+                if (item.Uid == uid) local.Equipment.Add(item);
+            foreach (int index in new List<int>(local.QuickSlots.Keys))
+                if (local.QuickSlots[index] == uid) local.QuickSlots.Remove(index);
+            foreach (var slot in authority.QuickSlots)
+                if (slot.Value == uid && !local.QuickSlots.ContainsKey(slot.Key)) local.QuickSlots.Add(slot.Key, uid);
+            Apply(local, false);
+        }
+
+        public bool Apply(PlayerStateSnapshot snapshot, bool restorePlayer = true)
         {
             Inventory inventory = Inventory.main;
             if (inventory == null || inventory.container == null || snapshot == null)
@@ -178,7 +200,11 @@ namespace BelowZeroMultiplayer.WorldState
                 }
                 _quickBindingsDirty = true;
                 TryRestoreQuickBindings(inventory);
-                ApplyVitals(snapshot);
+                if (restorePlayer)
+                {
+                    ApplyVitals(snapshot);
+                    _plugin.RestoreBuiltInterior(snapshot);
+                }
             }
             finally
             {
@@ -229,7 +255,7 @@ namespace BelowZeroMultiplayer.WorldState
             {
                 PlayerItemState wanted = desiredList[i];
                 if (FindInContainer(inventory.container, wanted.Uid) != null) continue;
-                Pickupable existing = Plugin.FindPickupableByUid(wanted.Uid);
+                Pickupable existing = WorldItems.FindPickupableByUid(wanted.Uid);
                 if (existing != null)
                 {
                     InstallInInventory(inventory.container, existing);
@@ -269,7 +295,7 @@ namespace BelowZeroMultiplayer.WorldState
                 InventoryItem occupied = equipment.GetItemInSlot(wanted.Slot);
                 if (occupied != null && occupied.item != null
                     && UnityContainerWorld.ItemUid(occupied.item) == wanted.Uid) continue;
-                Pickupable pickupable = Plugin.FindPickupableByUid(wanted.Uid);
+                Pickupable pickupable = WorldItems.FindPickupableByUid(wanted.Uid);
                 if (pickupable != null)
                 {
                     if (pickupable.gameObject.activeInHierarchy) pickupable.Pickup(false);
@@ -464,7 +490,7 @@ namespace BelowZeroMultiplayer.WorldState
             if (string.IsNullOrEmpty(snapshot.RespawnInteriorUid)) return;
             MonoBehaviour[] behaviours =
                 Resources.FindObjectsOfTypeAll<MonoBehaviour>();
-            object interior = null;
+            IInteriorSpace interior = null;
             for (int i = 0; i < behaviours.Length; i++)
             {
                 MonoBehaviour behaviour = behaviours[i];
@@ -474,14 +500,18 @@ namespace BelowZeroMultiplayer.WorldState
                     ui = behaviour.GetComponentInParent<UniqueIdentifier>();
                 if (ui != null && ui.Id == snapshot.RespawnInteriorUid)
                 {
-                    interior = behaviour;
+                    interior = (IInteriorSpace)behaviour;
                     break;
                 }
             }
-            if (interior == null) return;
+            if (interior != null) BindRespawn(player, interior, snapshot.RespawnInteriorUid);
+        }
+
+        internal static void BindRespawn(Player player, IInteriorSpace interior, string uid)
+        {
             SetObjectField(player, interior,
                 "respawnInterior", "currentRespawnInterior");
-            SetStringField(player, snapshot.RespawnInteriorUid,
+            SetStringField(player, uid,
                 "respawnInteriorUID", "currentRespawnInteriorUID");
         }
 

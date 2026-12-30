@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/identity"
@@ -62,7 +61,7 @@ var durableFields = map[string]map[string]string{
 		"home_x": "coord", "home_y": "coord", "home_z": "coord",
 	},
 	"vehicle": {
-		"class":  "vehiclekind",
+		"class": "vehiclekind", "build": "vehiclebuild",
 		"health": "fraction", "power": "fraction", "maxpower": "nonnegative",
 		"docked": "bool", "x": "coord", "y": "coord", "z": "coord",
 		"qx": "unit", "qy": "unit", "qz": "unit", "qw": "unit",
@@ -99,6 +98,9 @@ func validDurableField(kind, field, value string) bool {
 	}
 	fieldType, ok := schema[field]
 	maxLength := 64
+	if fieldType == "vehiclebuild" {
+		maxLength = 192
+	}
 	if fieldType == "topology" {
 		maxLength = 32 * 1024
 	}
@@ -110,6 +112,9 @@ func validDurableField(kind, field, value string) bool {
 		return value == "0" || value == "1"
 	case "itemkind":
 		return value == "drop" || value == "resource"
+	case "vehiclebuild":
+		_, _, ok := vehicleBuild(value)
+		return ok
 	case "vehiclekind":
 		return value == "seatruck" || value == "exosuit" || value == "hoverbike"
 	case "machinekind":
@@ -353,57 +358,86 @@ func validateCreatureSemantics(fields map[string]string) error {
 func (p *worldPersistence) applyDurableEntity(
 	worldID string, actor identity.ID, kind, uid string,
 	incoming map[string]string, remove bool,
-) (map[string]string, error) {
+) (map[string]string, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state := p.active[worldID]
 	if state == nil {
-		return nil, errors.New("world persistence session is not active")
+		return nil, "", errors.New("world persistence session is not active")
 	}
 	entity := durableEntityKey(kind, uid)
 	current := state.durableEntities[entity]
+	if kind == "worlditem" && incoming["transfer"] == "inventory" {
+		drop, err := state.inventoryDrop(actor, uid, current, incoming)
+		if err != nil {
+			return nil, "", err
+		}
+		if !current.Present {
+			current = persistedDurableEntity{}
+		}
+		incoming = drop
+	}
+	if raw, building := incoming["build"]; building {
+		if kind != "vehicle" || len(incoming) != 1 {
+			return nil, "", errors.New("invalid vehicle build")
+		}
+		initial, err := state.newVehicle(uid, raw, current)
+		if err != nil {
+			return nil, "", err
+		}
+		if initial == nil {
+			return map[string]string{"build": raw}, "unchanged", nil
+		}
+		incoming = initial
+	}
 	if kind == "vehicle" && hasVehiclePose(incoming) &&
 		vehicleAttachedToMainCab(state, uid) {
-		return nil, errors.New("attached SeaTruck module pose is derived from the main cab")
+		return nil, "", errors.New("attached SeaTruck module pose is derived from the main cab")
 	}
 	next, changed, err := mergeDurableEntity(current, kind, uid, incoming, remove)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if len(changed) == 0 {
-		return changed, nil
+		return changed, "unchanged", nil
 	}
 	coalesce := current.Present && durableFieldCoalesces(kind, next, changed)
+	// First live observations arrive in large bursts during streaming.
+	// A death, tombstone or resurrection boundary is never deferred.
+	if kind == "creature" && current.Kind == "" && next.Present && next.Fields["dead"] == "0" {
+		coalesce = true
+	}
 	if coalesce {
 		updateDurableMemory(state, next)
 		state.durableDirty[entity] = dirtyDurableEntity{
 			Entity: entity, State: next, Actor: actor,
 		}
-		last := state.durableWroteAt[entity]
-		if last.IsZero() || time.Since(last) >= 2*time.Second {
-			if err := p.flushDirtyDurableLocked(worldID, state); err != nil {
-				return nil, err
-			}
-		}
-		return changed, nil
+		p.scheduleFlushLocked(worldID, state)
+		return changed, "buffered", nil
 	}
-	if err := p.flushDirtyDurableLocked(worldID, state); err != nil {
-		return nil, err
-	}
+	// next already includes this entity's pending changes. Commit the
+	// transition atomically, without flushing unrelated moving entities.
 	if err := p.persistDurableStatesLocked(
 		worldID, state, actor, []persistedDurableEntity{next},
 	); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	delete(state.durableDirty, entity)
 	updateDurableMemory(state, next)
-	return changed, nil
+	return changed, "persisted", nil
 }
 
 func durableFieldCoalesces(
 	kind string, next persistedDurableEntity, changed map[string]string,
 ) bool {
 	switch kind {
+	case "vehicle":
+		for key := range changed {
+			if key != "pose_rev" && !vehiclePoseFields[key] {
+				return false
+			}
+		}
+		return next.Fields["docked"] == "0"
 	case "fire":
 		_, activeChanged := changed["active"]
 		return !activeChanged && next.Fields["active"] == "1"
@@ -459,17 +493,17 @@ func (p *worldPersistence) persistDurableStatesLocked(
 			Kind:   "entity." + entity.Kind, Payload: payload,
 		})
 	}
-	result, err := state.store.Apply(
-		state.nextActionID("entity-batch"), actor, state.epoch, changes,
+	placement := ""
+	if len(entities) == 1 && entities[0].Kind == "worlditem" && entities[0].Present {
+		placement = entities[0].UID
+	}
+	result, err := state.commitPlacement(
+		state.nextActionID("entity-batch"), actor, changes, placement,
 	)
 	if err != nil {
 		return err
 	}
 	state.nextMutation++
-	now := time.Now()
-	for _, entity := range entities {
-		state.durableWroteAt[durableEntityKey(entity.Kind, entity.UID)] = now
-	}
 	return p.recordMutationLocked(worldID, state, result.Revision)
 }
 
@@ -518,6 +552,9 @@ func (p *worldPersistence) applyDurableBaseline(
 	updated := make(map[string]persistedDurableEntity, len(incoming))
 	attached := attachedMainCabModules(state, incoming)
 	for _, sample := range incoming {
+		if _, ok := sample.Fields["build"]; ok {
+			return errors.New("build cannot be a baseline")
+		}
 		if sample.Kind == "vehicle" &&
 			(sample.Fields["docked"] == "1" || attached[sample.UID]) {
 			sample.Fields = stripVehiclePose(sample.Fields)
@@ -561,10 +598,6 @@ func (p *worldPersistence) applyDurableBaseline(
 		})
 	}
 	if len(changes) == 0 {
-		now := time.Now()
-		for _, sample := range incoming {
-			state.durableWroteAt[durableEntityKey(sample.Kind, sample.UID)] = now
-		}
 		return nil
 	}
 	result, err := state.store.Apply(
@@ -579,10 +612,6 @@ func (p *worldPersistence) applyDurableBaseline(
 	}
 	if err := p.recordMutationLocked(worldID, state, result.Revision); err != nil {
 		return err
-	}
-	now := time.Now()
-	for _, sample := range incoming {
-		state.durableWroteAt[durableEntityKey(sample.Kind, sample.UID)] = now
 	}
 	return nil
 }
@@ -720,50 +749,88 @@ func parseDurableCoordinate(raw string) (float64, error) {
 	return value, nil
 }
 
+// Creature updates follow the active simulator directly. A resource grant can
+// outlive an ownership handoff and must neither block nor authorize these writes.
+func (s *Server) entityActor(c *hub.Client, kind, uid string, reject func(string)) (identity.ID, bool) {
+	if kind != "creature" {
+		return s.requireLease(c, kind+":"+uid)
+	}
+	actor, code := s.sessionActor(c)
+	if code != "" {
+		reject(code)
+		return "", false
+	}
+	return actor, true
+}
+
 func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
-	if len(msg.Args) < 4 ||
-		len(msg.Args) > 2+32 || (len(msg.Args)-2)%2 != 0 {
+	// An owner sample includes coupled target/pose fields. Validate and merge
+	// the complete sample once, rather than splitting at the legacy 16 pairs.
+	patch := msg.Type == proto.TypeCreaturePatch
+	maxArgs := 34
+	if patch {
+		maxArgs = 48
+	}
+	if len(msg.Args) < 4 || len(msg.Args) > maxArgs || len(msg.Args)%2 != 0 {
 		return
 	}
 	kind, uid := msg.Arg(0), msg.Arg(1)
+	reply := func(code string) { s.worldError(c, "entity", code) }
+	if patch {
+		kind = "creature"
+		if msg.Arg(0) == "" || len(msg.Arg(0)) > 64 || !validDurableUID(uid) {
+			s.worldError(c, "entity", "invalid_entity_fields")
+			return
+		}
+		reply = func(code string) { c.SendMessage(proto.Build(proto.TypeCreatureResult, msg.Arg(0), uid, code)) }
+	}
 	if !validDurableKind(kind) || !validDurableUID(uid) {
 		return
 	}
 	if c.Room == nil {
-		s.worldError(c, "entity", "not_in_session")
+		reply("not_in_session")
 		return
 	}
-	actor, ok := s.requireLease(c, kind+":"+uid)
+	actor, ok := s.entityActor(c, kind, uid, reply)
 	if !ok {
 		return
 	}
 	fields := make(map[string]string, (len(msg.Args)-2)/2)
 	for index := 2; index+1 < len(msg.Args); index += 2 {
 		field, value := msg.Arg(index), msg.Arg(index+1)
-		if _, duplicate := fields[field]; duplicate ||
-			!validDurableField(kind, field, value) {
-			s.worldError(c, "entity", "invalid_entity_fields")
+		transfer := kind == "worlditem" && field == "transfer" && value == "inventory"
+		if _, duplicate := fields[field]; duplicate || (!transfer && !validDurableField(kind, field, value)) {
+			reply("invalid_entity_fields")
 			return
 		}
 		fields[field] = value
 	}
+	if raw, ok := fields["build"]; ok {
+		_, pos, valid := vehicleBuild(raw)
+		if !valid || len(fields) != 1 || !s.inWorld[c] || !s.worldPersistence.nearBuild(c.Room.ID, c.PlayerID, pos) {
+			reply("invalid_vehicle_build")
+			return
+		}
+	}
 	if requiresSimulationAuthority(kind, fields) &&
 		!s.canWriteSimulation(c, actor, kind+":"+uid) {
-		c.SendMessage(proto.Build(proto.TypeWorldError,
-			"entity", "simulation_not_owned"))
+		reply("simulation_not_owned")
 		return
 	}
 	if kind == "seatrucktopology" {
 		s.handleSeaTruckTopologyFields(c, actor, uid, fields)
 		return
 	}
-	changed, err := s.worldPersistence.applyDurableEntity(
+	changed, outcome, err := s.worldPersistence.applyDurableEntity(
 		c.Room.ID, actor, kind, uid, fields, false,
 	)
 	if err != nil {
 		log.Printf("[实体] 写入失败 kind=%s uid=%s: %v", kind, uid, err)
-		s.worldError(c, "entity", "state_write_failed")
+		reply("state_write_failed")
 		return
+	}
+	if patch {
+		reply(outcome)
 	}
 	if len(changed) == 0 {
 		return
@@ -780,7 +847,10 @@ func (s *Server) handleEntityFields(c *hub.Client, msg proto.Message) {
 }
 
 func requiresSimulationAuthority(kind string, fields map[string]string) bool {
-	if kind != "creature" && kind != "vehicle" && kind != "basemachine" {
+	if kind == "creature" {
+		return true
+	}
+	if kind != "vehicle" && kind != "basemachine" {
 		return false
 	}
 	if kind == "basemachine" {
@@ -791,16 +861,7 @@ func requiresSimulationAuthority(kind string, fields map[string]string) bool {
 		}
 		return false
 	}
-	keys := []string{"x", "y", "z", "qx", "qy", "qz", "qw", "vx", "vy", "vz"}
-	if kind == "creature" {
-		keys = append(keys,
-			"health", "dead",
-			"target_kind", "target_uid", "target_locked", "aggression",
-			"action", "home_x", "home_y", "home_z")
-	}
-	if kind == "vehicle" {
-		keys = append(keys, "health", "power", "pose_rev")
-	}
+	keys := []string{"x", "y", "z", "qx", "qy", "qz", "qw", "vx", "vy", "vz", "health", "power", "pose_rev"}
 	for _, key := range keys {
 		if _, ok := fields[key]; ok {
 			return true
@@ -821,14 +882,23 @@ func (s *Server) handleEntityRemove(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "entity", "not_in_session")
 		return
 	}
-	actor, ok := s.requireLease(c, kind+":"+uid)
+	actor, ok := s.entityActor(c, kind, uid, func(code string) { s.worldError(c, "entity", code) })
 	if !ok {
 		return
 	}
-	changed, err := s.worldPersistence.applyDurableEntity(
+	entity := kind + ":" + uid
+	if simulationEntity(entity) && !s.canWriteSimulation(c, actor, entity) {
+		s.worldError(c, "entity", "simulation_not_owned")
+		return
+	}
+	changed, _, err := s.worldPersistence.applyDurableEntity(
 		c.Room.ID, actor, kind, uid, nil, true,
 	)
-	if err != nil || len(changed) == 0 {
+	if err != nil {
+		s.worldError(c, "entity", "state_write_failed")
+		return
+	}
+	if len(changed) == 0 {
 		return
 	}
 	message := proto.Build(proto.TypeEntityRemove,
@@ -882,12 +952,14 @@ func (s *Server) handleEntityBaseline(c *hub.Client, msg proto.Message) {
 			return
 		}
 		seenEntities[entityKey] = true
+		if parts[0] == "creature" && !s.canWriteSimulation(c, actor, entityKey) {
+			continue
+		}
 		fields := make(map[string]string, (len(parts)-2)/2)
 		for index := 2; index+1 < len(parts); index += 2 {
 			field, value := parts[index], parts[index+1]
-			entity := parts[0] + ":" + parts[1]
-			if requiresSimulationAuthority(parts[0], map[string]string{field: value}) &&
-				!s.canWriteSimulation(c, actor, entity) {
+			if parts[0] != "creature" && requiresSimulationAuthority(parts[0], map[string]string{field: value}) &&
+				!s.canWriteSimulation(c, actor, entityKey) {
 				continue
 			}
 			if _, duplicate := fields[field]; duplicate ||

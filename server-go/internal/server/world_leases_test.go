@@ -168,14 +168,19 @@ func TestBatteryHasOneAuthoritativeEnergyOrContainerOwner(t *testing.T) {
 		Type: proto.TypeEnergySet,
 		Args: []string{"owner-1", "0", "battery-1", "42", "0.75"},
 	})
+	f.server.handleEnergy(f.host, proto.Message{
+		Type: proto.TypeEnergySet, Args: []string{"owner-1", "0", "battery-1", "42", "0.65"},
+	})
+	if len(f.server.worldPersistence.active[f.record.ID].energyDirty) != 1 {
+		t.Fatal("test did not buffer a charge update")
+	}
 	f.server.handleLeaseRelease(f.host, proto.Message{
 		Args: []string{"energy:owner-1"},
 	})
 	drainSessionMessages(f.host)
 	drainSessionMessages(f.member)
 
-	// Moving the same battery out of an EnergyMixin requires both the source
-	// energy lease and the destination container lease.
+	// A writer holding both leases may move the battery without a conflict.
 	f.acquireLease(t, f.member, "move-energy", "energy:owner-1")
 	f.acquireLease(t, f.member, "move-container", "container:box")
 	f.server.handleCont(f.member, proto.Message{
@@ -191,6 +196,9 @@ func TestBatteryHasOneAuthoritativeEnergyOrContainerOwner(t *testing.T) {
 	drainSessionMessages(f.host)
 	drainSessionMessages(f.member)
 
+	if err := f.server.worldPersistence.checkpoint(f.record.ID); err != nil {
+		t.Fatal(err)
+	}
 	state := f.server.worldPersistence.active[f.record.ID]
 	f.server.worldPersistence.mu.Lock()
 	energyAfterMove := state.energy[energyKey("owner-1", 0)]
@@ -231,6 +239,12 @@ func TestBatterySnapshotsPreserveOneAuthoritativeOwner(t *testing.T) {
 		Type: proto.TypeEnergySet,
 		Args: []string{"owner-1", "0", "battery-snap", "42", "0.8"},
 	})
+	f.server.handleEnergy(f.host, proto.Message{
+		Type: proto.TypeEnergySet, Args: []string{"owner-1", "0", "battery-snap", "42", "0.65"},
+	})
+	if len(f.server.worldPersistence.active[f.record.ID].energyDirty) != 1 {
+		t.Fatal("test did not buffer a charge update")
+	}
 	f.server.handleLeaseRelease(f.host, proto.Message{
 		Args: []string{"energy:owner-1"},
 	})
@@ -254,6 +268,9 @@ func TestBatterySnapshotsPreserveOneAuthoritativeOwner(t *testing.T) {
 	drainSessionMessages(f.host)
 	drainSessionMessages(f.member)
 
+	if err := f.server.worldPersistence.checkpoint(f.record.ID); err != nil {
+		t.Fatal(err)
+	}
 	state := f.server.worldPersistence.active[f.record.ID]
 	f.server.worldPersistence.mu.Lock()
 	energyAfterContainer := state.energy[energyKey("owner-1", 0)]
@@ -369,5 +386,88 @@ func TestGhostPersistenceKeepsHighestProgress(t *testing.T) {
 	third, err := f.manager.GetForMember(f.creator, f.record.ID)
 	if err != nil || third.LatestRevision != first.LatestRevision {
 		t.Fatalf("identity-changing ghost was accepted: %#v, %v", third, err)
+	}
+}
+
+func TestBatteryTransferRespectsActiveSourceLease(t *testing.T) {
+	for _, route := range []string{"energy-box", "energy-energy", "box-energy"} {
+		t.Run(route, func(t *testing.T) {
+			f := newWorldSessionFixture(t)
+			f.openAndRead(t, f.host, false)
+			f.openAndRead(t, f.member, true)
+			source, target := "energy:tool", "energy:sub"
+			if route == "box-energy" {
+				source = "container:box"
+			}
+			if route == "energy-box" {
+				target = "container:box"
+			}
+			f.acquireLease(t, f.host, "source", source)
+			f.acquireLease(t, f.member, "target", target)
+			move := proto.Message{Type: proto.TypeContMove, Args: []string{"bat", "box", "42"}}
+			install := proto.Message{Type: proto.TypeEnergySet, Args: []string{"tool", "0", "bat", "42", "0.7"}}
+			if source == "container:box" {
+				f.server.handleCont(f.host, move)
+			} else {
+				f.server.handleEnergy(f.host, install)
+			}
+			install.Args[0] = "sub"
+			try := func() {
+				if target == "container:box" {
+					f.server.handleCont(f.member, move)
+				} else {
+					f.server.handleEnergy(f.member, install)
+				}
+			}
+			drainSessionMessages(f.host)
+			drainSessionMessages(f.member)
+			state := f.server.worldPersistence.active[f.record.ID]
+			p := f.server.worldPersistence
+			assertOwner := func(want string) {
+				t.Helper()
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				current := p.active[f.record.ID]
+				var owners []string
+				for box, items := range current.containers {
+					if _, ok := items["bat"]; ok {
+						owners = append(owners, "container:"+box)
+					}
+				}
+				for _, slot := range current.energy {
+					if slot.Exists && slot.BatteryUID == "bat" {
+						owners = append(owners, "energy:"+slot.OwnerUID)
+					}
+				}
+				if len(owners) != 1 || owners[0] != want {
+					t.Fatalf("battery owners %v, want only %s", owners, want)
+				}
+			}
+			assertOwner(source)
+			before := state.store.LatestRevision()
+			try()
+			if state.store.LatestRevision() != before || len(f.host.Send) > 0 {
+				t.Fatal("active source was modified or broadcast")
+			}
+			assertSessionMessage(t, f.member, "LEASE_DENIED mutation "+target+" busy")
+			assertOwner(source)
+			f.server.handleLeaseRelease(f.host, proto.Message{Args: []string{source}})
+			try()
+			if state.store.LatestRevision() <= before {
+				t.Fatal("source release did not unblock transfer")
+			}
+			assertOwner(target)
+			if err := p.checkpoint(f.record.ID); err != nil {
+				t.Fatal(err)
+			}
+			revision := state.store.LatestRevision()
+			if err := p.detach(f.record.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.prepare(f.record.ID, revision); err != nil {
+				t.Fatal(err)
+			}
+			assertOwner(target)
+		})
 	}
 }

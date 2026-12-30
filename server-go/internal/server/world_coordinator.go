@@ -1,7 +1,9 @@
 package server
 
 import (
+	"cmp"
 	"log"
+	"slices"
 	"strconv"
 
 	"github.com/jiangchengeee/below-zero-multiplayer/server-go/internal/hub"
@@ -39,6 +41,7 @@ func (s *Server) handoffRuntimeWorld(r *room.Room, departing *hub.Client) bool {
 			continue
 		}
 
+		s.cancelDepartingSnapshots(r)
 		epoch, handoffErr := s.worldPersistence.handoff(r.ID, to)
 		if handoffErr != nil {
 			log.Printf("[世界] 交接前 checkpoint 失败 %s: %v", r.ID, handoffErr)
@@ -69,4 +72,35 @@ func (s *Server) handoffRuntimeWorld(r *room.Room, departing *hub.Client) bool {
 		return true
 	}
 	return false
+}
+
+// The departing host cannot finish its snapshots. Drop both barriers before
+// replay so a battery crossing domains keeps its original dispatch order.
+// Normal handlers recheck leases and publish only accepted mutations.
+func (s *Server) cancelDepartingSnapshots(r *room.Room) {
+	var pending []bufferedContainerMutation
+	if state := s.containerSyncs[r.ID]; state != nil {
+		delete(s.containerSyncs, r.ID)
+		s.worldPersistence.discardContainerSnapshot(r.ID, state.generation)
+		pending = state.worldMutations
+	}
+	if state := s.energySyncs[r.ID]; state != nil {
+		delete(s.energySyncs, r.ID)
+		s.worldPersistence.discardEnergySnapshot(r.ID, state.generation)
+		pending = append(pending, state.energyMutations...)
+	}
+	slices.SortFunc(pending, func(a, b bufferedContainerMutation) int {
+		return cmp.Compare(a.order, b.order)
+	})
+	for _, op := range pending {
+		if op.Client == nil || op.Client.Room != r {
+			continue
+		}
+		switch op.Msg.Type {
+		case proto.TypeEnergySet, proto.TypeEnergyClear:
+			s.processEnergy(op.Client, op.Msg, op.grant)
+		default:
+			s.processCont(op.Client, op.Msg, op.grant)
+		}
+	}
 }

@@ -1,0 +1,273 @@
+{
+  "server_sha256": "7583a3dfed7ae391371ebed304dc28934d0676b5ccb419df927efdfa29b1994c",
+  "scope": "Local KCP and separate Unity instances, development builds. baseline uses original pacing with spawn guard, tuned uses adaptive buffering, verified uses game motors with scripted input. Timing tuples give count, mean and maximum in ms. SeatGrant measures request to callback. Remote motion timing is same-machine input injection to 5 cm movement, not physical display latency.",
+  "runs": [
+    {
+      "label": "baseline",
+      "run": "bzm-e2e-o6qml8v6",
+      "sha256": "741eb37beaccdb95d24ba433d18324d51c5a5d9ff89e008d597cea56fa2b1772",
+      "ok": true,
+      "scenario": "persistent-seatruck-ride",
+      "errors": [],
+      "late-guest": "inside=True distance=1.15 bed=0.07 underwater=False held=81 fallSpeed=0.00 player=(-241.5, -5.9, -489.0) cab=(-240.3, -5.9, -488.9)",
+      "ride-guest-report-guest": "driver=guest role=guest moved=64.00 turn=20.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False",
+      "ride-guest-report-host": "driver=guest role=host moved=64.00 turn=20.00 drift=0.00 start=(0.1, 0.0, 0.9) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=True",
+      "ride-host-report-guest": "driver=host role=guest moved=64.00 turn=20.00 drift=0.00 start=(0.2, 0.0, 1.1) end=(0.2, 0.0, 1.1) inside=True visible=True sawPilot=True",
+      "ride-host-report-host": "driver=host role=host moved=64.00 turn=20.00 drift=0.00 start=(0.1, 0.0, 0.9) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False",
+      "ride-reopen": "positionError=0.001 rotationError=0.000 inside=True"
+    },
+    {
+      "label": "tuned",
+      "run": "bzm-e2e-s78841a8",
+      "sha256": "87a228b866c01dd4b64d82ce15195fbc59c508761d6925f384b7a0ac50307a7f",
+      "ok": true,
+      "scenario": "persistent-seatruck-ride",
+      "errors": [],
+      "late-guest": "inside=True distance=1.18 bed=0.08 underwater=False held=8 fallSpeed=0.00 player=(-241.8, -5.6, -489.1) cab=(-240.6, -5.7, -489.0)",
+      "ride-guest-report-guest": "driver=guest role=guest moved=64.00 turn=20.00 drift=0.24 start=(0.2, 0.0, 1.2) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False",
+      "ride-guest-report-host": "driver=guest role=host moved=64.00 turn=20.00 drift=0.00 start=(0.1, 0.0, 0.9) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=True",
+      "ride-host-report-guest": "driver=host role=guest moved=63.68 turn=19.99 drift=0.00 start=(0.2, 0.0, 1.2) end=(0.2, 0.0, 1.2) inside=True visible=True sawPilot=True",
+      "ride-host-report-host": "driver=host role=host moved=64.00 turn=20.00 drift=0.00 start=(0.1, 0.0, 0.9) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "timing_ms": {
+        "host": {
+          "Frame": [
+            6969,
+            17.25,
+            287.29
+          ],
+          "Modules": [
+            118,
+            0.77,
+            1.59
+          ],
+          "Machines": [
+            118,
+            20.2,
+            37.23
+          ],
+          "SendGap": [
+            603,
+            34.64,
+            136.75
+          ],
+          "SeatGrant": [
+            2,
+            11.58,
+            14.46
+          ],
+          "EntQueue": [
+            312,
+            12.4,
+            72.14
+          ],
+          "restore_count": 1,
+          "vehicle_rx_max_ms": 158
+        },
+        "guest": {
+          "Frame": [
+            2500,
+            18.12,
+            170.84
+          ],
+          "Modules": [
+            44,
+            1.14,
+            2.04
+          ],
+          "Machines": [
+            44,
+            25.17,
+            37.16
+          ],
+          "EntQueue": [
+            309,
+            16.69,
+            108.44
+          ],
+          "SendGap": [
+            310,
+            35.52,
+            149.97
+          ],
+          "SeatGrant": [
+            1,
+            10.17,
+            10.17
+          ],
+          "restore_count": 1,
+          "vehicle_rx_max_ms": 161
+        }
+      }
+    },
+    {
+      "label": "verified",
+      "run": "bzm-e2e-jeraxuxh",
+      "sha256": "278fd576bf634b8fe627aaa3741becb07264761fc99333c4f6e96e0e2bb3facb",
+      "ok": true,
+      "scenario": "persistent-seatruck-ride",
+      "errors": [],
+      "late-guest": "inside=True distance=1.15 bed=0.07 underwater=False held=13 fallSpeed=0.00 player=(-241.5, -5.9, -489.0) cab=(-240.3, -5.9, -488.9)",
+      "native-exit": "outside=True underwater=True",
+      "native-reentry": "inside=True underwater=False local=(0.2, 0.0, 1.1)",
+      "native-respawn": "inside=True underwater=False local=(0.2, 0.0, 1.1) distance=0.07",
+      "ride-guest-report-guest": "driver=guest role=guest moved=23.91 turn=0.00 drift=0.22 start=(0.2, 0.0, 1.1) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=108.8 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+      "ride-guest-report-host": "driver=guest role=host moved=23.91 turn=0.00 drift=1.81 start=(0.1, 0.0, 0.9) end=(0.1, -0.1, -0.9) inside=True visible=True sawPilot=True native=True reactionMs=87.5 remoteMotionMs=198.9 walk=1.81 vertical=0.09",
+      "ride-host-report-guest": "driver=host role=guest moved=23.31 turn=0.00 drift=0.63 start=(0.2, 0.0, 1.1) end=(0.4, 0.0, 1.7) inside=True visible=True sawPilot=True native=True reactionMs=50.8 remoteMotionMs=214.6 walk=0.63 vertical=0.00",
+      "ride-host-report-host": "driver=host role=host moved=23.31 turn=0.00 drift=0.00 start=(0.1, 0.0, 0.9) end=(0.1, 0.0, 0.9) inside=True visible=True sawPilot=False native=True reactionMs=147.1 remoteMotionMs=0.0 walk=0.00 vertical=0.00",
+      "ride-reopen": "positionError=0.000 rotationError=0.000 inside=True",
+      "host_cab_charge": [
+        0.9856,
+        1
+      ],
+      "guest_cab_charge": [
+        0.9856,
+        1
+      ],
+      "reopen_cab_charge": [
+        0.9856,
+        1
+      ],
+      "timing_ms": {
+        "host": {
+          "Frame": [
+            7493,
+            16.71,
+            70.53
+          ],
+          "Modules": [
+            124,
+            0.62,
+            1.36
+          ],
+          "Machines": [
+            124,
+            0.39,
+            1.18
+          ],
+          "SendGap": [
+            627,
+            33.41,
+            103.57
+          ],
+          "SeatGrant": [
+            2,
+            7.03,
+            7.4
+          ],
+          "InputToSend": [
+            2,
+            7.61,
+            10.64
+          ],
+          "EntQueue": [
+            331,
+            12.32,
+            44.31
+          ],
+          "VehicleBuffer": [
+            637,
+            57.24,
+            74.79
+          ],
+          "restore_count": 1,
+          "vehicle_rx_max_ms": 89
+        },
+        "guest": {
+          "Frame": [
+            2986,
+            16.77,
+            75.23
+          ],
+          "Modules": [
+            49,
+            0.69,
+            1.22
+          ],
+          "Machines": [
+            49,
+            0.44,
+            0.6
+          ],
+          "EntQueue": [
+            329,
+            12.38,
+            46.46
+          ],
+          "VehicleBuffer": [
+            634,
+            54.41,
+            71.96
+          ],
+          "SendGap": [
+            329,
+            33.43,
+            89.99
+          ],
+          "SeatGrant": [
+            1,
+            8.31,
+            8.31
+          ],
+          "InputToSend": [
+            2,
+            10.97,
+            17.45
+          ],
+          "restore_count": 1,
+          "vehicle_rx_max_ms": 112
+        }
+      }
+    },
+    {
+      "label": "vehicle-entry",
+      "run": "bzm-e2e-fl5gwzcy",
+      "sha256": "56c87464222a5fea82a44ddc6d28902f97635d77234bfc9b00d518f4c5435a9c",
+      "ok": true,
+      "scenario": "persistent-vehicle-entry",
+      "errors": []
+    },
+    {
+      "label": "seatruck-passenger",
+      "run": "bzm-e2e-kxtctw5e",
+      "sha256": "e0503ae105f00425be38e84012912fb0b0f8fd17432db9731bbfbada9dafe12a",
+      "ok": true,
+      "scenario": "persistent-seatruck-passenger",
+      "errors": []
+    },
+    {
+      "label": "ai",
+      "run": "bzm-e2e-djaa416i",
+      "sha256": "8fa4b9a7cee481ae7184c9a08f902ceeadaa4afb26837fdae23f88afaebed49a",
+      "ok": true,
+      "scenario": "persistent-ai",
+      "errors": []
+    },
+    {
+      "label": "seatruck",
+      "run": "bzm-e2e-gvwo2hs1",
+      "sha256": "d964f95f4dba38d1ae83e8447d7086a118a69afa60ae004b1349c00477cadf6e",
+      "ok": true,
+      "scenario": "persistent-seatruck",
+      "errors": []
+    },
+    {
+      "label": "world",
+      "run": "bzm-e2e-nw_qlkgs",
+      "sha256": "410a124fa75e327fab8cc8d13b802a1334b8ed121ce9deaf59d7dc1d143e658f",
+      "ok": true,
+      "scenario": "persistent-world",
+      "errors": []
+    },
+    {
+      "label": "playerstate",
+      "run": "bzm-e2e-oavpwmj9",
+      "sha256": "ef1e13a73a486fb0c8e11b97afec485115ea6a19816ecc29c972f0655d05e520",
+      "ok": true,
+      "scenario": "persistent-playerstate",
+      "errors": []
+    }
+  ],
+  "production_sha256": "5c237856cc73cd144d601bf29babd44865ac028c57887dcc5804693ed08c067d",
+  "limitations": "Local loopback only. No hardware key-to-display, complete death and inventory loss, long-distance streaming, WAN, packet retransmit or sustained CPU measurements."
+}

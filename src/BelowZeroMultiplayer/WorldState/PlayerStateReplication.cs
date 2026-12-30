@@ -47,9 +47,30 @@ namespace BelowZeroMultiplayer.WorldState
             Send(payload);
         }
 
+        // A world tombstone alone cannot tell us which player's backpack
+        // should contain the item. Never use it to confirm a local pickup.
+        internal bool MayOwnItem(string uid)
+        {
+            if (!_initialized || string.IsNullOrEmpty(_lastPayload)) return true;
+            PlayerStateSnapshot previous = DecodeSnapshot(
+                Encoding.UTF8.GetString(DecodeB64(_lastPayload)));
+            return previous == null || ContainsItem(previous, uid)
+                || ContainsItem(_world.Capture(), uid);
+        }
+
+        private static bool ContainsItem(PlayerStateSnapshot snapshot, string uid)
+        {
+            return snapshot.Inventory.Exists(item => item.Uid == uid)
+                || snapshot.Equipment.Exists(item => item.Uid == uid);
+        }
+
+        // Publish the inventory as soon as the pickup lease queue drains.
+        // This keeps the server's ownership check current for a later drop.
+        internal void InventoryChanged() => _timer = 2f;
+
         public void Update()
         {
-            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldRestoreReady
+            if (!_plugin.IsPersistentWorldSession || !_plugin.IsWorldGameplayReady
                 || !_initialized || _world.IsApplying
                 || _plugin.HasPendingLeaseMutationsForPlayerState)
                 return;
@@ -87,6 +108,14 @@ namespace BelowZeroMultiplayer.WorldState
             }
             PlayerStateSnapshot snapshot = DecodeSnapshot(Encoding.UTF8.GetString(raw));
             if (snapshot == null) return true;
+            if (msg.Args.Length == 5)
+            {
+                // Point repair concerns exactly one contested UID. The rest of
+                // the inventory and vitals may have changed during the round trip.
+                _world.RepairItem(msg.Arg(4), snapshot);
+                InventoryChanged();
+                return true;
+            }
             _world.Apply(snapshot);
             _lastPayload = msg.Arg(3);
             _initialized = true;
@@ -146,6 +175,8 @@ namespace BelowZeroMultiplayer.WorldState
                 .Append('\t').Append(F(snapshot.MaxHeat)).Append('\n');
             text.Append("OXYGEN\t").Append(F(snapshot.OxygenAvailable))
                 .Append('\t').Append(F(snapshot.OxygenCapacity)).Append('\n');
+            if (!string.IsNullOrEmpty(snapshot.BuiltCabin)) text.Append("CABIN\t").Append(snapshot.BuiltCabin).Append('\n');
+            if (snapshot.AtCabinExit) text.Append("CABIN_EXIT\n");
             if (snapshot.RespawnPresent)
             {
                 text.Append("RESPAWN\t").Append(F(snapshot.RespawnX))
@@ -206,6 +237,14 @@ namespace BelowZeroMultiplayer.WorldState
                             snapshot.OxygenAvailable = ParseF(part[1]);
                             snapshot.OxygenCapacity = ParseF(part[2]);
                             break;
+                        case "CABIN":
+                            if (part.Length!=2) return null;
+                            snapshot.BuiltCabin=part[1];
+                            break;
+                        case "CABIN_EXIT":
+                            if (part.Length != 1 || snapshot.AtCabinExit) return null;
+                            snapshot.AtCabinExit = true;
+                            break;
                         case "RESPAWN":
                             if (part.Length != 6) return null;
                             snapshot.RespawnX = ParseF(part[1]);
@@ -218,6 +257,8 @@ namespace BelowZeroMultiplayer.WorldState
                             return null;
                     }
                 }
+                if (snapshot.AtCabinExit && (snapshot.BuiltCabin != null || !snapshot.RespawnPresent
+                    || string.IsNullOrEmpty(snapshot.RespawnInteriorUid))) return null;
                 return snapshot;
             }
             catch

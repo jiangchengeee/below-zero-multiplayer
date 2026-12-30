@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"math/rand"
 	"net"
 	"net/url"
@@ -84,12 +85,14 @@ type Server struct {
 	saveMu sync.Mutex
 	saves  map[string]*roomSave
 
-	// 裸 UDP 的 HandleRaw 跑在 kcp-go 的读协程里，跟每个连接自己的 dispatch 协程并发。
-	// 用一个全局锁把它们串起来（玩家就几个，串行完全够用，也避免 c.PlayerID/c.Room 数据竞争）。
+	// UDP ingestion never waits for world transactions. The drain worker
+	// revalidates session membership and ownership under dispatchMu.
+	motion     motionInbox
 	dispatchMu sync.Mutex
 
 	// 容器快照事务期间暂存的增量：roomID → 快照屏障。
 	// 受 dispatchMu 保护，不另加锁。
+	mutationOrder  uint64
 	containerSyncs map[string]*containerSyncState
 	energySyncs    map[string]*containerSyncState
 
@@ -183,8 +186,9 @@ func (s *Server) HandleConn(conn transport.Conn) {
 		log.Printf("[断开] %s（还剩 %d 个连接）", remote, s.hub.Count())
 	}()
 
+	inWorld := false
 	for {
-		raw, err := conn.ReadMessage()
+		raw, err := transport.ReadSessionMessage(conn, inWorld)
 		if err != nil {
 			if err != io.EOF {
 				log.Printf("[错误] %s: %v", remote, err)
@@ -211,8 +215,13 @@ func (s *Server) HandleConn(conn transport.Conn) {
 			return
 		}
 		s.dispatchMu.Lock()
+		start := time.Now()
 		s.dispatch(c, string(raw))
+		inWorld = c.Room != nil && s.inWorld[c]
 		s.dispatchMu.Unlock()
+		if elapsed := time.Since(start); elapsed >= 50*time.Millisecond {
+			log.Printf("[dispatch] bytes=%d elapsed=%v", len(raw), elapsed)
+		}
 	}
 }
 
@@ -394,6 +403,15 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		log.Printf("[收到] %s: %s", c.Name, raw)
 	}
 
+	// Drop queued motion at session boundaries and final parking poses.
+	switch msg.Type {
+	case proto.TypeWorldJoin, proto.TypeWorldOpen, proto.TypeWorldLeaveRoom, proto.TypeRoomJoin, proto.TypeRoomCreate, proto.TypeRoomLeave, proto.TypeInWorld, proto.TypeEnt:
+		s.motion.discard(c)
+	case proto.TypeSimAcquire, proto.TypeSimRelease:
+		if strings.HasPrefix(msg.Arg(0), "vehicle:") || strings.HasPrefix(msg.Arg(1), "vehicle:") {
+			s.motion.discard(c)
+		}
+	}
 	switch msg.Type {
 	case proto.TypeHello:
 		s.handleHello(c, msg)
@@ -407,7 +425,7 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleEntityCells(c, msg)
 	case proto.TypeEntityLoaded:
 		s.handleEntityLoaded(c, msg)
-	case proto.TypeEntityFields:
+	case proto.TypeEntityFields, proto.TypeCreaturePatch:
 		s.handleEntityFields(c, msg)
 	case proto.TypeEntityRemove:
 		s.handleEntityRemove(c, msg)
@@ -485,6 +503,8 @@ func (s *Server) dispatch(c *hub.Client, raw string) {
 		s.handleWorldDownloadRequest(c, msg)
 	case proto.TypeWorldIconReq:
 		s.handleWorldIconRequest(c, msg)
+	case proto.TypeWorldRepairReq:
+		s.handleWorldRepair(c, msg)
 	case proto.TypeWorldRestoreReq:
 		s.handleWorldRestoreRequest(c, msg)
 	case proto.TypeWorldMembersReq:
@@ -712,14 +732,8 @@ func (s *Server) HandleRaw(addr net.Addr, data []byte) {
 		}
 	}
 
-	s.dispatchMu.Lock()
-	defer s.dispatchMu.Unlock()
-	if s.stopping {
-		return
-	}
-
 	c := s.hub.ByRemoteAddr(addr.String())
-	if c == nil || c.PlayerID == 0 || c.Room == nil {
+	if c == nil {
 		return
 	}
 
@@ -727,9 +741,18 @@ func (s *Server) HandleRaw(addr net.Addr, data []byte) {
 	if err := proto.ValidateClientMessage(msg); err != nil {
 		return
 	}
-	switch typ {
+	if seq == 0 || (typ != proto.TypePos && typ != proto.TypeEnt && typ != proto.TypeAnim && typ != proto.TypeHand) {
+		return
+	}
+	if s.motion.push(c, msg, uint32(seq)) {
+		go s.drainMotion()
+	}
+}
+
+func (s *Server) applyRaw(c *hub.Client, msg proto.Message, seq uint32) {
+	switch msg.Type {
 	case proto.TypePos:
-		s.handlePos(c, msg, uint32(seq))
+		s.handlePos(c, msg, seq)
 	case proto.TypeAnim:
 		s.handleAnim(c, msg, uint32(seq))
 	case proto.TypeHand:
@@ -740,6 +763,19 @@ func (s *Server) HandleRaw(addr net.Addr, data []byte) {
 }
 
 // ---------------- 位置 ----------------
+
+func validCabinPose(args []string) bool {
+	if len(args) != 6 || !validDurableUID(args[0]) || (args[5] != "0" && args[5] != "1") {
+		return false
+	}
+	for _, raw := range args[1:5] {
+		v, err := strconv.ParseFloat(raw, 32)
+		if err != nil || math.IsNaN(v) || math.Abs(v) > 512 {
+			return false
+		}
+	}
+	return true
+}
 
 // handlePos：位置只在"同一个房间"里同步。
 //
@@ -757,12 +793,24 @@ func (s *Server) handlePos(c *hub.Client, msg proto.Message, seq uint32) {
 				c.SendMessage(message)
 			}
 		}
+		// A loading client can prefetch its cell, but has no visible avatar yet.
+		if !s.inWorld[c] {
+			return
+		}
 	}
 
-	// 第 5 个字段是朝向（yaw）——老客户端不带就传空
-	yaw := msg.Arg(4)
-	out := proto.Build(proto.TypePos,
-		strconv.Itoa(c.PlayerID), msg.Arg(1), msg.Arg(2), msg.Arg(3), yaw)
+	// Cabin coordinates only affect rendering. Interest management always
+	// uses the world coordinates above, and only the owner can claim a seat.
+	args := []string{strconv.Itoa(c.PlayerID), msg.Arg(1), msg.Arg(2), msg.Arg(3), msg.Arg(4)}
+	if len(msg.Args) == 11 && validCabinPose(msg.Args[5:]) {
+		pilot := "0"
+		if msg.Arg(10) == "1" && s.canPublishVehicleMotion(c, msg.Arg(5)) {
+			pilot = "1"
+		}
+		args = append(args, msg.Args[5:10]...)
+		args = append(args, pilot)
+	}
+	out := proto.Build(proto.TypePos, args...)
 	if seq != 0 {
 		s.sendLossy(c, seq, out)
 		return
@@ -777,6 +825,9 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 	// （using_tool=1，挥刀/用工具那一帧）。之前这里写 < 2，单参数消息直接被丢掉，
 	// 所以对面的挥刀动画永远触发不了。
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+	if !s.inWorld[c] && s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
 		return
 	}
 
@@ -795,6 +846,10 @@ func (s *Server) handleAnim(c *hub.Client, msg proto.Message, seq uint32) {
 
 // handleVehHealth：载具耐久（healthFraction）。同房间转发，带服务器记的 playerId。
 func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
+	s.processCont(c, msg, nil)
+}
+
+func (s *Server) processCont(c *hub.Client, msg proto.Message, grant *worldlease.PendingGrant) {
 	if c.PlayerID == 0 || c.Room == nil || !validContainerMessage(msg) {
 		return
 	}
@@ -819,38 +874,10 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 
 	// A live delta that races with a snapshot must survive it. Hold the
 	// delta until END; every client then receives snapshot → END → deltas.
-	if state := s.containerSyncs[c.Room.ID]; state != nil {
-		if len(state.buffered) >= maxBufferedContainerMessages {
-			s.abortContainerSync(c.Room, state)
-		} else {
-			if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
-				actor, ok := persistentIdentity(c)
-				if !ok {
-					s.worldError(c, "sync", "identity_required")
-					return
-				}
-				if err := s.worldPersistence.authorizeContainerMutation(
-					c.Room.ID, actor, c.PlayerID, msg,
-				); err != nil {
-					if errors.Is(err, worldlease.ErrNoLease) ||
-						errors.Is(err, worldlease.ErrBusy) {
-						c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
-							"container:"+msg.Arg(1), leaseErrorCode(err)))
-					} else {
-						s.worldError(c, "sync", "state_write_failed")
-					}
-					return
-				}
-			}
-			state.buffered = append(state.buffered, out)
-			state.worldMutations = append(state.worldMutations, bufferedContainerMutation{
-				Client: c,
-				Msg:    msg,
-			})
-			log.Printf("[容器] %s/%s 被快照屏障暂存（%d 条）",
-				c.Name, msg.Type, len(state.buffered))
-			return
-		}
+	state := s.containerSyncs[c.Room.ID]
+	if state != nil && len(state.buffered) >= maxBufferedContainerMessages {
+		s.abortContainerSync(c.Room, state)
+		state = nil
 	}
 	if s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
 		actor, ok := persistentIdentity(c)
@@ -858,8 +885,13 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 			s.worldError(c, "sync", "identity_required")
 			return
 		}
-		if err := s.worldPersistence.applyContainerMutation(
-			c.Room.ID, actor, c.PlayerID, msg,
+		write := containerWrite{grant: grant}
+		if state != nil {
+			write.queue = true
+			write.taken = state.pendingTake(c, msg.Arg(0))
+		}
+		if err := s.worldPersistence.processContainerMutation(
+			c.Room.ID, actor, c.PlayerID, msg, write,
 		); err != nil {
 			log.Printf("[世界] 容器增量写入失败 room=%s actor=%s: %v",
 				c.Room.ID, actor, err)
@@ -871,6 +903,20 @@ func (s *Server) handleCont(c *hub.Client, msg proto.Message) {
 			s.worldError(c, "sync", "state_write_failed")
 			return
 		}
+	}
+
+	if state != nil {
+		state.buffered = append(state.buffered, out)
+		s.mutationOrder++
+		state.worldMutations = append(state.worldMutations, bufferedContainerMutation{
+			grant:  s.trackPending(c, "container:"+msg.Arg(1)),
+			order:  s.mutationOrder,
+			Client: c,
+			Msg:    msg,
+		})
+		log.Printf("[容器] %s/%s 被快照屏障暂存（%d 条）",
+			c.Name, msg.Type, len(state.buffered))
+		return
 	}
 
 	// Include the sender: these are ordered state transitions, not merely
@@ -973,6 +1019,10 @@ func validContainerGeneration(msg proto.Message) bool {
 // ---------------- EnergyMixin 电池槽 ----------------
 
 func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
+	s.processEnergy(c, msg, nil)
+}
+
+func (s *Server) processEnergy(c *hub.Client, msg proto.Message, grant *worldlease.PendingGrant) {
 	if c.PlayerID == 0 || c.Room == nil || !validEnergyMessage(msg) {
 		return
 	}
@@ -1007,7 +1057,7 @@ func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
 			return
 		}
 		if err := s.worldPersistence.authorizeEnergyMutation(
-			c.Room.ID, actor, c.PlayerID, msg,
+			c.Room.ID, actor, c.PlayerID, msg, grant,
 		); err != nil {
 			c.SendMessage(proto.Build(proto.TypeLeaseDenied, "mutation",
 				"energy:"+msg.Arg(0), leaseErrorCode(err)))
@@ -1020,7 +1070,10 @@ func (s *Server) handleEnergy(c *hub.Client, msg proto.Message) {
 			s.abortEnergySync(c.Room, state)
 		} else {
 			state.buffered = append(state.buffered, out)
+			s.mutationOrder++
 			state.energyMutations = append(state.energyMutations, bufferedContainerMutation{
+				grant:  s.trackPending(c, "energy:"+msg.Arg(0)),
+				order:  s.mutationOrder,
 				Client: c,
 				Msg:    msg,
 			})
@@ -1443,6 +1496,13 @@ func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "close", "not_coordinator")
 		return
 	}
+	if s.worldPersistence != nil {
+		if err := s.worldPersistence.checkpoint(worldID); err != nil {
+			log.Printf("[世界] 关闭前保存失败 %s: %v", worldID, err)
+			s.worldError(c, "close", "state_write_failed")
+			return
+		}
+	}
 	record, err := s.worlds.Close(actor, worldID)
 	if err != nil {
 		s.worldError(c, "close", worldErrorCode(err))
@@ -1452,7 +1512,12 @@ func (s *Server) handleWorldClose(c *hub.Client, msg proto.Message) {
 	// suspended. Checkpoint and manifest sync must finish before that message.
 	s.revokeWorldScopeAuthority(worldID)
 	if s.worldPersistence != nil {
-		s.worldPersistence.finish(worldID)
+		if err := s.worldPersistence.detach(worldID); err != nil {
+			log.Printf("[世界] 关闭 journal 失败 %s: %v", worldID, err)
+			s.worldError(c, "close", "state_write_failed")
+			s.leaveRoom(c, "journal close failed")
+			return
+		}
 	}
 	c.SendMessage(proto.Build(proto.TypeWorldClosed,
 		record.ID, string(record.Status),
@@ -1478,7 +1543,10 @@ func (s *Server) handleWorldRestoreRequest(c *hub.Client, msg proto.Message) {
 		s.worldError(c, "restore", worldErrorCode(err))
 		return
 	}
-	s.worldPersistence.restore(c, worldID)
+	if err := s.worldPersistence.restore(c, worldID); err != nil {
+		log.Printf("[恢复] 刷新待保存状态失败 world=%s: %v", worldID, err)
+		s.worldError(c, "restore", "state_write_failed")
+	}
 }
 
 func (s *Server) handleWorldDelete(c *hub.Client, msg proto.Message) {
@@ -1965,6 +2033,17 @@ func (s *Server) handleEnt(c *hub.Client, msg proto.Message, seq uint32) {
 	if !s.canPublishVehicleMotion(c, msg.Arg(0)) {
 		return
 	}
+	if p := s.worldPersistence; p != nil && msg.Arg(8) == "1" && p.isActive(c.Room.ID) && s.inWorld[c] {
+		actor, ok := persistentIdentity(c) // membership and driver checked above
+		if !ok {
+			return
+		}
+		if err := p.observeDriverMotion(c.Room.ID, actor, msg); err != nil {
+			log.Printf("[车辆] 保存主舱位置失败 uid=%s: %v", msg.Arg(0), err)
+			s.worldError(c, "vehicle", "state_write_failed")
+			return
+		}
+	}
 	args := make([]string, 0, len(msg.Args)+1)
 	args = append(args, strconv.Itoa(c.PlayerID))
 	args = append(args, msg.Args...)
@@ -2088,6 +2167,9 @@ func (s *Server) handleGhostGone(c *hub.Client, msg proto.Message) {
 // handleHand：手持道具 TechType 的同步，同房间转发。
 func (s *Server) handleHand(c *hub.Client, msg proto.Message, seq uint32) {
 	if c.PlayerID == 0 || c.Room == nil || len(msg.Args) < 1 {
+		return
+	}
+	if !s.inWorld[c] && s.worldPersistence != nil && s.worldPersistence.isActive(c.Room.ID) {
 		return
 	}
 

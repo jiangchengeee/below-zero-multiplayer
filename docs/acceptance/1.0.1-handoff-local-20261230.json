@@ -1,0 +1,290 @@
+{
+  "scope": "Local v4, two Unity clients plus independent reopen on one Mac. Scripted. No public deployment or Windows gameplay.",
+  "base_commit": "4b7d7e1fcc03cd6e9af92bcf6ba2f289af3255e9",
+  "working_tree": true,
+  "archive": "bzm-R.NZ6Vvc7E/verified-handoff",
+  "build": {
+    "production": {
+      "ok": true,
+      "artifact": "production-release",
+      "bytes": 639488,
+      "sha256": "0625d14d91eb8552533e0a5c69d90b87641a67e5471cb8a036c99f6134333c61",
+      "forbidden_present": [],
+      "required_missing": []
+    },
+    "e2e": {
+      "ok": true,
+      "artifact": "e2e-release",
+      "bytes": 768000,
+      "sha256": "a4b0616113e9fab3878c770f538bad12585913e7d3228a4675e32d9ed9b33b9a",
+      "forbidden_present": [],
+      "required_missing": []
+    },
+    "strict_build": {
+      "treat_warnings_as_errors": true,
+      "production_warnings": 0,
+      "e2e_warnings": 0
+    }
+  },
+  "source_guard": true,
+  "before": {
+    "initial": "CONT_TAKE queued, CONT_MOVE denied before handoff. This run stopped without summary.",
+    "initial_guest_log_sha256": "cedd515831477aa224fc09e4e4982c6f0c597bfc2e57d810e6e976b631e0af9c",
+    "before_slot_presence_fix": {
+      "guest": {
+        "item_only_in_destination": true,
+        "target_charge": 0.5798790454864502,
+        "charge": 0.5799000263214111,
+        "active_in_hierarchy": false
+      },
+      "reopen": {
+        "item_only_in_destination": true,
+        "target_charge": 0.5798790454864502,
+        "charge": 0.8299000263214111,
+        "active_in_hierarchy": false
+      }
+    },
+    "before_slot_presence_summary_sha256": "8fc63df0c4ff715013e952f424d56b2a5ad45aa39860f6088f6c414a1854c7d4",
+    "previous_kcp_queued_to_handoff_seconds_approx": 46,
+    "previous_server_log_sha256": "4602b76d25ebe33555aebbbb327978eeaf2c2324e81a54c752b3aca5f4eb0240"
+  },
+  "method": "Kill original coordinator. Interrupted cases leave both snapshot barriers open until a guest move and scripted charge update are queued. Require server transition, client takeover within 25 seconds, unique container ownership and restart comparison. Real partial chunk rejection is separately covered in Go.",
+  "handoff": {
+    "kcp-interrupted": {
+      "guest": {
+        "item_only_in_destination": true,
+        "target_charge": 0.5799000263214111,
+        "charge": 0.5799000263214111,
+        "active_in_hierarchy": false
+      },
+      "reopen": {
+        "item_only_in_destination": true,
+        "target_charge": 0.5799000263214111,
+        "charge": 0.5799000263214111,
+        "active_in_hierarchy": false
+      },
+      "kill_to_takeover_seconds": 20.088
+    },
+    "tcp-interrupted": {
+      "guest": {
+        "item_only_in_destination": true,
+        "target_charge": 0.5799000263214111,
+        "charge": 0.5799000263214111,
+        "active_in_hierarchy": false
+      },
+      "reopen": {
+        "item_only_in_destination": true,
+        "target_charge": 0.5799000263214111,
+        "charge": 0.5799000263214111,
+        "active_in_hierarchy": false
+      },
+      "kill_to_takeover_seconds": 0.359
+    },
+    "kcp-ordinary": {
+      "guest": {
+        "item_only_in_destination": true
+      },
+      "reopen": {
+        "item_only_in_destination": true
+      },
+      "kill_to_takeover_seconds": 20.109
+    },
+    "tcp-ordinary": {
+      "guest": {
+        "item_only_in_destination": true
+      },
+      "reopen": {
+        "item_only_in_destination": true
+      },
+      "kill_to_takeover_seconds": 0.312
+    }
+  },
+  "unity": [
+    {
+      "label": "kcp-interrupted",
+      "scenario": "persistent-handoff",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "dee7631523c847d482a1cf3fbc8230c990bbf5d06819de1445322a1d28a9a7e4",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "6c62738ead2e4d895ec326cc0a85b7d1c839b0fc57cef798b61ceebe94197f0a",
+      "unity-host_sha256": "816349436b70f832400ff76173b8c1bc5ef53f3fc09b2c456853fcfcc8c3ebfa",
+      "unity-reopen_sha256": "0dbf3fd6165b0e507171ed9c20fd3ee0f55bd22e5069d0646fc9cd351ed21e33"
+    },
+    {
+      "label": "tcp-interrupted",
+      "scenario": "persistent-handoff",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "c7544bf8a4d61f5cea16bf8ac1b530c6f0cf811742b78cb1762328fb0cb778e7",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "7395d61f6beaf217b503f6694c475ff5261e2978f31fd64d73c0d2c6c2070b12",
+      "unity-host_sha256": "1685bc3c6ac000292e7c5ec467e3ab819547b792e3f8e4e26ef49d3148c5fca3",
+      "unity-reopen_sha256": "6bfd0a871e44492fefa508fcb2a131ad20e3477e6d22f155a03187e9dbe10c53"
+    },
+    {
+      "label": "kcp-ordinary",
+      "scenario": "persistent-handoff",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "e57b7d12818f55016054a98b4a5bc41ad81fb3f448cbb03fed72e1c3d6924565",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "da310976e147b46ff20956bbd1a0d44c4394a08fbd2927aafb26e471b82200a9",
+      "unity-host_sha256": "ebdb6ea2be9f0caf475b4910c27586a7c2ecefb3e0b2efbb4990648079186d6e",
+      "unity-reopen_sha256": "dd0bd724e18fbe25ffbda0c13e9398aba15e74b6ba4e3d86ea7943e66de46390"
+    },
+    {
+      "label": "tcp-ordinary",
+      "scenario": "persistent-handoff",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "e4a39b9c9c41eb0d49822308d430231f544fe6d08f304ac8a961b76e3f84feb3",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "8305f391d04f4f0117cd5767af8d8c6f0a7d6d4803099bc2a61583620aeea124",
+      "unity-host_sha256": "0992cc8a604561e797e8002c0115f97faea9ad2f2bcfac3f461c0c8bb7eabb8f",
+      "unity-reopen_sha256": "9b7c6c2b2ccd6beaae1f299a88f212edaef9ae4ed225abc9d10ef61091db92cd"
+    },
+    {
+      "label": "tcp-contention",
+      "scenario": "persistent-conflict",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "30071c3cdb262d19c0314ae3cda6decb1465498bbb245abd544dea3868a9122a",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "cb8abab6e0ce36807779061408f0790230c269da5fb0bfc0304ec7a254d585b0",
+      "unity-host_sha256": "b1ec59f061aaf08f895456383b6176b1bde86d5763abc8a6623f0109cfef5293",
+      "unity-reopen_sha256": "9210bb7691cbd9a9ad6a286bfae92b5e8ef4f59ddd5d9f30baaf10c4e405b11e"
+    },
+    {
+      "label": "tcp-resync",
+      "scenario": "persistent-resync-storm",
+      "transport": "tcp",
+      "ok": true,
+      "summary_sha256": "b53ec79b7992ab3661395cafd23c76c259f038984c8365336ffeae3b9a16e0d2",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "7b5aa058d4bd5383b55ee192d675022525f5b22d510593d46516a67f3e345b6e",
+      "unity-host_sha256": "7a9670af9f5cb3039aa016b97b9bd4a9972edb40a3650a66c8a6cca6937c27ba",
+      "unity-reopen_sha256": "c630639adf32cdedbe36c227334a0fa251e120b6fa0b5e2c65318c83e2dcceaf"
+    },
+    {
+      "label": "kcp-contention",
+      "scenario": "persistent-conflict",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "e9ff70f5508d00167414ee9b090ada00dad1a6f4202bedab4801b226f905c9a7",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "864a812833a371d56d93999adc0c1f915828144a58ff6151fd583ee4b7cecfa7",
+      "unity-host_sha256": "5715747829e42369ebf33263d26932c818cb7ce2971f565aa93e18db01a078a1",
+      "unity-reopen_sha256": "b9f3d74ff64845915155a64d09b49f0b92c0e6048d6be5d97ee66c9b0a4872d5"
+    },
+    {
+      "label": "kcp-resync",
+      "scenario": "persistent-resync-storm",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "8dc1a4023f8a288cf83edf73d7cd0086f28424500aa12e45aa234916bc869a39",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "89af541a233de9b609e353ccc06326755982e582416600fe4d9042cc68ef417a",
+      "unity-host_sha256": "f3def8e280ec07cb8e3fe0f7c13d9aeac448baf27f3a791220e49e58937acf1c",
+      "unity-reopen_sha256": "7a23c36cda4c460d5233b957c6aa9fb672103a17c65b92b571d0e93366bd940c"
+    },
+    {
+      "label": "full-world",
+      "scenario": "persistent-world",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "b21946b234578e256459d1ce5cd876094af5156107a7cc49d7f2cc598f042e9a",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "2fa46608a695646194204a9a727aadd87cdf0f97dfd1380257a67200e9f6642b",
+      "unity-host_sha256": "e4397ce4950890cdb11cbe41b57358a1fd891017ccbfc9746148769eff05378b",
+      "unity-reopen_sha256": "c12e28eb57d1e0e7367a7f3a88d66d87a026c2dc6fa4be13c1f6337a161ec0a8"
+    },
+    {
+      "label": "full-player",
+      "scenario": "persistent-playerstate",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "17ef3a9330c3482cae1caa274d3a20900fc9ac0c65b62e8c47081e4d00644394",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "65ab3eb43b5e2a5c80e068619462eb1b37258290a20bab74d99b55e657e2767d",
+      "unity-host_sha256": "8a51e4efe2a53090c3a93eee97cecdb2ed54f365bb848bca5dfb36a6515c56c6",
+      "unity-reopen_sha256": "b898f7d2b4890d5249a2b86478bf9b267cc740003cd65e38b66046b0a40c483b"
+    },
+    {
+      "label": "full-ai",
+      "scenario": "persistent-ai",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "61effbf914c8cd833cf5cb38768ba8cad3946b5d3d62216083282eb494e6fd36",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "74fbc098209cf682182a186a0c5ce59007ae4d78bcc5848b3edd42290da2b9c1",
+      "unity-host_sha256": "99ccbfa0490def9ee20fbd8e4d22243b5e194b4469632d21228856eae707b834",
+      "unity-reopen_sha256": "c22bcd0b0031093c4fd1cbb2e77819ed62cd4e216fb3b6c890b5a4e9f0d2d941"
+    },
+    {
+      "label": "full-topology",
+      "scenario": "persistent-seatruck",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "3d2d76980dc27c4753451e113e7deef2b6e9a1afa5aacf99ca000780956849fa",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "d93984694acdcf6a0db874ef3452a5369b12cf486e42d7334a513f2e6664c0ed",
+      "unity-host_sha256": "9701e5090141703b35b063b383306bc193556d6cb147bedd80a2186b012849d4",
+      "unity-reopen_sha256": "fe1b283c653d492de490a1c3818f68c408ddc355a98b98a1d37db45241264eca"
+    },
+    {
+      "label": "full-ride",
+      "scenario": "persistent-seatruck-ride",
+      "transport": "kcp",
+      "ok": true,
+      "summary_sha256": "a926ea7fdd07587103dfeacc64f7528a94703e509613e40c5ec3b1c3d19a462d",
+      "server_sha256": "0272b045da308e4eb135aeea86f3d0b3b90debb968b4288cef5209a4bd6ebeec",
+      "unity-guest_sha256": "dcfd771a6191c309d37e925fae5a4dd72db46b1438f83c565e9bec492e6da556",
+      "unity-host_sha256": "8b5a6a15e03386b6e05df90ea175970d12c59f691d8546325d2c5a53ac64efab",
+      "unity-reopen_sha256": "2048d52d9c5204e80188d42096a91189eb2668d1deda3b55deab50d87b905709"
+    }
+  ],
+  "baseline": [
+    "go",
+    "server-tests",
+    "tools-tests",
+    "protocol_version",
+    "protocol_schema",
+    "world_lifecycle",
+    "world_members",
+    "world_spatial",
+    "world_restart",
+    "world_reconnect",
+    "world_concurrency",
+    "world_active_set_p2",
+    "world_load"
+  ],
+  "core_passed": 44,
+  "tools_passed": 37,
+  "focused_race_repetitions": 5,
+  "logs": {
+    "go": "fc5e3a60c0f850aa247427e2d174781b1d5dbf6b78be4a17aa7c741aac286667",
+    "focused": "92813d8579d4a9304e3ccbe55ba72948605e50ff4973557b13fe6945ee3daa6a",
+    "motion": "aa3416643eab1444ae690d8c5cacaf3e2f24ee3e01843430015cd20dcde1e254",
+    "sync": "db24abeb017cd86bb9f0a67eb3dff6e167ab3ad44da095f7fed9ea27e72ec409",
+    "core": "bb5d9b68c605dbd5bbe26d7762d5e327a1eba158f178132258350ec63313134b",
+    "tools-tests": "3c4de9157789f23a6b8a9cc9b857e5ab42988d68d455839b70498c0fd83fc69d",
+    "audit": "0302e1aac33a2dff346dca4d3e3bb6c4e2dfe957f728b1ad92c6d7a459558065",
+    "soak": "2c7a545ac4f65ac9c8fdfa40d494750ca687d7ea80cb2bc8488d73e4187360c6"
+  },
+  "cycle": {
+    "ok": true,
+    "cycles": 100,
+    "restarts": 10
+  },
+  "fault": {
+    "ok": true
+  },
+  "soak": {
+    "ok": true,
+    "duration_seconds": 1202.98,
+    "worlds": 4,
+    "connections": 16,
+    "messages_sent": 339052
+  }
+}
